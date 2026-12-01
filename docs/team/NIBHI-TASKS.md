@@ -303,6 +303,80 @@ Statuses: `drafting`, `draft_ready`, `rendering`, `done`, `failed` (show `error_
 **You may touch:** `apps/web/src/app/carousel-studio/page.tsx` and new `apps/web/src/components/carousel/*`. Do not edit `actions.ts`.
 **Done when:** with the local worker running (it needs Chrome on your machine; see `docs/team/SETUP.md`), you can go from a topic to an edited 5-slide outline to a rendered carousel with a PDF, and save it to content. Test the video export once only (it is slow).
 
+
+---
+
+## Batch 4: all remaining front-end work (T22 to T31)
+
+This is every screen left in the product, in one list, so you can work straight through it. Each task says **Works now** (the server side exists, use the real actions) or **Design only** (the server side is not built yet: build the full screen, but the buttons call placeholders that Claude replaces later).
+
+### Rules for this batch (read first)
+1. **Order:** do the tasks in the order below. One branch and one PR per task (or per two small tasks), named `nibhi/t23-review` and so on. Smaller PRs are reviewed and merged faster.
+2. **Design-only placeholders:** put every not-yet-built call in ONE file next to the screen, `apps/web/src/components/<area>/pending-actions.ts`, as small async functions that return `{ ok: false, error: { message: "Not connected yet" } }`. Show that message in a toast. Claude later swaps the file for the real actions, so nothing else in your screen has to change.
+3. **No made-up numbers, ever.** Design-only screens show their **empty state** ("No data yet: this fills in once ...") and are built from components that take their data as props. If you need to see a full layout while designing, use a local story file that is not imported by the app, and do not commit sample numbers into pages.
+4. **Still not yours:** `actions.ts` files, `apps/web/src/lib/api/*`, `apps/web/src/lib/server-only/*`, `packages/*`, `apps/worker/*`, migrations. If you need a change there, write it in the PR description and Claude makes it. (PR #2 changed `trend-alerts/actions.ts`; it was harmless, but ask first next time.)
+5. **Dependencies:** ask before adding a package or an override. Note from review: the `cross-spawn: ">=7.1.0"` override pulls in version 8 (a new major version); change it to `"^7.1.2"`, which also fixes the audit warning.
+6. Every list has an empty state, every spend shows its price first, everything works at 360 px and in both themes.
+
+### T22 🟡 Carousel Studio (`/carousel-studio`) · Works now
+The card is above (Batch 3). Do it first.
+
+### T23 🔴 Creative Review (`/review`) · Reading works now, decisions are design only
+**Do:** Port the look of the old Creative Review. A tile grid of the brand's `content_items` (read with the user's client: first picture from `content_item_media`, signed with `signMediaPaths`), filters for platform, type (image, carousel, caption, video) and status (all, ready, in review, approved, sent back). Multi-select with **Approve** and **Send back** buttons (bulk). A **preview modal** with a platform mockup (Instagram 4:5 frame, LinkedIn feed card), carousel slides you can swipe, the caption beside it, a notes box for the reviewer, **Revise with AI** (shows "about 1 credit"), and a **comments** thread with an activity list (who approved, who sent back, when).
+**Placeholders:** `approveContent`, `sendBackContent`, `reviseWithAi`, `addComment` in `components/review/pending-actions.ts`.
+**You may touch:** `app/review/page.tsx`, new `components/review/*`.
+
+### T24 🟡 Team access matrix (`/settings/team`) · Invites work now, the matrix is design only
+**Do:** Keep the existing invite and role screen. Add an **access matrix**: one row per feature (strategy, studio, carousel studio, video studio, review, calendar, publishing, analytics, trend alerts, and so on: read the list from `my_feature_levels`), one column per member, each cell a picker with **None, View, Edit, Full** and the plain-language meaning on hover ("Full: can spend credits"). Owners and admins edit; everyone else sees it read-only. Add a **monthly credit cap** field per member.
+**Placeholders:** `setFeatureLevel`, `setMemberCreditCap`.
+**You may touch:** `app/settings/team/page.tsx` and new `components/team/*`.
+
+### T25 🟢 Notifications (`/notifications` and the bell) · Reading works now, "mark as read" and preferences are design only
+**Do:** Wire the bell from T4 to the real `notifications` table (the user's own rows, newest first, unread count). A full `/notifications` page with filters (all, unread, by type) and links to the item. A **Notification settings** page under Settings: one row per type (assigned for review, approved, sent back, mentioned, post published, post failed, channel needs reconnect, credits low, trend alert) with In-app and Email switches. Email is shown but disabled with "Coming soon".
+**Placeholders:** `markRead`, `markAllRead`, `saveNotificationPrefs`.
+**You may touch:** `components/NotificationBell.tsx`, new `app/notifications/page.tsx`, new `app/settings/notifications/page.tsx`, new `components/notifications/*`, one link on `app/settings/page.tsx`.
+
+### T26 🔴 Analytics (`/analytics`) · Design only
+**Do:** Four metric tiles (total engagement, likes, comments, views or reach), an **engagement by platform** bar chart and a **trend over time** line chart (use `recharts`, already in the stack), a **top posts** list, a per-post drill-down drawer, a date range picker (7, 30, 90 days, custom), a channel filter, a **Refresh now** button that shows when the last sync ran, and an **AI insights** card (what works, best times, pillar balance against target). Every part takes its data as props and has an empty state: "No published posts with results yet. Numbers appear here within 12 hours of your first post."
+**Placeholders:** `refreshAnalytics`, `generateInsights`.
+**You may touch:** `app/analytics/page.tsx`, new `components/analytics/*`.
+
+### T27 🟡 Leads and comment automations (`/leads`, `/automations`) · Design only
+**Do:** **Automations:** a list of rules (post, keywords, on/off), and a builder: pick a published post, keywords (with "close matches count"), the DM message, an optional link or file, an optional **follow gate** (ask to follow first) and an optional **public reply** to the comment. **Leads:** a table (username, comment, post, when, matched keyword, DM status chip: sent, failed, pending, expired), filters by post and status, **Export CSV**, **Sync comments now**, **Retry failed**. Show "This channel needs reconnecting" states. Add both to the sidebar if they are missing.
+**Placeholders:** `saveAutomation`, `toggleAutomation`, `syncComments`, `retryLead`, `exportLeads`.
+**You may touch:** new `app/leads/*`, new `app/automations/*`, new `components/leads/*`, `components/Sidebar.tsx` (links only).
+
+### T28 🔴 Video Studio (`/video-studio`) · Design only (the server side is P07c, next)
+**Do:**
+- **Type picker:** 8 video types as tiles (for example explainer, product teaser, testimonial-style, behind the scenes; Claude sends the real list).
+- **Storyboard editor:** the post copy, then 1 to 6 shots, each with a length (4, 6 or 8 seconds), a description and the on-screen text. Show the total length.
+- **Audio:** a voiceover switch with a voice picker (play a short preview) and a music switch.
+- **Two ways to make it:** **Motion graphics** (free, uses the carousel look) or **AI video clips** (paid).
+- **Cost confirmation dialog** before any AI clip: the price in credits plus USD and INR, the estimated time, and the rule "one video can never cost more than $5". Choose "shot by shot" or "all at once"; finished shots are reused for free.
+- **Progress:** one progress bar per shot plus an overall time left, then a preview player and **Save to content**.
+- Show "AI clips are on the Pro plan" when the plan does not include them.
+
+**Placeholders:** `startStoryboard`, `updateStoryboard`, `estimateVideo`, `generateVideo`, `saveVideoToContent`.
+**You may touch:** `app/video-studio/page.tsx`, new `components/video/*`.
+
+### T29 🟡 Billing, second part (`/settings/billing`) · Design only
+**Do:** On top of T18: **Buy credits** (pack cards with price, opens a confirm step), **Change plan** with what changes (upgrade now; downgrade at the end of the period, listing exactly what must be removed first when the new plan's limits are lower: brands, channels, seats), **Cancel plan** with a confirmation, usage **by feature** for this month (bar list), the renewal date, and a **Payment method** link. Prices and limits still come from `plans-placeholder.ts` only.
+**Placeholders:** `buyCredits`, `changePlan`, `cancelPlan`, `openPaymentPortal`.
+**You may touch:** `app/settings/billing/*`, `components/billing/*`.
+
+### T30 🟡 Workspace safety settings (`/settings/security`, `/settings/data`) · Audit log works now, export and delete are design only
+**Do:** **Audit log** for owners and admins: read `audit_log` with the user's client (sign-in, role change, invite, plan change, publish, delete), with filters by person, action and date, and paging. **Your data:** **Export all data** (explains it arrives as a zip by email) and **Delete this workspace** (type the workspace name to confirm; explains the 30-day grace period). Link both from Settings.
+**Placeholders:** `requestExport`, `requestDeletion`.
+**You may touch:** new `app/settings/security/*`, new `app/settings/data/*`, new `components/settings/*`, one link each on `app/settings/page.tsx`.
+
+### T31 🟢 Public site and help (`/pricing`, `/legal/*`, `/help`) · Design only
+**Do:** A **pricing** page (three plan cards, monthly or yearly, from `plans-placeholder.ts`), legal pages **Terms**, **Privacy**, **Sub-processors**, **Security**, **Data deletion** and **Contact**, each with a clear banner "Draft: to be reviewed by our lawyer" and headings only (no invented legal text). A **cookie consent** banner (decline non-essential is as easy as accept). A **Help** area: a "Getting started in 15 minutes" guide (onboarding, brand kit, connecting channels, first post, credits), an FAQ, and a **Send feedback** button. Footer links on the landing page.
+**Placeholders:** `sendFeedback`.
+**You may touch:** new `app/pricing/*`, new `app/legal/*`, new `app/help/*`, new `components/public/*`, `components/landing/*` (footer links).
+
+### Later (not now)
+The **Board** (team tickets) and the **client approval link** for agencies come after launch. You will get cards when they are scheduled.
+
 ---
 
 ## Part 4. What happens next (so you know the plan)
@@ -311,10 +385,10 @@ Statuses: `drafting`, `draft_ready`, `rendering`, `done`, `failed` (show `error_
 |---|---|---|---|
 | **P05** (now) | Social accounts, posts, calendar, publishing | Claude: database (done), connect flow, scheduler, publish worker, wiring | T7, T8, T9, T10 |
 | **P06** | Research and strategy (business report, trends, strategy) | Claude: AI jobs | T14 to T17: Trend Alerts, Intelligence, Strategy and Trends screens |
-| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | T20 AI Studio, T21 content library, T22 Carousel Studio (now); Video Studio later |
-| **P08** | Review and team (approvals) | Claude | Review board, comments UI |
-| **P09** | Analytics and leads | Claude | Charts (`recharts`), leads table |
-| **P10** | Billing | Hrishikesh + Claude | Pricing and plan screens (design only for now) |
+| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | T20 to T22 (Studio, content library, Carousel Studio), T28 Video Studio (design first) |
+| **P08** | Review and team (approvals) | Claude | T23 Creative Review, T24 access matrix, T25 notifications |
+| **P09** | Analytics and leads | Claude | T26 Analytics, T27 leads and automations |
+| **P10** | Billing | Hrishikesh + Claude | T18 and T29 billing, T31 pricing page (design only for now) |
 
 You can use the typed data shapes straight away: `import type { ScheduledPost, SocialAccount, PublishAttempt, Job } from "@growth-os/db"`.
 
