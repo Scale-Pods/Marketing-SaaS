@@ -27,5 +27,7 @@ ENV FFMPEG_BIN=/usr/bin/ffmpeg
 EXPOSE 8080
 
 USER node
+WORKDIR /app/apps/worker
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["pnpm", "--filter", "@growth-os/worker", "start"]
+# Start the worker directly (no package manager at runtime: nothing is downloaded when the container starts).
+CMD ["node_modules/.bin/tsx", "src/index.ts"]
