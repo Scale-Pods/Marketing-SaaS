@@ -468,9 +468,28 @@ export type StudioJob = {
   content_item_id: string | null;
   error_message: string | null;
   cost_credits: number;
+  /** Set when the row belongs to a weekly batch. */
+  batch_id: string | null;
+  /** Batch items only: 'images' = brief, picture, save; 'caption' = brief, save (no picture). */
+  auto_mode: "images" | "caption" | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type ContentBatch = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  strategy_id: string | null;
+  mode: "images" | "caption";
+  style_id: string;
+  model: string;
+  item_count: number;
+  skipped: { calendar_index: number; title: string; reason: string }[];
+  estimated_credits: number;
+  created_by: string | null;
+  created_at: string;
 };
 
 export type ContentItemStatus = "draft" | "ready" | "in_review" | "approved" | "rejected" | "scheduled" | "published" | "archived";
@@ -1144,6 +1163,12 @@ export type Database = {
         Update: Partial<StudioJob>;
         Relationships: [];
       };
+      content_batches: {
+        Row: ContentBatch;
+        Insert: Partial<ContentBatch> & { org_id: string; brand_id: string; mode: ContentBatch["mode"]; style_id: string; model: string; item_count: number };
+        Update: Partial<ContentBatch>;
+        Relationships: [];
+      };
       content_items: {
         Row: ContentItem;
         Insert: Partial<ContentItem> & { org_id: string; brand_id: string; type: ContentItem["type"] };
@@ -1263,6 +1288,22 @@ export type Database = {
         Returns: { job_id: string; row_id: string }[];
       };
       save_studio_to_content: { Args: { p_studio: string; p_variant?: number }; Returns: string };
+      auto_save_studio: { Args: { p_studio: string }; Returns: string };
+      start_content_batch: {
+        Args: {
+          p_org: string;
+          p_brand: string;
+          p_user: string | null;
+          p_strategy: string;
+          p_mode: string;
+          p_style: string;
+          p_model: string;
+          p_items: Json;
+          p_skipped?: Json;
+          p_estimate?: number;
+        };
+        Returns: { batch_id: string; job_id: string; studio_job_id: string }[];
+      };
       accept_competitor_candidate: { Args: { p_candidate: string }; Returns: string };
       reject_competitor_candidate: { Args: { p_candidate: string }; Returns: undefined };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };

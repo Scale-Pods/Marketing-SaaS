@@ -2,35 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, ESTIMATED_CREDITS, PLATFORM_DEFAULT_RATIO, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS, getStudioStyle } from "@growth-os/shared";
-import { DEFAULT_IMAGE_MODEL, imageModels } from "@growth-os/ai";
+import { AppError, ESTIMATED_CREDITS, PLATFORM_DEFAULT_RATIO, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS } from "@growth-os/shared";
+import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { StudioCopy, StudioJob, StudioSlide } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
-import { estimateStudioImages, startStudioJob } from "@/lib/api/studio-jobs";
+import { assertImageModel as imageModel, assertLook as lookExists, estimateStudioImages, startStudioJob } from "@/lib/api/studio-jobs";
 
 // Access: `view` sees jobs and prices, `edit` changes prompts and copy and saves to content, `full` spends credits.
 const FEATURE = "studio";
 const uuid = z.string().uuid();
 const ratio = z.enum(STUDIO_RATIOS);
 const styleId = z.string().regex(/^[a-z0-9-]{1,60}$/, "Unknown look");
-
-function imageModel(id: string, aspectRatio: string, withReference: boolean) {
-  const m = imageModels().find((x) => x.id === id);
-  if (!m) throw new AppError("VALIDATION_ERROR", "That image model is not available.", 400);
-  if (m.aspectRatios && !m.aspectRatios.includes(aspectRatio)) throw new AppError("VALIDATION_ERROR", `That model cannot make ${aspectRatio} images.`, 400);
-  if (withReference && !m.acceptsReferenceImage) throw new AppError("VALIDATION_ERROR", "That model cannot use a reference image.", 400);
-  return m;
-}
-
-/** A built-in look, or one of this workspace's own (enabled) looks. */
-async function lookExists(ctx: OrgContext, id: string): Promise<{ defaultRatio: string }> {
-  const builtIn = getStudioStyle(id);
-  if (builtIn) return { defaultRatio: builtIn.defaultRatio };
-  const { data } = await ctx.supabase.from("style_presets").select("default_ratio").eq("org_id", ctx.orgId).eq("style_key", id).eq("enabled", true).maybeSingle();
-  if (!data) throw new AppError("VALIDATION_ERROR", "That look is not available.", 400);
-  return { defaultRatio: data.default_ratio };
-}
 
 async function loadStudio(ctx: OrgContext, id: string): Promise<StudioJob> {
   // RLS: only a studio job of the caller's own workspace is visible here.

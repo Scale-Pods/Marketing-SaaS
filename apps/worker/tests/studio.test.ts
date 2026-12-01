@@ -4,7 +4,7 @@ import { AppError, buildBrandContext, getStudioStyle, type BrandContext } from "
 import { ProviderFailure, type CreditLedger, type GatewayDeps, type ImageDeps, type ImageProvider } from "@growth-os/ai";
 import type { StudioJob } from "@growth-os/db";
 import { studioBriefHandler, studioGenerateHandler } from "../src/studio/handlers";
-import type { StudioStore } from "../src/studio/store";
+import type { StudioChain, StudioStore } from "../src/studio/store";
 import type { ObjectStore } from "../src/r2";
 import type { HandlerContext, JobRow } from "../src/runner";
 
@@ -48,6 +48,8 @@ function studioRow(over: Partial<StudioJob> = {}): StudioJob {
     content_item_id: null,
     error_message: null,
     cost_credits: 0,
+    batch_id: null,
+    auto_mode: null,
     created_by: "user-1",
     created_at: "",
     updated_at: "",
@@ -98,6 +100,10 @@ class MemStore implements StudioStore {
   async fail(id: string, _o: string, message: string) {
     const r = this.rows.get(id)!;
     if (r.status === "drafting" || r.status === "generating") Object.assign(r, { status: "failed", error_message: message });
+  }
+  notes: string[] = [];
+  async note(_id: string, _o: string, message: string) {
+    this.notes.push(message);
   }
   async logoKey() {
     return this.logo;
@@ -311,6 +317,60 @@ async function main() {
     const im = imageDeps(["ok"]);
     await assert.rejects(studioGenerateHandler({ store, images: im.d, objects: memObjects(), log: quietLog })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } })), /could not be found/);
     assert.equal(im.log.length, 0);
+  }
+
+  // ---- weekly batch: each finished step starts the next one -------------------------------------------------------
+  const chainSpy = (fail = false) => {
+    const calls: string[] = [];
+    const chain: StudioChain = {
+      async startGenerate(s) {
+        calls.push(`generate:${s.id}`);
+        if (fail) throw new Error("You do not have enough credits for this.");
+      },
+      async autoSave(id) {
+        calls.push(`save:${id}`);
+      },
+    };
+    return { chain, calls };
+  };
+  const briefReply = () => ({ hook: "Hook", body: "Body", hashtags: [], cta: "", subject: SUBJECT, poster_line: "", slides: [] });
+  {
+    const store = new MemStore(studioRow({ auto_mode: "images", batch_id: "batch-1" }));
+    const c = chainSpy();
+    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    assert.deepEqual(c.calls, ["generate:studio-1"], "an images batch item starts its picture after the brief");
+  }
+  {
+    const store = new MemStore(studioRow({ auto_mode: "caption", batch_id: "batch-1" }));
+    const c = chainSpy();
+    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    assert.deepEqual(c.calls, ["save:studio-1"], "a captions-only item is saved straight after the brief");
+  }
+  {
+    const store = new MemStore(studioRow({ auto_mode: "images", batch_id: "batch-1" }));
+    const c = chainSpy(true);
+    const r = await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    assert.equal(store.row().status, "draft_ready", "the brief is kept when the picture cannot start");
+    assert.ok((r.costCredits ?? 0) >= 1);
+    assert.match(store.notes[0]!, /caption is ready but the picture was not started: You do not have enough credits/);
+  }
+  {
+    const store = new MemStore(studioRow());
+    const c = chainSpy();
+    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    assert.deepEqual(c.calls, [], "a normal studio job is never chained");
+  }
+  {
+    const store = new MemStore(studioRow({ status: "generating", variant_count: 1, image_prompt: `${SUBJECT} Photo.`, auto_mode: "images", batch_id: "batch-1" }));
+    const c = chainSpy();
+    await studioGenerateHandler({ store, images: imageDeps(["ok"]).d, objects: memObjects(), log: quietLog, chain: c.chain })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } }));
+    assert.deepEqual(c.calls, ["save:studio-1"], "a finished batch picture is saved to content");
+  }
+  {
+    const store = new MemStore(studioRow({ status: "generating", variant_count: 1, image_prompt: `${SUBJECT} Photo.`, auto_mode: "images", batch_id: "batch-1" }));
+    const c = chainSpy();
+    await assert.rejects(studioGenerateHandler({ store, images: imageDeps([new ProviderFailure("no", 400, false)]).d, objects: memObjects(), log: quietLog, chain: c.chain })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } })));
+    assert.deepEqual(c.calls, [], "a failed picture is never saved");
   }
 }
 

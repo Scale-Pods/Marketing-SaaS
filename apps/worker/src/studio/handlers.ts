@@ -14,13 +14,15 @@ import type { Handler, Logger } from "../runner";
 import type { ObjectStore } from "../r2";
 import { removeUnapprovedStatistics } from "../research/clean";
 import { finishImage } from "./image-ops";
-import type { StudioStore } from "./store";
+import type { StudioChain, StudioStore } from "./store";
 
 interface BriefDeps {
   store: StudioStore;
   gateway: GatewayDeps;
   model: string;
   log: Logger;
+  /** Batch items only: start the next step. Absent in tests that do not need it. */
+  chain?: StudioChain;
 }
 
 interface GenerateDeps {
@@ -28,6 +30,23 @@ interface GenerateDeps {
   images: ImageDeps;
   objects: ObjectStore;
   log: Logger;
+  chain?: StudioChain;
+}
+
+/**
+ * The next step of a batch item. It never fails the step that just finished (that work is done and paid for):
+ * a refusal (for example not enough credits for the picture) is written on the studio row for the customer to see.
+ */
+async function continueBatch(step: "brief" | "pictures", s: StudioJob, chain: StudioChain | undefined, store: StudioStore, log: Logger): Promise<void> {
+  if (!s.auto_mode || !chain) return;
+  try {
+    if (step === "brief" && s.auto_mode === "images") await chain.startGenerate(s);
+    else await chain.autoSave(s.id);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "The next step could not be started.";
+    log.warn("batch step not continued", { studio_job_id: s.id, step, error: message });
+    await store.note(s.id, s.org_id, step === "brief" && s.auto_mode === "images" ? `The caption is ready but the picture was not started: ${message}` : `Not saved to content: ${message}`);
+  }
 }
 
 /** The look for a studio job: a built-in one, or the workspace's own. */
@@ -109,6 +128,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         image_prompt: buildImagePrompt({ subject: b.subject, style, colors: ctx.colors, posterLine }),
         slides: studioSlides,
       });
+      await continueBatch("brief", s, d.chain, d.store, d.log);
       return { output: { studioJobId: s.id }, costCredits: res.credits };
     } catch (e) {
       await d.store.fail(s.id, job.org_id, e instanceof AppError ? e.message : "The brief could not be written. Nothing was charged. Please try again.");
@@ -211,6 +231,7 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
         error_message: anyFailed ? "Some images could not be made. You were charged only for the ones that were. You can try those again." : null,
         add_credits: run.credits,
       });
+      await continueBatch("pictures", s, d.chain, d.store, d.log);
       return { output: { studioJobId: s.id, images: run.images, logoStamped: Boolean(logo) }, costCredits: run.credits };
     } catch (e) {
       await fail(e instanceof AppError ? e.message : "The images could not be made. Nothing was charged. Please try again.");

@@ -310,6 +310,18 @@ begin
 end;
 $$;
 
+-- P07a batch fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a'); v_brand_b uuid := isolation_test.id('brand_b');
+begin
+  insert into public.content_batches (org_id, brand_id, mode, style_id, model, item_count) values
+    (v_org_a, v_brand_a, 'images', 'editorial-photo', 'gpt-image-1-mini', 3),
+    (v_org_b, v_brand_b, 'images', 'editorial-photo', 'gpt-image-1-mini', 3);
+end;
+$$;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -1430,6 +1442,75 @@ begin
   perform isolation_test.record('studio', 'studio_jobs', 'a_owner', 'owner cannot change a studio job directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
   select * into res from isolation_test.try('a_owner', format('update public.content_items set status = %L where id = %L', 'published', v_item));
   perform isolation_test.record('studio', 'content_items', 'a_owner', 'owner cannot mark content published directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+end;
+$$;
+
+-- C13. Weekly content batch (P07a step 5) -------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_brand_b uuid := isolation_test.id('brand_b');
+  v_user uuid := isolation_test.id('a_owner');
+  v_done uuid := isolation_test.id('studio_a');
+  res record; v_strat uuid; v_strat_draft uuid; v_strat_b uuid; v_batch uuid; v_n int; v_n2 int; v_before int; v_row uuid; v_item uuid; v_type text; v_title text;
+  v_cal jsonb := jsonb_build_array(
+    jsonb_build_object('scheduled_date', '2026-12-02', 'platform', 'linkedin', 'content_type', 'post', 'title', 'Org A planned post', 'hook', 'Start here'),
+    jsonb_build_object('scheduled_date', '2026-12-03', 'platform', 'instagram', 'content_type', 'carousel', 'title', 'Org A carousel'));
+  v_items jsonb := jsonb_build_array(
+    jsonb_build_object('calendar_index', 0, 'platform', 'linkedin', 'post_type', 'single', 'aspect_ratio', '1:1'),
+    jsonb_build_object('calendar_index', 1, 'platform', 'instagram', 'post_type', 'carousel', 'aspect_ratio', '4:5'));
+begin
+  update public.strategies set status = 'completed', approved_at = null where brand_id in (v_brand_a, v_brand_b) and status = 'approved';
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_a, v_brand_a, 'approved', 'week', v_cal) returning id into v_strat;
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_a, v_brand_a, 'completed', 'week', v_cal) returning id into v_strat_draft;
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_b, v_brand_b, 'approved', 'week', v_cal) returning id into v_strat_b;
+
+  -- A batch creates the batch, one studio row and one brief job per item, together
+  select count(*) into v_before from public.jobs where org_id = v_a and kind = 'studio.brief';
+  select bt.batch_id into v_batch from public.start_content_batch(v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items, '[]'::jsonb, 12) bt limit 1;
+  select count(*) into v_n from public.studio_jobs where batch_id = v_batch and org_id = v_a and auto_mode = 'images' and status = 'drafting' and source_kind = 'strategy';
+  select count(*) - v_before into v_n2 from public.jobs where org_id = v_a and kind = 'studio.brief';
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'one studio row and one brief job per item', v_n = 2 and v_n2 = 2, 'rows=' || v_n || ' new jobs=' || v_n2);
+  select topic, post_type into v_title, v_type from public.studio_jobs where batch_id = v_batch and (source_ref->>'calendar_index')::int = 1;
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'topic comes from the approved calendar; carousel kept', v_title = 'Org A carousel' and v_type = 'carousel', coalesce(v_title, '-') || ' / ' || coalesce(v_type, '-'));
+
+  -- Captions-only batches never draw, so a carousel item becomes a single caption
+  select bt.batch_id into v_batch from public.start_content_batch(v_a, v_brand_a, v_user, v_strat, 'caption', 'editorial-photo', 'gpt-image-1-mini', v_items) bt limit 1;
+  select count(*) into v_n from public.studio_jobs where batch_id = v_batch and post_type = 'single' and slide_count is null and auto_mode = 'caption';
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'captions-only batch makes single caption items', v_n = 2, 'rows=' || v_n);
+
+  -- Refusals create nothing
+  select count(*) into v_before from public.content_batches where org_id = v_a;
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'a_owner', 'browsers cannot call it directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat_draft, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'a strategy that is not approved is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat_b, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'another workspace''s strategy is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini',
+    jsonb_build_array(jsonb_build_object('calendar_index', 5, 'platform', 'linkedin', 'post_type', 'single', 'aspect_ratio', '1:1'))::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'an item outside the calendar is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini',
+    (select jsonb_agg(jsonb_build_object('calendar_index', 0, 'platform', 'linkedin', 'post_type', 'single', 'aspect_ratio', '1:1')) from generate_series(1, 15))::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'more than 14 posts is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.content_batches where org_id = v_a;
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'refusals leave no batch behind', v_n = v_before, 'before=' || v_before || ' after=' || v_n);
+
+  -- Auto-save: server only, batch items only, and only when ready
+  select id into v_row from public.studio_jobs where batch_id = v_batch limit 1;
+  select * into res from isolation_test.try('a_owner', format('select public.auto_save_studio(%L)', v_row));
+  perform isolation_test.record('batch', 'auto_save_studio', 'a_owner', 'browsers cannot call it', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.auto_save_studio(%L)', v_row));
+  perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a caption still being written is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.studio_jobs set status = 'draft_ready', copy = '{"hook":"Org A caption","body":"Body","hashtags":["#a"]}'::jsonb where id = v_row;
+  select public.auto_save_studio(v_row) into v_item;
+  select type into v_type from public.content_items where id = v_item and org_id = v_a and status = 'ready';
+  select count(*) into v_n from public.content_item_media where content_item_id = v_item;
+  perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a ready caption becomes a caption content item', v_type = 'caption' and v_n = 0, coalesce(v_type, '-') || ' media=' || v_n);
+  select * into res from isolation_test.try('postgres', format('select public.auto_save_studio(%L)', v_done));
+  perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a studio job that is not a batch item is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
 end;
 $$;
 

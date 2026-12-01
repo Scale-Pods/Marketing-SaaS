@@ -33,7 +33,7 @@ import { intelligenceHandler } from "./research/intelligence";
 import { strategyHandler, strategySectionHandler } from "./research/strategy";
 import { trendScanHandler } from "./research/trends";
 import { fetchPageText, safePostJson } from "./web-text";
-import { supabaseStudioStore } from "./studio/store";
+import { supabaseStudioChain, supabaseStudioStore } from "./studio/store";
 import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
 import { AppError } from "@growth-os/shared";
@@ -66,7 +66,12 @@ async function main() {
   const research = supabaseResearchStore(db);
   const model = process.env.AI_DEFAULT_TEXT_MODEL || DEFAULT_TEXT_MODEL;
   const researchDeps = { store: research, gateway, model, now: () => new Date(), log };
+  const boss = new PgBoss(env.DATABASE_URL);
   const studio = supabaseStudioStore(db);
+  const studioChain = supabaseStudioChain(db, async (queue, jobId) => {
+    const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
+    if (!id) throw new Error("not queued");
+  });
   const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS });
   const HANDLERS: Partial<Record<JobQueueName, Handler>> = {
     [QUEUE_NAMES.SYSTEM_DUMMY]: dummyHandler,
@@ -75,10 +80,10 @@ async function main() {
       "intelligence.generate": intelligenceHandler({ store: research, gateway, model, fetchPage: (u) => fetchPageText(u), log }),
       "strategy.generate": strategyHandler(researchDeps),
       "strategy.regenerate_section": strategySectionHandler(researchDeps),
-      "studio.brief": studioBriefHandler({ store: studio, gateway, model, log }),
+      "studio.brief": studioBriefHandler({ store: studio, gateway, model, log, chain: studioChain }),
     }),
     [QUEUE_NAMES.AI_IMAGE]: byKind({
-      "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log }),
+      "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log, chain: studioChain }),
     }),
     [QUEUE_NAMES.TRENDS_SCAN]: trendScanHandler({ store: research, gateway, model, collectors, log }),
     [QUEUE_NAMES.ALERTS_RUN]: alertsRunHandler({
@@ -97,7 +102,6 @@ async function main() {
   const provider = getSocialProvider(process.env);
   log.info("social provider", { provider: provider.name });
 
-  const boss = new PgBoss(env.DATABASE_URL);
   boss.on("error", (e: unknown) => log.error("queue error", { error: e instanceof Error ? e.message : String(e) }));
   await boss.start();
 

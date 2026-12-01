@@ -24,9 +24,44 @@ export interface StudioStore {
   saveProgress(id: string, orgId: string, patch: { outputs?: StudioOutput[]; slides?: StudioSlide[] }): Promise<void>;
   finish(id: string, orgId: string, patch: { status: "done" | "failed"; outputs?: StudioOutput[]; slides?: StudioSlide[]; error_message?: string | null; add_credits: number }): Promise<void>;
   fail(id: string, orgId: string, message: string): Promise<void>;
+  /** A readable note on a studio row without changing its status (e.g. a batch step that could not be chained). */
+  note(id: string, orgId: string, message: string): Promise<void>;
   /** The newest uploaded logo for this brand (or the workspace), as a storage key. */
   logoKey(orgId: string, brandId: string): Promise<string | null>;
   recordAsset(a: { orgId: string; brandId: string; path: string; sizeBytes: number; width: number; height: number; userId: string | null }): Promise<void>;
+}
+
+/**
+ * The next step of a batch item. Each step is its own job (own credit reservation, own rescue), started by the
+ * worker on the same path the app uses. Video is never chained.
+ */
+export interface StudioChain {
+  /** Start the picture job for a batch item whose brief is ready. Throws with a readable message when refused. */
+  startGenerate(s: StudioJob): Promise<void>;
+  /** Save a finished batch item as a ready content item. */
+  autoSave(studioJobId: string): Promise<void>;
+}
+
+export function supabaseStudioChain(db: SupabaseClient, send: (queue: string, jobId: string) => Promise<void>): StudioChain {
+  return {
+    async startGenerate(s) {
+      const { data, error } = await db.rpc("start_studio_job", { p_kind: "studio.generate", p_org: s.org_id, p_brand: s.brand_id, p_user: s.created_by, p_input: { studio_job_id: s.id } });
+      const jobId = (data as { job_id: string }[] | null)?.[0]?.job_id;
+      if (error || !jobId) throw new Error(error?.code === "P0001" ? error.message : "The picture could not be started.");
+      try {
+        await send("ai.image", jobId);
+      } catch {
+        const message = "The job queue was not reachable, so the picture was not started. Nothing was charged. Press Make the pictures to try again.";
+        await db.from("jobs").update({ status: "failed", error_code: "QUEUE_UNAVAILABLE", error_message: message, finished_at: new Date().toISOString() }).eq("id", jobId);
+        await db.from("studio_jobs").update({ status: "failed", error_message: message }).eq("id", s.id).eq("job_id", jobId);
+        throw new Error(message);
+      }
+    },
+    async autoSave(studioJobId) {
+      const { error } = await db.rpc("auto_save_studio", { p_studio: studioJobId });
+      if (error) throw new Error(error.code === "P0001" ? error.message : "The post could not be saved to content.");
+    },
+  };
 }
 
 function must(error: { message: string } | null, what: string) {
@@ -88,6 +123,10 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
     async fail(id, orgId, message) {
       const { error } = await db.from("studio_jobs").update({ status: "failed", error_message: message.slice(0, 1000) }).eq("id", id).eq("org_id", orgId).in("status", ["drafting", "generating"]);
       must(error, "fail studio job");
+    },
+    async note(id, orgId, message) {
+      const { error } = await db.from("studio_jobs").update({ error_message: message.slice(0, 1000) }).eq("id", id).eq("org_id", orgId);
+      must(error, "note on studio job");
     },
     async logoKey(orgId, brandId) {
       const { data, error } = await db

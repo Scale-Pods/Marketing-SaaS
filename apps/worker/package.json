@@ -14,7 +14,8 @@
     "smoke:publish": "tsx --env-file-if-exists=.env.local scripts/smoke-publish.mts",
     "smoke:research": "tsx --env-file-if-exists=.env.local scripts/smoke-research.mts",
     "smoke:alerts": "tsx --env-file-if-exists=.env.local scripts/smoke-alerts.mts",
-    "smoke:studio": "tsx --env-file-if-exists=.env.local scripts/smoke-studio.mts"
+    "smoke:studio": "tsx --env-file-if-exists=.env.local scripts/smoke-studio.mts",
+    "smoke:batch": "tsx --env-file-if-exists=.env.local scripts/smoke-batch.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",

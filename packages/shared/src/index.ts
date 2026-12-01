@@ -11,3 +11,4 @@ export * from "./uploads";
 export * from "./publishing";
 export * from "./alerts";
 export * from "./studio";
+export * from "./content-batch";

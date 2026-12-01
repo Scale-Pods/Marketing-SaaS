@@ -233,7 +233,7 @@ Phase P07, content creation: the generation jobs, the review and approval flow, 
 
 ---
 
-## Batch 3: AI Studio (T20)
+## Batch 3: AI Studio and the content library (T20, T21)
 
 The AI Studio server side is finished and tested (phase P07a). It makes a branded image post, or a carousel, in two steps: first a **brief** (the caption and an image prompt, about 1 credit), then the **pictures** (priced before you press the button). Everything it calls is in **Part 4d**.
 
@@ -272,6 +272,19 @@ The AI Studio server side is finished and tested (phase P07a). It makes a brande
 **Done when:** with the local worker running, you can go from topic to brief to an edited prompt to one picture to "Save to content" for a single post, and for a 3-slide carousel including "Redo this slide"; prices show before every paid step; it works at 360 px and in both themes. **Use the cheapest model (`gpt-image-1-mini`), one version, and three slides at most when testing: each picture is a real cost (about 2 credits).**
 
 > Prompt: *"Task T20. Build the AI Studio screen as described in the task, calling the existing server actions in `apps/web/src/app/studio/actions.ts`. Types come from `@growth-os/db` (`StudioJob`, `StudioSlide`, `StudioOutput`, `ContentItem`). Load data in a server component with the user's Supabase client and sign image paths with `signMediaPaths` from `@/lib/server-only/media-urls`; use client components only for the form, editors and buttons. Show `error.message` from failed actions."*
+
+
+### T21 🟡 Content library and "Make this week" (`/content`)
+**Why:** the content engine can now make a whole week of posts from the approved strategy calendar in one go. Customers need to start it and see the results.
+**Do:** Replace the placeholder with:
+1. **Content library:** the brand's `content_items`, newest first, filterable by status (`ready`, `draft`, and so on) and type (image, carousel, caption). Each card shows the first picture (from `content_item_media`, position 0, signed with `signMediaPaths` like in T20), title, platform, status badge and date. Carousels show the slide count. Captions show the first lines of text. Empty state: "Nothing here yet. Make a post in AI Studio or make this week's posts below."
+2. **Make this week** panel (only when the brand has an approved strategy; otherwise explain "Approve a strategy first" with a link to `/strategy`):
+   - Choose **Pictures and captions** or **Captions only** (`mode` = `images` or `caption`), a **look** (same tiles as T20) and an **image model** (pictures only).
+   - Call `previewContentBatchAction` whenever a choice changes. Show the list it returns: each post (date, platform, title, single or carousel, credits) and, separately, the **skipped** items with their reason (for example video, which is never made automatically). Let the person untick posts; send the ticked `indexes` on the next preview.
+   - Show the **total price** (`totalCredits`) next to the button, then `startContentBatchAction`. Show a toast "N posts are being made. They appear here as each one is ready." and refresh the library every few seconds while any post from that batch is still being made (studio rows with that `batch_id` in `drafting` or `generating`).
+   - A post that stopped shows its studio job's `error_message` (for example "The caption is ready but the picture was not started: You do not have enough credits for this.") with a link to open it in AI Studio.
+**You may touch:** `apps/web/src/app/content/page.tsx` and new `apps/web/src/components/content/*`. Do not edit `actions.ts`.
+**Done when:** with the local worker running and an approved strategy whose calendar has items this week, a two-post batch ends as two ready posts with pictures, a captions-only batch ends as caption posts, and skipped items are explained. **Test with two posts at most and the cheapest model.**
 
 ---
 
@@ -349,6 +362,15 @@ In `apps/web/src/app/studio/actions.ts`. Same return shape as Part 4b. Access: `
 Readable refusals come back as messages, for example "This is still being worked on. Wait for it to finish.", "That trend does not belong to this brand." or "You do not have enough credits for this." Show them as they are.
 
 Data: read `studio_jobs` (filter by `org_id` and `brand_id`, newest first) with the user's Supabase client. Each row has `status`, `copy`, `image_prompt`, `slides[]` (each with `status`, `error`, `output`) and `outputs[]` (each with `path`, `thumb_path`, `width`, `height`, `stamped`). `stamped: false` means the brand has no logo uploaded yet: show a hint "Upload a logo in the brand kit to brand your images".
+
+**Content batch** (`apps/web/src/app/content/actions.ts`, for T21). Access: `view` sees the preview, `full` starts a batch.
+
+| Action | Input | Returns |
+|---|---|---|
+| `previewContentBatchAction` | `brandId`, `styleId`; optional `mode` (`images` or `caption`), `model`, `indexes` (calendar rows to make; without it, the next 7 days), `today` (YYYY-MM-DD) | `{ strategyId, items: [{ calendarIndex, title, date, platform, postType, aspectRatio, credits }], skipped: [{ calendarIndex, title, reason }], totalCredits }` |
+| `startContentBatchAction` | same as the preview | `{ batchId, posts, queued, skipped, estimatedCredits }` |
+
+One batch makes at most 14 posts. Each post's progress is on its studio job (`studio_jobs` where `batch_id` is the batch); a finished post has `content_item_id` set.
 
 ## Part 5. If you get stuck
 

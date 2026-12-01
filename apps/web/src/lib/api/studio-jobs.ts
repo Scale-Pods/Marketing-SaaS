@@ -1,12 +1,30 @@
 import "server-only";
-import { AppError } from "@growth-os/shared";
-import { cachedCostSource, estimateImages, supabaseCostSource, type CostSource } from "@growth-os/ai";
+import { AppError, getStudioStyle } from "@growth-os/shared";
+import { cachedCostSource, estimateImages, imageModels, supabaseCostSource, type CostSource } from "@growth-os/ai";
 import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import type { OrgContext } from "@/lib/api/with-org";
 
 let costSource: CostSource | null = null;
+
+/** The image model must be one we offer, able to make this ratio (and take a reference image when one is given). */
+export function assertImageModel(id: string, aspectRatio: string, withReference = false) {
+  const m = imageModels().find((x) => x.id === id);
+  if (!m) throw new AppError("VALIDATION_ERROR", "That image model is not available.", 400);
+  if (m.aspectRatios && !m.aspectRatios.includes(aspectRatio)) throw new AppError("VALIDATION_ERROR", `That model cannot make ${aspectRatio} images.`, 400);
+  if (withReference && !m.acceptsReferenceImage) throw new AppError("VALIDATION_ERROR", "That model cannot use a reference image.", 400);
+  return m;
+}
+
+/** A built-in look, or one of this workspace's own enabled looks (read with the caller's own access). */
+export async function assertLook(ctx: OrgContext, id: string): Promise<{ defaultRatio: string }> {
+  const builtIn = getStudioStyle(id);
+  if (builtIn) return { defaultRatio: builtIn.defaultRatio };
+  const { data } = await ctx.supabase.from("style_presets").select("default_ratio").eq("org_id", ctx.orgId).eq("style_key", id).eq("enabled", true).maybeSingle();
+  if (!data) throw new AppError("VALIDATION_ERROR", "That look is not available.", 400);
+  return { defaultRatio: data.default_ratio };
+}
 
 /** Prices are global configuration the browser cannot read; the server reads them with the admin client. */
 function prices(): CostSource {
@@ -28,7 +46,7 @@ export async function estimateStudioImages(a: { model: string; aspectRatio: stri
   }
 }
 
-async function assertBalance(ctx: OrgContext, needed: number) {
+export async function assertBalance(ctx: OrgContext, needed: number) {
   const { data: bal } = await ctx.supabase.from("credit_balance").select("balance").eq("org_id", ctx.orgId).maybeSingle();
   const have = bal?.balance ?? 0;
   if (have < needed) {
