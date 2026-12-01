@@ -1,20 +1,105 @@
 import { getAppContext } from "@/lib/app-context";
+import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { DEFAULT_IMAGE_MODEL, imageModels } from "@growth-os/ai";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ComingSoon } from "@/components/ComingSoon";
-import { Wand2 } from "lucide-react";
+import { StudioView } from "@/components/studio/StudioView";
+import type {
+  Strategy,
+  StudioJob,
+  TrendRun,
+  TrendSignal,
+} from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function StudioPage() {
+export default async function StudioPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ job?: string }>;
+}) {
   const ctx = await getAppContext();
+  const { supabase, org, brand, brands } = ctx;
+  const resolvedParams = await searchParams;
+
+  const [jobsRes, strategiesRes, runsRes] = await Promise.all([
+    supabase
+      .from("studio_jobs")
+      .select("*")
+      .eq("org_id", org.id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase
+      .from("strategies")
+      .select("*")
+      .eq("org_id", org.id)
+      .in("status", ["completed", "approved"])
+      .order("created_at", { ascending: false })
+      .limit(30),
+    supabase
+      .from("trend_runs")
+      .select("id, brand_id, created_at")
+      .eq("org_id", org.id)
+      .order("created_at", { ascending: false })
+      .limit(30),
+  ]);
+
+  const studioJobs = (jobsRes.data ?? []) as StudioJob[];
+  const strategies = (strategiesRes.data ?? []) as Strategy[];
+  const runs = (runsRes.data ?? []) as Pick<
+    TrendRun,
+    "id" | "brand_id" | "created_at"
+  >[];
+
+  const strategiesByBrand: Record<string, Strategy[]> = {};
+  for (const s of strategies) {
+    if (!strategiesByBrand[s.brand_id]) strategiesByBrand[s.brand_id] = [];
+    strategiesByBrand[s.brand_id]!.push(s);
+  }
+
+  const latestRunByBrand = new Map<string, string>();
+  for (const r of runs) {
+    if (!latestRunByBrand.has(r.brand_id)) {
+      latestRunByBrand.set(r.brand_id, r.id);
+    }
+  }
+
+  const latestRunIds = Array.from(latestRunByBrand.values());
+  const signalsByBrand: Record<string, TrendSignal[]> = {};
+
+  if (latestRunIds.length > 0) {
+    const { data: signalsData } = await supabase
+      .from("trend_signals")
+      .select("*")
+      .eq("org_id", org.id)
+      .in("run_id", latestRunIds)
+      .order("relevance_score", { ascending: false });
+
+    for (const sig of (signalsData ?? []) as TrendSignal[]) {
+      if (!signalsByBrand[sig.brand_id]) signalsByBrand[sig.brand_id] = [];
+      signalsByBrand[sig.brand_id]!.push(sig);
+    }
+  }
+
+  const mediaPaths: (string | null | undefined)[] = [];
+  for (const job of studioJobs) {
+    for (const out of job.outputs ?? []) {
+      mediaPaths.push(out.path, out.thumb_path);
+    }
+    for (const slide of job.slides ?? []) {
+      if (slide.output) {
+        mediaPaths.push(slide.output.path, slide.output.thumb_path);
+      }
+    }
+  }
+  const signedUrls = await signMediaPaths(org.id, mediaPaths);
 
   return (
     <AppShell
-      currentOrg={ctx.org}
+      currentOrg={org}
       organizations={ctx.organizations}
-      currentBrand={ctx.brand}
-      brands={ctx.brands}
+      currentBrand={brand}
+      brands={brands}
       profile={ctx.profile}
       userEmail={ctx.user.email}
       userRole={ctx.role}
@@ -23,17 +108,18 @@ export default async function StudioPage() {
       <PageHeader
         title="AI"
         serifWord="studio"
-        subtitle="Multi-modal creative playground powered by your brand voice and positioning."
+        subtitle="Write branded post briefs, edit prompts or carousel slides, and generate images with transparent credit pricing."
       />
-      <ComingSoon
-        title="AI Content Studio"
-        description="Generate high-converting copy, hook variations, and creative concepts customized to your brand voice."
-        icon={Wand2}
-        highlights={[
-          "Direct brand voice and tone enforcement on all generations",
-          "Multi-variation headline, hook, and body generator",
-          "Interactive prompt playground with custom brand context",
-        ]}
+      <StudioView
+        brands={brands}
+        defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
+        initialJobId={resolvedParams.job ?? null}
+        studioJobs={studioJobs}
+        signalsByBrand={signalsByBrand}
+        strategiesByBrand={strategiesByBrand}
+        signedUrls={signedUrls}
+        models={imageModels()}
+        defaultModel={DEFAULT_IMAGE_MODEL}
       />
     </AppShell>
   );
