@@ -33,6 +33,9 @@ import { intelligenceHandler } from "./research/intelligence";
 import { strategyHandler, strategySectionHandler } from "./research/strategy";
 import { trendScanHandler } from "./research/trends";
 import { fetchPageText, safePostJson } from "./web-text";
+import { supabaseStudioStore } from "./studio/store";
+import { buildImageDeps } from "./studio/ai-deps";
+import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
 import { AppError } from "@growth-os/shared";
 
 const log = createLogger({ service: "worker" });
@@ -63,6 +66,7 @@ async function main() {
   const research = supabaseResearchStore(db);
   const model = process.env.AI_DEFAULT_TEXT_MODEL || DEFAULT_TEXT_MODEL;
   const researchDeps = { store: research, gateway, model, now: () => new Date(), log };
+  const studio = supabaseStudioStore(db);
   const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS });
   const HANDLERS: Partial<Record<JobQueueName, Handler>> = {
     [QUEUE_NAMES.SYSTEM_DUMMY]: dummyHandler,
@@ -71,6 +75,10 @@ async function main() {
       "intelligence.generate": intelligenceHandler({ store: research, gateway, model, fetchPage: (u) => fetchPageText(u), log }),
       "strategy.generate": strategyHandler(researchDeps),
       "strategy.regenerate_section": strategySectionHandler(researchDeps),
+      "studio.brief": studioBriefHandler({ store: studio, gateway, model, log }),
+    }),
+    [QUEUE_NAMES.AI_IMAGE]: byKind({
+      "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log }),
     }),
     [QUEUE_NAMES.TRENDS_SCAN]: trendScanHandler({ store: research, gateway, model, collectors, log }),
     [QUEUE_NAMES.ALERTS_RUN]: alertsRunHandler({

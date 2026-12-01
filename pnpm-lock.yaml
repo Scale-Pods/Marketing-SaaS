@@ -193,6 +193,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1175.0
         version: 3.1175.0
+      '@growth-os/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@growth-os/db':
         specifier: workspace:*
         version: link:../../packages/db

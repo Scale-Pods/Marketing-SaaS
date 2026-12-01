@@ -1,0 +1,76 @@
+import "server-only";
+import { AppError } from "@growth-os/shared";
+import { cachedCostSource, estimateImages, supabaseCostSource, type CostSource } from "@growth-os/ai";
+import type { Json } from "@growth-os/db";
+import { createAdminClient } from "@/lib/server-only/supabase-admin";
+import { enqueueJob } from "@/lib/server-only/queue";
+import type { OrgContext } from "@/lib/api/with-org";
+
+let costSource: CostSource | null = null;
+
+/** Prices are global configuration the browser cannot read; the server reads them with the admin client. */
+function prices(): CostSource {
+  if (!costSource) {
+    const admin = createAdminClient();
+    costSource = cachedCostSource(
+      supabaseCostSource((model) => admin.from("ai_cost_table").select("model, unit, usd_per_unit").eq("model", model).eq("active", true).maybeSingle() as never),
+    );
+  }
+  return costSource;
+}
+
+/** The estimate shown before images are made. It is exactly what the job will reserve. */
+export async function estimateStudioImages(a: { model: string; aspectRatio: string; count: number }): Promise<{ credits: number; usd: number }> {
+  try {
+    return await estimateImages(prices(), a);
+  } catch {
+    throw new AppError("VALIDATION_ERROR", "That image model has no price set, so it cannot be used yet.", 400);
+  }
+}
+
+async function assertBalance(ctx: OrgContext, needed: number) {
+  const { data: bal } = await ctx.supabase.from("credit_balance").select("balance").eq("org_id", ctx.orgId).maybeSingle();
+  const have = bal?.balance ?? 0;
+  if (have < needed) {
+    throw new AppError("INSUFFICIENT_CREDITS", `This needs about ${needed} credits and you have ${have}. Add credits or wait for your monthly refill.`, 402);
+  }
+}
+
+/**
+ * Start a Studio job (brief or generation).
+ * 1. Refuse early if the workspace clearly cannot afford it (the worker still reserves the real amount).
+ * 2. The database creates the job and claims or creates the studio row in ONE transaction. The workspace comes
+ *    from the session, never from the request.
+ * 3. Queue it. If the queue is unreachable, the job and the studio row are failed with a reason straight away.
+ */
+export async function startStudioJob(
+  ctx: OrgContext,
+  kind: "studio.brief" | "studio.generate",
+  brandId: string,
+  input: Record<string, Json | undefined>,
+  estimatedCredits: number,
+): Promise<{ jobId: string; studioJobId: string; estimatedCredits: number }> {
+  await assertBalance(ctx, estimatedCredits);
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("start_studio_job", { p_kind: kind, p_org: ctx.orgId, p_brand: brandId, p_user: ctx.user.id, p_input: input as Json });
+  if (error || !data?.[0]) {
+    const readable = error?.code === "P0001" ? error.message : "Could not start this. Please try again.";
+    if (error?.code !== "P0001") ctx.log.error("could not start studio job", { kind, error: error?.message });
+    throw new AppError(error?.code === "P0001" ? "VALIDATION_ERROR" : "INTERNAL_ERROR", readable, error?.code === "P0001" ? 400 : 500);
+  }
+  const { job_id: jobId, row_id: studioJobId } = data[0];
+
+  try {
+    await enqueueJob(kind, jobId);
+  } catch (e) {
+    ctx.log.error("could not enqueue studio job", { job_id: jobId, kind, error: e instanceof Error ? e.message : String(e) });
+    const message = "The job queue is not reachable right now. Nothing was charged. Please try again in a minute.";
+    await Promise.all([
+      admin.from("jobs").update({ status: "failed", error_code: "QUEUE_UNAVAILABLE", error_message: message, finished_at: new Date().toISOString() }).eq("id", jobId),
+      admin.from("studio_jobs").update({ status: "failed", error_message: message }).eq("id", studioJobId).eq("job_id", jobId).in("status", ["drafting", "generating"]),
+    ]);
+    throw new AppError("INTERNAL_ERROR", message, 503);
+  }
+  return { jobId, studioJobId, estimatedCredits };
+}
