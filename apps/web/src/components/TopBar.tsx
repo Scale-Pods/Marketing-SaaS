@@ -38,7 +38,7 @@ export function TopBar({
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onMobileOpen}
-          className="md:hidden p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-fill-tertiary transition-colors"
+          className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-fill-tertiary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           aria-label="Open navigation menu"
         >
           <Menu className="w-5 h-5" />
@@ -90,7 +90,8 @@ export function TopBar({
             <button
               type="submit"
               title="Sign Out"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+              aria-label="Sign Out"
+              className="min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <LogOut className="w-4 h-4" />
             </button>

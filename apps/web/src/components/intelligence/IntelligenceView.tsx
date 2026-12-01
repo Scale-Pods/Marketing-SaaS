@@ -1,0 +1,325 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { format, formatDistanceToNow } from "date-fns";
+import {
+  AlertCircle,
+  BrainCircuit,
+  Calendar,
+  Coins,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
+import type {
+  Brand,
+  IntelligenceReport,
+  IntelligenceSectionKey,
+} from "@growth-os/db";
+import { Card } from "@/components/ui/Card";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { useToast } from "@/components/ui/Toast";
+import { JobProgress } from "@/components/JobProgress";
+import { useJob } from "@/lib/use-job";
+import { startIntelligenceAction } from "@/app/research/actions";
+
+interface IntelligenceViewProps {
+  brands: Brand[];
+  defaultBrandId: string | null;
+  reports: IntelligenceReport[];
+}
+
+const SECTIONS: { key: IntelligenceSectionKey; label: string }[] = [
+  { key: "website", label: "Website" },
+  { key: "instagram", label: "Instagram" },
+  { key: "facebook", label: "Facebook" },
+  { key: "linkedin", label: "LinkedIn" },
+  { key: "competitors", label: "Competitors" },
+  { key: "seo", label: "SEO" },
+  { key: "audience", label: "Audience" },
+];
+
+const STATUS_META: Record<
+  IntelligenceReport["status"],
+  { label: string; tone: BadgeTone }
+> = {
+  pending: { label: "Pending", tone: "grey" },
+  processing: { label: "Processing", tone: "blue" },
+  completed: { label: "Completed", tone: "green" },
+  failed: { label: "Failed", tone: "orange" },
+};
+
+function renderPlainParagraphs(text: string) {
+  const paragraphs = text
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (paragraphs.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No notes recorded for this section.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {paragraphs.map((para, idx) => (
+        <p
+          key={idx}
+          className="whitespace-pre-line text-sm leading-relaxed text-foreground"
+        >
+          {para}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export function IntelligenceView({
+  brands,
+  defaultBrandId,
+  reports,
+}: IntelligenceViewProps) {
+  const router = useRouter();
+  const { notify } = useToast();
+  const [isPending, startTransition] = useTransition();
+
+  const [selectedBrandId, setSelectedBrandId] = useState<string>(
+    defaultBrandId ?? brands[0]?.id ?? "",
+  );
+  const [activeSection, setActiveSection] =
+    useState<IntelligenceSectionKey>("website");
+  const [jobByBrand, setJobByBrand] = useState<Record<string, string>>({});
+  const [estimateLabel, setEstimateLabel] = useState<string>("About 8 credits");
+
+  const latestReport = useMemo(() => {
+    return reports.find((r) => r.brand_id === selectedBrandId) ?? null;
+  }, [reports, selectedBrandId]);
+
+  const activeJobId =
+    jobByBrand[selectedBrandId] ??
+    (latestReport &&
+    (latestReport.status === "pending" || latestReport.status === "processing")
+      ? latestReport.job_id
+      : null);
+
+  const { finished } = useJob(activeJobId);
+  const refreshedForJobRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      activeJobId &&
+      finished &&
+      refreshedForJobRef.current !== activeJobId
+    ) {
+      refreshedForJobRef.current = activeJobId;
+      router.refresh();
+    }
+  }, [activeJobId, finished, router]);
+
+  if (brands.length === 0) {
+    return (
+      <EmptyState
+        icon={<BrainCircuit className="h-5 w-5" />}
+        title="Create a brand first"
+        hint="Business intelligence reports analyse a specific brand. Add a brand in settings, then come back to generate a report."
+      />
+    );
+  }
+
+  function handleGenerate() {
+    if (!selectedBrandId) return;
+    startTransition(async () => {
+      const res = await startIntelligenceAction({ brandId: selectedBrandId });
+      if (!res.ok) {
+        notify(res.error.message, "error");
+        return;
+      }
+      if (typeof res.data.estimatedCredits === "number") {
+        setEstimateLabel(`About ${res.data.estimatedCredits} credits`);
+      }
+      setJobByBrand((prev) => ({
+        ...prev,
+        [selectedBrandId]: res.data.jobId,
+      }));
+      notify("Generating intelligence report…", "success");
+      router.refresh();
+    });
+  }
+
+  const isGenerating =
+    isPending ||
+    latestReport?.status === "pending" ||
+    latestReport?.status === "processing";
+
+  return (
+    <div className="space-y-6">
+      <Card className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-end sm:p-5">
+        <div className="w-full space-y-1.5 sm:max-w-xs">
+          <label
+            htmlFor="intelligence-brand"
+            className="text-xs font-semibold text-foreground"
+          >
+            Brand
+          </label>
+          <select
+            id="intelligence-brand"
+            value={selectedBrandId}
+            onChange={(e) => setSelectedBrandId(e.target.value)}
+            className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">
+            <Coins className="h-3.5 w-3.5" />
+            {estimateLabel}
+          </span>
+
+          <Button
+            onClick={handleGenerate}
+            loading={isPending}
+            disabled={isGenerating}
+            className="min-h-[40px]"
+          >
+            <Sparkles className="mr-1.5 h-4 w-4" />
+            {latestReport ? "Regenerate report" : "Generate report"}
+          </Button>
+        </div>
+      </Card>
+
+      {activeJobId && (
+        <JobProgress
+          jobId={activeJobId}
+          label="Brand intelligence report"
+          onRetry={handleGenerate}
+        />
+      )}
+
+      {!latestReport ? (
+        <EmptyState
+          icon={<BrainCircuit className="h-5 w-5" />}
+          title="No intelligence report yet"
+          hint="Generate a 7-part research report covering your website, Instagram, Facebook, LinkedIn, competitors, SEO, and target audience. Takes about 8 credits."
+          action={
+            <Button
+              onClick={handleGenerate}
+              loading={isPending}
+              className="min-h-[40px]"
+            >
+              Generate report (About 8 credits)
+            </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge tone={STATUS_META[latestReport.status].tone}>
+                {STATUS_META[latestReport.status].label}
+              </Badge>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Calendar className="h-3.5 w-3.5" />
+                <span>
+                  Created{" "}
+                  {format(
+                    new Date(latestReport.created_at),
+                    "MMM d, yyyy 'at' h:mm a",
+                  )}{" "}
+                  ({formatDistanceToNow(new Date(latestReport.created_at), { addSuffix: true })})
+                </span>
+              </span>
+            </div>
+
+            {latestReport.status === "failed" && (
+              <Button
+                variant="ghost"
+                onClick={handleGenerate}
+                loading={isPending}
+                className="min-h-[40px]"
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Try again
+              </Button>
+            )}
+          </Card>
+
+          {latestReport.status === "failed" && (
+            <div
+              role="alert"
+              className="flex flex-col justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 sm:flex-row sm:items-center"
+            >
+              <div className="flex items-start gap-2.5 text-sm text-destructive">
+                <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <div>
+                  <p className="font-semibold">Report generation failed</p>
+                  <p className="mt-0.5 text-xs">
+                    {latestReport.error_message ??
+                      "Something went wrong while building this report."}
+                  </p>
+                </div>
+              </div>
+              <Button
+                onClick={handleGenerate}
+                loading={isPending}
+                className="min-h-[40px] flex-shrink-0"
+              >
+                Try again
+              </Button>
+            </div>
+          )}
+
+          {latestReport.status === "completed" && (
+            <div className="space-y-4">
+              <div
+                className="flex flex-wrap gap-2"
+                role="tablist"
+                aria-label="Intelligence report sections"
+              >
+                {SECTIONS.map((sec) => {
+                  const active = activeSection === sec.key;
+                  return (
+                    <button
+                      key={sec.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveSection(sec.key)}
+                      className={`min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        active
+                          ? "bg-primary text-ctaText"
+                          : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {sec.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <Card className="space-y-3 p-5" role="tabpanel">
+                <h2 className="text-base font-semibold text-foreground">
+                  {SECTIONS.find((s) => s.key === activeSection)?.label}
+                </h2>
+                {renderPlainParagraphs(
+                  latestReport.sections?.[activeSection] ?? "",
+                )}
+              </Card>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
