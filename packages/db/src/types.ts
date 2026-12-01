@@ -477,6 +477,32 @@ export type StudioJob = {
   updated_at: string;
 };
 
+export type CarouselJob = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  job_id: string | null;
+  status: "drafting" | "draft_ready" | "rendering" | "done" | "failed";
+  source_kind: "topic" | "trend" | "strategy";
+  source_ref: { signal_id?: string; strategy_id?: string; calendar_index?: number };
+  topic: string;
+  platform: StudioPlatform;
+  aspect_ratio: "4:5" | "1:1";
+  slide_count: number;
+  /** The slides; shape in packages/shared/src/carousel.ts (CarouselSlide). */
+  outline: Json[];
+  copy: { body?: string; hashtags?: string[] };
+  exports: ("png" | "pdf" | "mp4")[];
+  outputs: { slides?: { idx: number; png_path: string; thumb_path: string; mp4_path?: string }[]; pdf_path?: string };
+  progress: { done?: number; total?: number; stage?: string };
+  content_item_id: string | null;
+  error_message: string | null;
+  cost_credits: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ContentBatch = {
   id: string;
   org_id: string;
@@ -506,6 +532,7 @@ export type ContentItem = {
   cta: string | null;
   metadata: Record<string, unknown>;
   studio_job_id: string | null;
+  carousel_job_id: string | null;
   submitted_by: string | null;
   reviewer_id: string | null;
   revision_count: number;
@@ -1163,6 +1190,12 @@ export type Database = {
         Update: Partial<StudioJob>;
         Relationships: [];
       };
+      carousel_jobs: {
+        Row: CarouselJob;
+        Insert: Partial<CarouselJob> & { org_id: string; brand_id: string; topic: string; platform: StudioPlatform };
+        Update: Partial<CarouselJob>;
+        Relationships: [];
+      };
       content_batches: {
         Row: ContentBatch;
         Insert: Partial<ContentBatch> & { org_id: string; brand_id: string; mode: ContentBatch["mode"]; style_id: string; model: string; item_count: number };
@@ -1289,6 +1322,11 @@ export type Database = {
       };
       save_studio_to_content: { Args: { p_studio: string; p_variant?: number }; Returns: string };
       auto_save_studio: { Args: { p_studio: string }; Returns: string };
+      start_carousel_job: {
+        Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };
+        Returns: { job_id: string; row_id: string }[];
+      };
+      save_carousel_to_content: { Args: { p_carousel: string }; Returns: string };
       start_content_batch: {
         Args: {
           p_org: string;

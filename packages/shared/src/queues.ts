@@ -47,6 +47,8 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "alerts.run": QUEUE_NAMES.ALERTS_RUN,
   "studio.brief": QUEUE_NAMES.AI_TEXT,
   "studio.generate": QUEUE_NAMES.AI_IMAGE,
+  "carousel.outline": QUEUE_NAMES.AI_TEXT,
+  "carousel.render": QUEUE_NAMES.RENDER_CAROUSEL,
 };
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -69,6 +71,9 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "alerts.run": 30,
   "studio.brief": 20,
   "studio.generate": 45,
+  "carousel.outline": 20,
+  /** PNG and PDF: about 5 s a slide. With MP4: about 25 s a slide. */
+  "carousel.render": 60,
 };
 
 /**
@@ -82,4 +87,6 @@ export const ESTIMATED_CREDITS: Record<string, number> = {
   "trends.scan": 4,
   /** The brief (copy + image subject). Image generation is priced from the cost table per image, see estimateStudioGenerate. */
   "studio.brief": 1,
+  /** Rendering itself is free (no AI); only the outline is metered. */
+  "carousel.outline": 1,
 };

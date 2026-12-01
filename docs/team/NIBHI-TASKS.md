@@ -233,7 +233,7 @@ Phase P07, content creation: the generation jobs, the review and approval flow, 
 
 ---
 
-## Batch 3: AI Studio and the content library (T20, T21)
+## Batch 3: AI Studio, the content library and Carousel Studio (T20 to T22)
 
 The AI Studio server side is finished and tested (phase P07a). It makes a branded image post, or a carousel, in two steps: first a **brief** (the caption and an image prompt, about 1 credit), then the **pictures** (priced before you press the button). Everything it calls is in **Part 4d**.
 
@@ -286,6 +286,23 @@ The AI Studio server side is finished and tested (phase P07a). It makes a brande
 **You may touch:** `apps/web/src/app/content/page.tsx` and new `apps/web/src/components/content/*`. Do not edit `actions.ts`.
 **Done when:** with the local worker running and an approved strategy whose calendar has items this week, a two-post batch ends as two ready posts with pictures, a captions-only batch ends as caption posts, and skipped items are explained. **Test with two posts at most and the cheapest model.**
 
+
+### T22 🟡 Carousel Studio (`/carousel-studio`)
+**Why:** branded, swipeable carousels (Instagram and LinkedIn) rendered in the brand's own colours, logo and handle.
+**Do:** Replace the placeholder with three steps plus a history list.
+1. **Set up:** brand, topic, where the idea comes from (topic, trend or strategy item, same as T20), platform, **shape** (4:5 or 1:1) and **number of slides** (3 to 10, default 6). Show "Writing the slides costs about 1 credit", then `startCarouselOutlineAction` and `JobProgress`.
+2. **Edit the slides** (when the carousel is `draft_ready`): one card per slide, by type:
+   - **cover:** eyebrow, headline (up to 3 lines), subhead.
+   - **step:** label, heading, and 1 to 3 items (heading and one line each).
+   - **stat:** eyebrow, big value, label.
+   - **cta:** eyebrow, headline, action (the button text).
+   Let the person reorder, add or remove step slides (the first stays the cover, the last stays the call to action), edit the caption and hashtags, and change the shape. Save with `updateCarouselOutlineAction`; show its error message as is (for example "Slide 3: ..."). Import the limits from `@growth-os/shared`: `CAROUSEL_SLIDE_LIMITS`, `CAROUSEL_RATIOS`, `outlineProblem` (use it to show problems before saving).
+3. **Render:** tick the exports: **Images** (always on), **PDF** (for LinkedIn documents) and **Video** (MP4 per slide, takes about 20 seconds a slide). Say "Rendering is free". Call `renderCarouselAction`, then show progress from the carousel's `progress` (`done` of `total`, `stage`). When `done`, show the slides in order (thumbnails from `outputs.slides[].thumb_path`, full size on click from `png_path`), a **Download PDF** link and per-slide video links when they exist. Sign every path with `signMediaPaths` (T20). **Save to content** calls `saveCarouselToContentAction`.
+4. **History:** the brand's last 20 carousels with the first slide's thumbnail, topic, status and date.
+Statuses: `drafting`, `draft_ready`, `rendering`, `done`, `failed` (show `error_message` and Try again). Nothing can be edited while `drafting` or `rendering`. A workspace can render two carousels at once; a third shows the server's message.
+**You may touch:** `apps/web/src/app/carousel-studio/page.tsx` and new `apps/web/src/components/carousel/*`. Do not edit `actions.ts`.
+**Done when:** with the local worker running (it needs Chrome on your machine; see `docs/team/SETUP.md`), you can go from a topic to an edited 5-slide outline to a rendered carousel with a PDF, and save it to content. Test the video export once only (it is slow).
+
 ---
 
 ## Part 4. What happens next (so you know the plan)
@@ -294,7 +311,7 @@ The AI Studio server side is finished and tested (phase P07a). It makes a brande
 |---|---|---|---|
 | **P05** (now) | Social accounts, posts, calendar, publishing | Claude: database (done), connect flow, scheduler, publish worker, wiring | T7, T8, T9, T10 |
 | **P06** | Research and strategy (business report, trends, strategy) | Claude: AI jobs | T14 to T17: Trend Alerts, Intelligence, Strategy and Trends screens |
-| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | T20 AI Studio (now); Carousel and Video Studio screens later |
+| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | T20 AI Studio, T21 content library, T22 Carousel Studio (now); Video Studio later |
 | **P08** | Review and team (approvals) | Claude | Review board, comments UI |
 | **P09** | Analytics and leads | Claude | Charts (`recharts`), leads table |
 | **P10** | Billing | Hrishikesh + Claude | Pricing and plan screens (design only for now) |
@@ -371,6 +388,17 @@ Data: read `studio_jobs` (filter by `org_id` and `brand_id`, newest first) with 
 | `startContentBatchAction` | same as the preview | `{ batchId, posts, queued, skipped, estimatedCredits }` |
 
 One batch makes at most 14 posts. Each post's progress is on its studio job (`studio_jobs` where `batch_id` is the batch); a finished post has `content_item_id` set.
+
+**Carousel Studio** (`apps/web/src/app/carousel-studio/actions.ts`, for T22). Access: `view` sees carousels, `edit` changes slides, renders and saves, `full` writes the outline with AI.
+
+| Action | Input | Returns |
+|---|---|---|
+| `startCarouselOutlineAction` | `brandId`, `topic`, `platform`; optional `aspectRatio` (`4:5` or `1:1`), `slideCount` (3 to 10), `sourceKind`, `signalId`, `strategyId`, `calendarIndex` | `{ jobId, carouselJobId, estimatedCredits }` |
+| `updateCarouselOutlineAction` | `carouselJobId`; any of `outline` (the slides array), `copy` (`body`, `hashtags`), `aspectRatio` | `{ carouselJobId }` |
+| `renderCarouselAction` | `carouselJobId`; optional `exports` (any of `png`, `pdf`, `mp4`; PNG is always made) | `{ jobId, carouselJobId }` |
+| `saveCarouselToContentAction` | `carouselJobId` | `{ contentItemId }` |
+
+Data: read `carousel_jobs` with the user's Supabase client (type `CarouselJob` from `@growth-os/db`; slide types `CarouselSlide` from `@growth-os/shared`).
 
 ## Part 5. If you get stuck
 

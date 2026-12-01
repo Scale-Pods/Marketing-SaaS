@@ -322,6 +322,21 @@ begin
 end;
 $$;
 
+-- P07b (Carousel Studio) fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a'); v_brand_b uuid := isolation_test.id('brand_b');
+  v_c_a uuid; v_c_b uuid;
+begin
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline)
+    values (v_org_a, v_brand_a, 'draft_ready', 'Org A secret carousel', 'instagram', '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]') returning id into v_c_a;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline)
+    values (v_org_b, v_brand_b, 'draft_ready', 'Org B secret carousel', 'instagram', '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]') returning id into v_c_b;
+  insert into isolation_test.ids values ('carousel_a', v_c_a), ('carousel_b', v_c_b);
+end;
+$$;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -1511,6 +1526,90 @@ begin
   perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a ready caption becomes a caption content item', v_type = 'caption' and v_n = 0, coalesce(v_type, '-') || ' media=' || v_n);
   select * into res from isolation_test.try('postgres', format('select public.auto_save_studio(%L)', v_done));
   perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a studio job that is not a batch item is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
+-- C14. Carousel Studio (P07b) -----------------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_brand_b uuid := isolation_test.id('brand_b');
+  v_user uuid := isolation_test.id('a_owner');
+  v_ca uuid := isolation_test.id('carousel_a');
+  v_cb uuid := isolation_test.id('carousel_b');
+  res record; v_job uuid; v_row uuid; v_job2 uuid; v_n int; v_n2 int; v_before int; v_status text; v_item uuid; v_exports text[]; v_x uuid; v_y uuid;
+  v_outline jsonb := '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]';
+  v_brief jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'aspect_ratio', '4:5', 'slide_count', 5);
+begin
+  -- An outline job creates the job and the carousel row together
+  select job_id, row_id into v_job, v_row from public.start_carousel_job('carousel.outline', v_a, v_brand_a, v_user, v_brief);
+  select count(*) into v_n from public.jobs where id = v_job and kind = 'carousel.outline' and status = 'queued';
+  select count(*) into v_n2 from public.carousel_jobs where id = v_row and job_id = v_job and status = 'drafting' and slide_count = 5 and org_id = v_a;
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'outline creates job and carousel row together', v_n = 1 and v_n2 = 1, 'job=' || v_n || ' row=' || v_n2);
+
+  select count(*) into v_before from public.jobs where org_id = v_a;
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.outline', v_a, v_brand_a, v_user, v_brief::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'a_owner', 'browsers cannot call it directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.outline', v_a, v_brand_b, v_user, v_brief::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'brand from another workspace refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.outline', v_a, v_brand_a, v_user, (v_brief || '{"slide_count": 14}'::jsonb)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'more than 10 slides refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.jobs where org_id = v_a;
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'refusals leave no orphan job', v_n = v_before, 'before=' || v_before || ' after=' || v_n);
+
+  -- Rendering: not while drafting; claims the row; one at a time; at most 2 per workspace
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_row)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'render refused while the outline is being written', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.carousel_jobs set status = 'draft_ready', outline = v_outline where id = v_row;
+  select job_id into v_job2 from public.start_carousel_job('carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_row, 'exports', jsonb_build_array('pdf')));
+  select status, exports into v_status, v_exports from public.carousel_jobs where id = v_row and job_id = v_job2;
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'render claims the row and always includes PNG', v_status = 'rendering' and v_exports @> array['png', 'pdf'], coalesce(v_status, '-') || ' ' || coalesce(v_exports::text, '-'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_row)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'a second render of the same carousel is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_cb)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'another workspace''s carousel refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_ca, 'exports', jsonb_build_array('gif'))::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'unknown export refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  -- second render in the workspace is fine, a third is refused
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline) values (v_a, v_brand_a, 'draft_ready', 't', 'instagram', v_outline) returning id into v_x;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline) values (v_a, v_brand_a, 'draft_ready', 't', 'instagram', v_outline) returning id into v_y;
+  perform public.start_carousel_job('carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_x));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_y)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'a third render at once in one workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Rescue fails a dead render
+  update public.jobs set status = 'running', started_at = now() - interval '30 minutes', heartbeat_at = now() - interval '30 minutes' where id = v_job2;
+  perform public.rescue_stuck_jobs(10);
+  select status into v_status from public.carousel_jobs where id = v_row;
+  perform isolation_test.record('carousel', 'rescue_stuck_jobs', 'postgres', 'a dead render fails the carousel row', v_status = 'failed', coalesce(v_status, '-'));
+
+  -- Save to content
+  update public.carousel_jobs set status = 'done', copy = '{"body":"Post text","hashtags":["#a"]}',
+    outputs = jsonb_build_object('slides', jsonb_build_array(
+      jsonb_build_object('idx', 0, 'png_path', 'org/' || v_a || '/c/0.png', 'thumb_path', 'org/' || v_a || '/c/0t.jpg'),
+      jsonb_build_object('idx', 1, 'png_path', 'org/' || v_a || '/c/1.png', 'thumb_path', 'org/' || v_a || '/c/1t.jpg')),
+      'pdf_path', 'org/' || v_a || '/c/all.pdf')
+  where id = v_ca;
+  select * into res from isolation_test.try('a_viewer', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_viewer', 'viewer cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'b_owner', 'another workspace cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_row));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'an unrendered carousel cannot be saved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'owner saves a rendered carousel', res.state is null, coalesce(res.msg, ''));
+  select content_item_id into v_item from public.carousel_jobs where id = v_ca;
+  select count(*) into v_n from public.content_items where id = v_item and type = 'carousel' and status = 'ready' and carousel_job_id = v_ca and metadata->>'pdf_path' like 'org/' || v_a || '/%';
+  select count(*) into v_n2 from public.content_item_media where content_item_id = v_item;
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'a ready carousel item with every slide and the PDF', v_n = 1 and v_n2 = 2, 'item=' || v_n || ' media=' || v_n2);
+  update public.carousel_jobs set outputs = jsonb_set(outputs, '{pdf_path}', to_jsonb('org/' || v_b || '/c/stolen.pdf')) where id = v_ca;
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'a file outside the workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('a_owner', format('update public.carousel_jobs set status = %L where id = %L', 'done', v_row));
+  perform isolation_test.record('carousel', 'carousel_jobs', 'a_owner', 'owner cannot change a carousel directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
 end;
 $$;
 
