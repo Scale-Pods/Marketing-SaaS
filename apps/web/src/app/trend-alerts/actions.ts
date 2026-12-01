@@ -71,8 +71,16 @@ export const createWatchAction = withOrgAction({ ...OPTS, input: z.object({ bran
   return { watchId: data.id, estimate: estimateWatchMonthlyCredits({ frequencyMinutes: i.frequencyMinutes ?? 60, budget: i.monthlyBudgetCredits ?? 100 }) };
 });
 
+const updateWatchInput = z
+  .object({
+    watchId: uuid,
+    ...Object.fromEntries(Object.entries(watchFields).map(([k, v]) => [k, (v as z.ZodTypeAny).optional()])),
+    status: z.enum(["active", "paused"]).optional(),
+  })
+  .strict();
+
 export const updateWatchAction = withOrgAction(
-  { ...OPTS, input: z.object({ watchId: uuid, ...Object.fromEntries(Object.entries(watchFields).map(([k, v]) => [k, (v as z.ZodTypeAny).optional()])), status: z.enum(["active", "paused"]).optional() }).strict() },
+  { ...OPTS, input: updateWatchInput },
   async (ctx, i) => {
     const patch: Partial<TrendWatch> = {};
     const map: Record<string, string> = { name: "name", description: "description", keywords: "keywords", excludes: "excludes", sources: "sources", rssFeeds: "rss_feeds", region: "region", lookbackHours: "lookback_hours", relevanceThreshold: "relevance_threshold", frequencyMinutes: "frequency_minutes", monthlyBudgetCredits: "monthly_budget_credits", status: "status" };

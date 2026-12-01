@@ -1,20 +1,30 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ComingSoon } from "@/components/ComingSoon";
-import { BrainCircuit } from "lucide-react";
+import { IntelligenceView } from "@/components/intelligence/IntelligenceView";
+import type { IntelligenceReport } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
 export default async function IntelligencePage() {
   const ctx = await getAppContext();
+  const { supabase, org, brand, brands } = ctx;
+
+  const { data } = await supabase
+    .from("intelligence_reports")
+    .select("*")
+    .eq("org_id", org.id)
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  const reports = (data ?? []) as IntelligenceReport[];
 
   return (
     <AppShell
-      currentOrg={ctx.org}
+      currentOrg={org}
       organizations={ctx.organizations}
-      currentBrand={ctx.brand}
-      brands={ctx.brands}
+      currentBrand={brand}
+      brands={brands}
       profile={ctx.profile}
       userEmail={ctx.user.email}
       userRole={ctx.role}
@@ -23,17 +33,12 @@ export default async function IntelligencePage() {
       <PageHeader
         title="Business"
         serifWord="intelligence"
-        subtitle="Predictive models, engagement scoring, and algorithmic marketing insights."
+        subtitle="Deep research across your website, social channels, competitors, SEO, and audience."
       />
-      <ComingSoon
-        title="Marketing Intelligence"
-        description="Harness machine learning models to predict post virality, pinpoint audience fatigue, and maximize ROI."
-        icon={BrainCircuit}
-        highlights={[
-          "Pre-publish engagement prediction and readability scoring",
-          "Audience demographic and sentiment shift analysis",
-          "Actionable AI recommendations to improve lagging assets",
-        ]}
+      <IntelligenceView
+        brands={brands}
+        defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
+        reports={reports}
       />
     </AppShell>
   );

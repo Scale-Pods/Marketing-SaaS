@@ -71,7 +71,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { key: "carousel_studio", label: "Carousel Studio", href: "/carousel-studio", icon: Clapperboard },
       { key: "video_studio", label: "Video Studio", href: "/video-studio", icon: Film },
       { key: "content", label: "Content Factory", href: "/content", icon: Factory },
-      { key: "review", label: "Creative Review", href: "/review", icon: CheckSquare, badge: 3, badgeTone: "orange" },
+      { key: "review", label: "Creative Review", href: "/review", icon: CheckSquare },
     ],
   },
   {
