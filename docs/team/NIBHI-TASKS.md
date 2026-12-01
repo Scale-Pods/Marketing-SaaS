@@ -233,13 +233,55 @@ Phase P07, content creation: the generation jobs, the review and approval flow, 
 
 ---
 
+## Batch 3: AI Studio (T20)
+
+The AI Studio server side is finished and tested (phase P07a). It makes a branded image post, or a carousel, in two steps: first a **brief** (the caption and an image prompt, about 1 credit), then the **pictures** (priced before you press the button). Everything it calls is in **Part 4d**.
+
+### T20 🔴 AI Studio (`/studio`)
+**Why:** this is the screen customers will use most. Do it after T14, or before T14 if Hrishikesh asks.
+**Do:** Replace the placeholder with a three-step screen plus a history list.
+1. **Set up** (a form):
+   - Brand picker.
+   - **Topic** (a text box).
+   - **Where the idea comes from:** "My own topic", "A trend" (a picker of the brand's latest trend signals) or "A strategy item" (pick an approved or completed strategy, then one row of its content calendar).
+   - **Platform** (Instagram, LinkedIn, Facebook, X, YouTube).
+   - **Post type:** single image or carousel. A carousel has 3 to 8 slides (default 5).
+   - **Number of versions** (1 to 4, single image only).
+   - **Look:** a grid of tiles for the 15 built-in looks, with label and "best for". Import them: `import { STUDIO_STYLES, PLATFORM_DEFAULT_RATIO, STUDIO_RATIOS } from "@growth-os/shared"`. Thumbnails do not exist yet, so show a neutral tile with an icon. Choosing a look or a platform preselects the ratio (the look's `defaultRatio`), and the person can change it.
+   - **Ratio** picker.
+   - **Image model** picker. Import the list: `import { imageModels, DEFAULT_IMAGE_MODEL } from "@growth-os/ai"`. Only offer the ratios the chosen model lists in `aspectRatios`.
+   - Show **"Writing the brief costs about 1 credit"** next to the button, then call `startStudioBriefAction` and show `JobProgress` with the returned `jobId`.
+2. **Review the brief** (when the studio job is `draft_ready`):
+   - Editable hook, body, hashtags and call to action.
+   - Editable **image prompt** for a single post, or one card per slide (title, caption and image prompt) for a carousel. Save with `updateStudioDraftAction`.
+   - Show the price of the pictures from `estimateStudioAction` (model, ratio, count = versions, or number of slides), in credits.
+   - A **Make the pictures** button that calls `generateStudioAction`, then shows `JobProgress`.
+3. **Results** (when the studio job is `done`):
+   - Single post: a grid of the versions; the person picks one.
+   - Carousel: the slides in order, each with its own status (done, failed with its reason) and a **Redo this slide** button (`generateStudioAction` with `slide`, price shown first, count 1).
+   - If `error_message` is set (some images failed), show it in a calm notice.
+   - **Save to content** calls `saveStudioToContentAction` (with the chosen `variant` for a single post) and shows a toast with a link to `/content`.
+   - Show the job's `cost_credits` ("This post cost N credits").
+4. **History:** the brand's last 20 studio jobs (thumbnail, topic, look, status badge, date). Clicking one opens it at the right step. Include an empty state.
+
+**Showing images:** the storage is private. In your **server component**, collect the `thumb_path` and `path` values you need, then call `signMediaPaths(org.id, paths)` from `@/lib/server-only/media-urls` (with `org` from `getAppContext()`, never an id from the URL). It returns `{ [path]: url }`. Links last 10 minutes, so reload the data after a job finishes rather than caching links. Never build image URLs yourself.
+
+**Statuses:** a studio job is `drafting` (brief being written), `draft_ready`, `generating`, `done` or `failed` (show `error_message` and a Try again button: write the brief again, or make the pictures again). Nothing can be edited while it is `drafting` or `generating`; disable the buttons.
+
+**You may touch:** `apps/web/src/app/studio/page.tsx` and new `apps/web/src/components/studio/*`. Do not edit `actions.ts`, `lib/api/*` or `lib/server-only/*`.
+**Done when:** with the local worker running, you can go from topic to brief to an edited prompt to one picture to "Save to content" for a single post, and for a 3-slide carousel including "Redo this slide"; prices show before every paid step; it works at 360 px and in both themes. **Use the cheapest model (`gpt-image-1-mini`), one version, and three slides at most when testing: each picture is a real cost (about 2 credits).**
+
+> Prompt: *"Task T20. Build the AI Studio screen as described in the task, calling the existing server actions in `apps/web/src/app/studio/actions.ts`. Types come from `@growth-os/db` (`StudioJob`, `StudioSlide`, `StudioOutput`, `ContentItem`). Load data in a server component with the user's Supabase client and sign image paths with `signMediaPaths` from `@/lib/server-only/media-urls`; use client components only for the form, editors and buttons. Show `error.message` from failed actions."*
+
+---
+
 ## Part 4. What happens next (so you know the plan)
 
 | Phase | What it is | Who | Your part |
 |---|---|---|---|
 | **P05** (now) | Social accounts, posts, calendar, publishing | Claude: database (done), connect flow, scheduler, publish worker, wiring | T7, T8, T9, T10 |
 | **P06** | Research and strategy (business report, trends, strategy) | Claude: AI jobs | T14 to T17: Trend Alerts, Intelligence, Strategy and Trends screens |
-| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | Studio screens, job progress UI |
+| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | T20 AI Studio (now); Carousel and Video Studio screens later |
 | **P08** | Review and team (approvals) | Claude | Review board, comments UI |
 | **P09** | Analytics and leads | Claude | Charts (`recharts`), leads table |
 | **P10** | Billing | Hrishikesh + Claude | Pricing and plan screens (design only for now) |
@@ -291,6 +333,22 @@ Same return shape as Part 4b (`{ ok: true, data }` or `{ ok: false, error: { mes
 | `acceptCompetitorCandidateAction` and `rejectCompetitorCandidateAction` | `candidateId` | free |
 
 Data shapes: `import type { IntelligenceReport, TrendRun, TrendSignal, Strategy, CompetitorCandidate, TrendWatch, TrendWatchRun, TrendEvent, TrendRule, CreditLedgerEntry } from "@growth-os/db"`. The estimate numbers above are labels only; the real number comes back in `estimatedCredits`, and the final cost is recorded on the job.
+
+## Part 4d. Server actions for T20 (AI Studio)
+
+In `apps/web/src/app/studio/actions.ts`. Same return shape as Part 4b. Access: `view` sees studio jobs and prices, `edit` changes copy and prompts and saves to content, `full` spends credits.
+
+| Action | Input | Returns |
+|---|---|---|
+| `estimateStudioAction` | `model`, `aspectRatio`, `count` (1 to 8) | `{ credits, usd }`: show credits |
+| `startStudioBriefAction` | `brandId`, `topic`, `platform`, `styleId`; optional `aspectRatio`, `model`, `postType` (`single` or `carousel`), `variantCount` (1 to 4), `slideCount` (3 to 8), `sourceKind` (`topic`, `trend`, `strategy`), `signalId` (for a trend), `strategyId` and `calendarIndex` (for a strategy item) | `{ jobId, studioJobId, estimatedCredits, imageEstimate: { credits, usd } }` |
+| `updateStudioDraftAction` | `studioJobId`; any of `imagePrompt` (single post), `copy` (`hook`, `body`, `hashtags` each starting with #, `cta`), `slides` (`[{ idx, title?, caption?, imagePrompt? }]`) | `{ studioJobId }` |
+| `generateStudioAction` | `studioJobId`; optional `slide` (redo one carousel slide) | `{ jobId, studioJobId, estimate: { credits, usd } }` |
+| `saveStudioToContentAction` | `studioJobId`; `variant` (which version, single post only, default 0) | `{ contentItemId }` |
+
+Readable refusals come back as messages, for example "This is still being worked on. Wait for it to finish.", "That trend does not belong to this brand." or "You do not have enough credits for this." Show them as they are.
+
+Data: read `studio_jobs` (filter by `org_id` and `brand_id`, newest first) with the user's Supabase client. Each row has `status`, `copy`, `image_prompt`, `slides[]` (each with `status`, `error`, `output`) and `outputs[]` (each with `path`, `thumb_path`, `width`, `height`, `stamped`). `stamped: false` means the brand has no logo uploaded yet: show a hint "Upload a logo in the brand kit to brand your images".
 
 ## Part 5. If you get stuck
 
