@@ -104,3 +104,12 @@ Open [http://localhost:3000/login](http://localhost:3000/login) in your browser:
 - **Reset Sample Data**: You can re-run `pnpm seed:dev` anytime from `packages/db` to reset sample posts and channels.
 - **Windows Webpack EPERM during build**: Run the production build command directly outside isolated subprocesses if Windows file lock triggers on `.next/server`.
 - **Database Status**: Check container status anytime with `docker ps`.
+
+## 8. Rendering carousels on your machine (only for Carousel Studio work)
+
+The worker renders carousel slides with a headless browser and makes videos with ffmpeg. It needs both installed:
+
+- **Google Chrome**: on Windows and macOS the worker finds it in the usual install folder. Anywhere else, set `CHROME_BIN` in `apps/worker/.env.local` to the browser's path.
+- **ffmpeg** (only for the video export): install it (on Windows: `winget install Gyan.FFmpeg`) so `ffmpeg` runs from a terminal, or set `FFMPEG_BIN` to its path.
+
+Check it works with `pnpm --filter @growth-os/worker soak:render` (no cost, no network): it should end with `PASS  soak`.

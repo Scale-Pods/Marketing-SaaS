@@ -36,6 +36,11 @@ import { fetchPageText, safePostJson } from "./web-text";
 import { supabaseStudioChain, supabaseStudioStore } from "./studio/store";
 import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
+import { join } from "node:path";
+import { BrowserPool } from "./render/browser";
+import { carouselRenderer } from "./render/carousel";
+import { supabaseCarouselStore } from "./render/store";
+import { carouselOutlineHandler, carouselRenderHandler } from "./render/handlers";
 import { AppError } from "@growth-os/shared";
 
 const log = createLogger({ service: "worker" });
@@ -68,6 +73,10 @@ async function main() {
   const researchDeps = { store: research, gateway, model, now: () => new Date(), log };
   const boss = new PgBoss(env.DATABASE_URL);
   const studio = supabaseStudioStore(db);
+  const carousels = supabaseCarouselStore(db);
+  // One persistent browser for every render; restarted automatically, closed on shutdown.
+  const browsers = new BrowserPool(process.env, log);
+  const fontsDir = join(__dirname, "..", "assets", "fonts");
   const studioChain = supabaseStudioChain(db, async (queue, jobId) => {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");
@@ -81,6 +90,10 @@ async function main() {
       "strategy.generate": strategyHandler(researchDeps),
       "strategy.regenerate_section": strategySectionHandler(researchDeps),
       "studio.brief": studioBriefHandler({ store: studio, gateway, model, log, chain: studioChain }),
+      "carousel.outline": carouselOutlineHandler({ store: carousels, gateway, model, log }),
+    }),
+    [QUEUE_NAMES.RENDER_CAROUSEL]: byKind({
+      "carousel.render": carouselRenderHandler({ store: carousels, renderer: carouselRenderer(browsers, { ffmpegBin: process.env.FFMPEG_BIN }), objects, fontsDir, log }),
     }),
     [QUEUE_NAMES.AI_IMAGE]: byKind({
       "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log, chain: studioChain }),
@@ -270,6 +283,7 @@ async function main() {
     log.info("shutting down", { signal, inFlight });
     server.close();
     await boss.stop({ graceful: true, timeout: 30_000 });
+    await browsers.close();
     process.exit(0);
   };
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
