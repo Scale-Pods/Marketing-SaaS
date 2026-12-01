@@ -58,6 +58,21 @@ function byKind(map: Record<string, Handler>): Handler {
 }
 
 
+/** A readable message for anything thrown (database errors are often plain objects, which print as [object Object]). */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object") {
+    const o = e as { message?: unknown; code?: unknown };
+    if (typeof o.message === "string") return o.code ? `${o.message} (${String(o.code)})` : o.message;
+    try {
+      return JSON.stringify(e).slice(0, 500);
+    } catch {
+      return "unknown error";
+    }
+  }
+  return String(e);
+}
+
 async function main() {
   // Fails loudly: a missing variable stops the process before any job can run.
   const env = validateWorkerEnv(process.env);
@@ -71,7 +86,10 @@ async function main() {
   const research = supabaseResearchStore(db);
   const model = process.env.AI_DEFAULT_TEXT_MODEL || DEFAULT_TEXT_MODEL;
   const researchDeps = { store: research, gateway, model, now: () => new Date(), log };
-  const boss = new PgBoss(env.DATABASE_URL);
+  // Few connections on purpose: the database gateway allows 15 clients in total, shared by every worker copy (two run
+  // side by side during a deploy) and the web app. PGBOSS_MAX_CONNECTIONS can raise it on a bigger database plan.
+  const maxConnections = Math.max(2, Math.min(20, Number(process.env.PGBOSS_MAX_CONNECTIONS) || 4));
+  const boss = new PgBoss({ connectionString: env.DATABASE_URL, max: maxConnections });
   const studio = supabaseStudioStore(db);
   const carousels = supabaseCarouselStore(db);
   // One persistent browser for every render; restarted automatically, closed on shutdown.
@@ -115,7 +133,7 @@ async function main() {
   const provider = getSocialProvider(process.env);
   log.info("social provider", { provider: provider.name });
 
-  boss.on("error", (e: unknown) => log.error("queue error", { error: e instanceof Error ? e.message : String(e) }));
+  boss.on("error", (e: unknown) => log.error("queue error", { error: describeError(e) }));
   await boss.start();
 
   for (const name of [
