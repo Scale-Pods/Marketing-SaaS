@@ -233,13 +233,85 @@ Phase P07, content creation: the generation jobs, the review and approval flow, 
 
 ---
 
+## Batch 3: AI Studio, the content library and Carousel Studio (T20 to T22)
+
+The AI Studio server side is finished and tested (phase P07a). It makes a branded image post, or a carousel, in two steps: first a **brief** (the caption and an image prompt, about 1 credit), then the **pictures** (priced before you press the button). Everything it calls is in **Part 4d**.
+
+### T20 🔴 AI Studio (`/studio`)
+**Why:** this is the screen customers will use most. Do it after T14, or before T14 if Hrishikesh asks.
+**Do:** Replace the placeholder with a three-step screen plus a history list.
+1. **Set up** (a form):
+   - Brand picker.
+   - **Topic** (a text box).
+   - **Where the idea comes from:** "My own topic", "A trend" (a picker of the brand's latest trend signals) or "A strategy item" (pick an approved or completed strategy, then one row of its content calendar).
+   - **Platform** (Instagram, LinkedIn, Facebook, X, YouTube).
+   - **Post type:** single image or carousel. A carousel has 3 to 8 slides (default 5).
+   - **Number of versions** (1 to 4, single image only).
+   - **Look:** a grid of tiles for the 15 built-in looks, with label and "best for". Import them: `import { STUDIO_STYLES, PLATFORM_DEFAULT_RATIO, STUDIO_RATIOS } from "@growth-os/shared"`. Thumbnails do not exist yet, so show a neutral tile with an icon. Choosing a look or a platform preselects the ratio (the look's `defaultRatio`), and the person can change it.
+   - **Ratio** picker.
+   - **Image model** picker. Import the list: `import { imageModels, DEFAULT_IMAGE_MODEL } from "@growth-os/ai"`. Only offer the ratios the chosen model lists in `aspectRatios`.
+   - Show **"Writing the brief costs about 1 credit"** next to the button, then call `startStudioBriefAction` and show `JobProgress` with the returned `jobId`.
+2. **Review the brief** (when the studio job is `draft_ready`):
+   - Editable hook, body, hashtags and call to action.
+   - Editable **image prompt** for a single post, or one card per slide (title, caption and image prompt) for a carousel. Save with `updateStudioDraftAction`.
+   - Show the price of the pictures from `estimateStudioAction` (model, ratio, count = versions, or number of slides), in credits.
+   - A **Make the pictures** button that calls `generateStudioAction`, then shows `JobProgress`.
+3. **Results** (when the studio job is `done`):
+   - Single post: a grid of the versions; the person picks one.
+   - Carousel: the slides in order, each with its own status (done, failed with its reason) and a **Redo this slide** button (`generateStudioAction` with `slide`, price shown first, count 1).
+   - If `error_message` is set (some images failed), show it in a calm notice.
+   - **Save to content** calls `saveStudioToContentAction` (with the chosen `variant` for a single post) and shows a toast with a link to `/content`.
+   - Show the job's `cost_credits` ("This post cost N credits").
+4. **History:** the brand's last 20 studio jobs (thumbnail, topic, look, status badge, date). Clicking one opens it at the right step. Include an empty state.
+
+**Showing images:** the storage is private. In your **server component**, collect the `thumb_path` and `path` values you need, then call `signMediaPaths(org.id, paths)` from `@/lib/server-only/media-urls` (with `org` from `getAppContext()`, never an id from the URL). It returns `{ [path]: url }`. Links last 10 minutes, so reload the data after a job finishes rather than caching links. Never build image URLs yourself.
+
+**Statuses:** a studio job is `drafting` (brief being written), `draft_ready`, `generating`, `done` or `failed` (show `error_message` and a Try again button: write the brief again, or make the pictures again). Nothing can be edited while it is `drafting` or `generating`; disable the buttons.
+
+**You may touch:** `apps/web/src/app/studio/page.tsx` and new `apps/web/src/components/studio/*`. Do not edit `actions.ts`, `lib/api/*` or `lib/server-only/*`.
+**Done when:** with the local worker running, you can go from topic to brief to an edited prompt to one picture to "Save to content" for a single post, and for a 3-slide carousel including "Redo this slide"; prices show before every paid step; it works at 360 px and in both themes. **Use the cheapest model (`gpt-image-1-mini`), one version, and three slides at most when testing: each picture is a real cost (about 2 credits).**
+
+> Prompt: *"Task T20. Build the AI Studio screen as described in the task, calling the existing server actions in `apps/web/src/app/studio/actions.ts`. Types come from `@growth-os/db` (`StudioJob`, `StudioSlide`, `StudioOutput`, `ContentItem`). Load data in a server component with the user's Supabase client and sign image paths with `signMediaPaths` from `@/lib/server-only/media-urls`; use client components only for the form, editors and buttons. Show `error.message` from failed actions."*
+
+
+### T21 🟡 Content library and "Make this week" (`/content`)
+**Why:** the content engine can now make a whole week of posts from the approved strategy calendar in one go. Customers need to start it and see the results.
+**Do:** Replace the placeholder with:
+1. **Content library:** the brand's `content_items`, newest first, filterable by status (`ready`, `draft`, and so on) and type (image, carousel, caption). Each card shows the first picture (from `content_item_media`, position 0, signed with `signMediaPaths` like in T20), title, platform, status badge and date. Carousels show the slide count. Captions show the first lines of text. Empty state: "Nothing here yet. Make a post in AI Studio or make this week's posts below."
+2. **Make this week** panel (only when the brand has an approved strategy; otherwise explain "Approve a strategy first" with a link to `/strategy`):
+   - Choose **Pictures and captions** or **Captions only** (`mode` = `images` or `caption`), a **look** (same tiles as T20) and an **image model** (pictures only).
+   - Call `previewContentBatchAction` whenever a choice changes. Show the list it returns: each post (date, platform, title, single or carousel, credits) and, separately, the **skipped** items with their reason (for example video, which is never made automatically). Let the person untick posts; send the ticked `indexes` on the next preview.
+   - Show the **total price** (`totalCredits`) next to the button, then `startContentBatchAction`. Show a toast "N posts are being made. They appear here as each one is ready." and refresh the library every few seconds while any post from that batch is still being made (studio rows with that `batch_id` in `drafting` or `generating`).
+   - A post that stopped shows its studio job's `error_message` (for example "The caption is ready but the picture was not started: You do not have enough credits for this.") with a link to open it in AI Studio.
+**You may touch:** `apps/web/src/app/content/page.tsx` and new `apps/web/src/components/content/*`. Do not edit `actions.ts`.
+**Done when:** with the local worker running and an approved strategy whose calendar has items this week, a two-post batch ends as two ready posts with pictures, a captions-only batch ends as caption posts, and skipped items are explained. **Test with two posts at most and the cheapest model.**
+
+
+### T22 🟡 Carousel Studio (`/carousel-studio`)
+**Why:** branded, swipeable carousels (Instagram and LinkedIn) rendered in the brand's own colours, logo and handle.
+**Do:** Replace the placeholder with three steps plus a history list.
+1. **Set up:** brand, topic, where the idea comes from (topic, trend or strategy item, same as T20), platform, **shape** (4:5 or 1:1) and **number of slides** (3 to 10, default 6). Show "Writing the slides costs about 1 credit", then `startCarouselOutlineAction` and `JobProgress`.
+2. **Edit the slides** (when the carousel is `draft_ready`): one card per slide, by type:
+   - **cover:** eyebrow, headline (up to 3 lines), subhead.
+   - **step:** label, heading, and 1 to 3 items (heading and one line each).
+   - **stat:** eyebrow, big value, label.
+   - **cta:** eyebrow, headline, action (the button text).
+   Let the person reorder, add or remove step slides (the first stays the cover, the last stays the call to action), edit the caption and hashtags, and change the shape. Save with `updateCarouselOutlineAction`; show its error message as is (for example "Slide 3: ..."). Import the limits from `@growth-os/shared`: `CAROUSEL_SLIDE_LIMITS`, `CAROUSEL_RATIOS`, `outlineProblem` (use it to show problems before saving).
+3. **Render:** tick the exports: **Images** (always on), **PDF** (for LinkedIn documents) and **Video** (MP4 per slide, takes about 20 seconds a slide). Say "Rendering is free". Call `renderCarouselAction`, then show progress from the carousel's `progress` (`done` of `total`, `stage`). When `done`, show the slides in order (thumbnails from `outputs.slides[].thumb_path`, full size on click from `png_path`), a **Download PDF** link and per-slide video links when they exist. Sign every path with `signMediaPaths` (T20). **Save to content** calls `saveCarouselToContentAction`.
+4. **History:** the brand's last 20 carousels with the first slide's thumbnail, topic, status and date.
+Statuses: `drafting`, `draft_ready`, `rendering`, `done`, `failed` (show `error_message` and Try again). Nothing can be edited while `drafting` or `rendering`. A workspace can render two carousels at once; a third shows the server's message.
+**You may touch:** `apps/web/src/app/carousel-studio/page.tsx` and new `apps/web/src/components/carousel/*`. Do not edit `actions.ts`.
+**Done when:** with the local worker running (it needs Chrome on your machine; see `docs/team/SETUP.md`), you can go from a topic to an edited 5-slide outline to a rendered carousel with a PDF, and save it to content. Test the video export once only (it is slow).
+
+---
+
 ## Part 4. What happens next (so you know the plan)
 
 | Phase | What it is | Who | Your part |
 |---|---|---|---|
 | **P05** (now) | Social accounts, posts, calendar, publishing | Claude: database (done), connect flow, scheduler, publish worker, wiring | T7, T8, T9, T10 |
 | **P06** | Research and strategy (business report, trends, strategy) | Claude: AI jobs | T14 to T17: Trend Alerts, Intelligence, Strategy and Trends screens |
-| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | Studio screens, job progress UI |
+| **P07** | Content creation (copy, images, carousels, video) | Claude: AI and render jobs | T20 AI Studio, T21 content library, T22 Carousel Studio (now); Video Studio later |
 | **P08** | Review and team (approvals) | Claude | Review board, comments UI |
 | **P09** | Analytics and leads | Claude | Charts (`recharts`), leads table |
 | **P10** | Billing | Hrishikesh + Claude | Pricing and plan screens (design only for now) |
@@ -291,6 +363,42 @@ Same return shape as Part 4b (`{ ok: true, data }` or `{ ok: false, error: { mes
 | `acceptCompetitorCandidateAction` and `rejectCompetitorCandidateAction` | `candidateId` | free |
 
 Data shapes: `import type { IntelligenceReport, TrendRun, TrendSignal, Strategy, CompetitorCandidate, TrendWatch, TrendWatchRun, TrendEvent, TrendRule, CreditLedgerEntry } from "@growth-os/db"`. The estimate numbers above are labels only; the real number comes back in `estimatedCredits`, and the final cost is recorded on the job.
+
+## Part 4d. Server actions for T20 (AI Studio)
+
+In `apps/web/src/app/studio/actions.ts`. Same return shape as Part 4b. Access: `view` sees studio jobs and prices, `edit` changes copy and prompts and saves to content, `full` spends credits.
+
+| Action | Input | Returns |
+|---|---|---|
+| `estimateStudioAction` | `model`, `aspectRatio`, `count` (1 to 8) | `{ credits, usd }`: show credits |
+| `startStudioBriefAction` | `brandId`, `topic`, `platform`, `styleId`; optional `aspectRatio`, `model`, `postType` (`single` or `carousel`), `variantCount` (1 to 4), `slideCount` (3 to 8), `sourceKind` (`topic`, `trend`, `strategy`), `signalId` (for a trend), `strategyId` and `calendarIndex` (for a strategy item) | `{ jobId, studioJobId, estimatedCredits, imageEstimate: { credits, usd } }` |
+| `updateStudioDraftAction` | `studioJobId`; any of `imagePrompt` (single post), `copy` (`hook`, `body`, `hashtags` each starting with #, `cta`), `slides` (`[{ idx, title?, caption?, imagePrompt? }]`) | `{ studioJobId }` |
+| `generateStudioAction` | `studioJobId`; optional `slide` (redo one carousel slide) | `{ jobId, studioJobId, estimate: { credits, usd } }` |
+| `saveStudioToContentAction` | `studioJobId`; `variant` (which version, single post only, default 0) | `{ contentItemId }` |
+
+Readable refusals come back as messages, for example "This is still being worked on. Wait for it to finish.", "That trend does not belong to this brand." or "You do not have enough credits for this." Show them as they are.
+
+Data: read `studio_jobs` (filter by `org_id` and `brand_id`, newest first) with the user's Supabase client. Each row has `status`, `copy`, `image_prompt`, `slides[]` (each with `status`, `error`, `output`) and `outputs[]` (each with `path`, `thumb_path`, `width`, `height`, `stamped`). `stamped: false` means the brand has no logo uploaded yet: show a hint "Upload a logo in the brand kit to brand your images".
+
+**Content batch** (`apps/web/src/app/content/actions.ts`, for T21). Access: `view` sees the preview, `full` starts a batch.
+
+| Action | Input | Returns |
+|---|---|---|
+| `previewContentBatchAction` | `brandId`, `styleId`; optional `mode` (`images` or `caption`), `model`, `indexes` (calendar rows to make; without it, the next 7 days), `today` (YYYY-MM-DD) | `{ strategyId, items: [{ calendarIndex, title, date, platform, postType, aspectRatio, credits }], skipped: [{ calendarIndex, title, reason }], totalCredits }` |
+| `startContentBatchAction` | same as the preview | `{ batchId, posts, queued, skipped, estimatedCredits }` |
+
+One batch makes at most 14 posts. Each post's progress is on its studio job (`studio_jobs` where `batch_id` is the batch); a finished post has `content_item_id` set.
+
+**Carousel Studio** (`apps/web/src/app/carousel-studio/actions.ts`, for T22). Access: `view` sees carousels, `edit` changes slides, renders and saves, `full` writes the outline with AI.
+
+| Action | Input | Returns |
+|---|---|---|
+| `startCarouselOutlineAction` | `brandId`, `topic`, `platform`; optional `aspectRatio` (`4:5` or `1:1`), `slideCount` (3 to 10), `sourceKind`, `signalId`, `strategyId`, `calendarIndex` | `{ jobId, carouselJobId, estimatedCredits }` |
+| `updateCarouselOutlineAction` | `carouselJobId`; any of `outline` (the slides array), `copy` (`body`, `hashtags`), `aspectRatio` | `{ carouselJobId }` |
+| `renderCarouselAction` | `carouselJobId`; optional `exports` (any of `png`, `pdf`, `mp4`; PNG is always made) | `{ jobId, carouselJobId }` |
+| `saveCarouselToContentAction` | `carouselJobId` | `{ contentItemId }` |
+
+Data: read `carousel_jobs` with the user's Supabase client (type `CarouselJob` from `@growth-os/db`; slide types `CarouselSlide` from `@growth-os/shared`).
 
 ## Part 5. If you get stuck
 

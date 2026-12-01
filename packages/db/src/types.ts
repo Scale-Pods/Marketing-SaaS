@@ -414,6 +414,161 @@ export type CompetitorCandidate = {
   created_at: string;
 };
 
+// ---- P07a: content studio ----------------------------------------------------------------------
+export type StudioPlatform = "instagram" | "linkedin" | "facebook" | "x" | "youtube";
+export type StudioAspectRatio = "1:1" | "4:5" | "9:16" | "16:9" | "3:2" | "2:3";
+export type StudioJobStatus = "drafting" | "draft_ready" | "generating" | "done" | "failed";
+
+/** One stored image: the branded copy (`path`), the original (`raw_path`) and a small preview (`thumb_path`). */
+export type StudioOutput = {
+  path: string;
+  raw_path: string;
+  thumb_path: string;
+  width: number;
+  height: number;
+  stamped: boolean;
+};
+
+export type StudioCopy = { hook?: string; body?: string; hashtags?: string[]; cta?: string };
+
+export type StudioSlide = {
+  idx: number;
+  title: string;
+  caption: string;
+  subject: string;
+  image_prompt: string;
+  status: "pending" | "generating" | "done" | "failed";
+  error?: string | null;
+  output?: StudioOutput | null;
+};
+
+export type StudioJob = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  job_id: string | null;
+  status: StudioJobStatus;
+  post_type: "single" | "carousel";
+  source_kind: "topic" | "trend" | "strategy";
+  source_ref: { signal_id?: string; strategy_id?: string; calendar_index?: number };
+  topic: string;
+  platform: StudioPlatform;
+  aspect_ratio: StudioAspectRatio;
+  style_id: string;
+  model: string;
+  variant_count: number;
+  slide_count: number | null;
+  reference_media_path: string | null;
+  copy: StudioCopy;
+  subject: string | null;
+  poster_line: string | null;
+  image_prompt: string | null;
+  slides: StudioSlide[];
+  outputs: StudioOutput[];
+  content_item_id: string | null;
+  error_message: string | null;
+  cost_credits: number;
+  /** Set when the row belongs to a weekly batch. */
+  batch_id: string | null;
+  /** Batch items only: 'images' = brief, picture, save; 'caption' = brief, save (no picture). */
+  auto_mode: "images" | "caption" | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CarouselJob = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  job_id: string | null;
+  status: "drafting" | "draft_ready" | "rendering" | "done" | "failed";
+  source_kind: "topic" | "trend" | "strategy";
+  source_ref: { signal_id?: string; strategy_id?: string; calendar_index?: number };
+  topic: string;
+  platform: StudioPlatform;
+  aspect_ratio: "4:5" | "1:1";
+  slide_count: number;
+  /** The slides; shape in packages/shared/src/carousel.ts (CarouselSlide). */
+  outline: Json[];
+  copy: { body?: string; hashtags?: string[] };
+  exports: ("png" | "pdf" | "mp4")[];
+  outputs: { slides?: { idx: number; png_path: string; thumb_path: string; mp4_path?: string }[]; pdf_path?: string };
+  progress: { done?: number; total?: number; stage?: string };
+  content_item_id: string | null;
+  error_message: string | null;
+  cost_credits: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ContentBatch = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  strategy_id: string | null;
+  mode: "images" | "caption";
+  style_id: string;
+  model: string;
+  item_count: number;
+  skipped: { calendar_index: number; title: string; reason: string }[];
+  estimated_credits: number;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type ContentItemStatus = "draft" | "ready" | "in_review" | "approved" | "rejected" | "scheduled" | "published" | "archived";
+export type ContentItem = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  type: "image" | "carousel" | "caption" | "video";
+  status: ContentItemStatus;
+  platform: StudioPlatform | null;
+  title: string | null;
+  body: string | null;
+  hashtags: string[];
+  cta: string | null;
+  metadata: Record<string, unknown>;
+  studio_job_id: string | null;
+  carousel_job_id: string | null;
+  submitted_by: string | null;
+  reviewer_id: string | null;
+  revision_count: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ContentItemMedia = {
+  id: string;
+  org_id: string;
+  content_item_id: string;
+  position: number;
+  kind: "image" | "video" | "pdf";
+  path: string;
+  thumb_path: string | null;
+  width: number | null;
+  height: number | null;
+  created_at: string;
+};
+
+export type StylePreset = {
+  id: string;
+  org_id: string;
+  style_key: string;
+  label: string;
+  direction: string;
+  avoid: string;
+  default_ratio: StudioAspectRatio;
+  renders_text: boolean;
+  enabled: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TrendWatchStatus = "active" | "paused" | "budget_paused";
 export type TrendWatch = {
   id: string;
@@ -1029,6 +1184,42 @@ export type Database = {
         Update: Partial<CompetitorCandidate>;
         Relationships: [];
       };
+      studio_jobs: {
+        Row: StudioJob;
+        Insert: Partial<StudioJob> & { org_id: string; brand_id: string; topic: string; platform: StudioPlatform; aspect_ratio: StudioAspectRatio; style_id: string; model: string };
+        Update: Partial<StudioJob>;
+        Relationships: [];
+      };
+      carousel_jobs: {
+        Row: CarouselJob;
+        Insert: Partial<CarouselJob> & { org_id: string; brand_id: string; topic: string; platform: StudioPlatform };
+        Update: Partial<CarouselJob>;
+        Relationships: [];
+      };
+      content_batches: {
+        Row: ContentBatch;
+        Insert: Partial<ContentBatch> & { org_id: string; brand_id: string; mode: ContentBatch["mode"]; style_id: string; model: string; item_count: number };
+        Update: Partial<ContentBatch>;
+        Relationships: [];
+      };
+      content_items: {
+        Row: ContentItem;
+        Insert: Partial<ContentItem> & { org_id: string; brand_id: string; type: ContentItem["type"] };
+        Update: Partial<ContentItem>;
+        Relationships: [];
+      };
+      content_item_media: {
+        Row: ContentItemMedia;
+        Insert: Partial<ContentItemMedia> & { org_id: string; content_item_id: string; position: number; kind: ContentItemMedia["kind"]; path: string };
+        Update: Partial<ContentItemMedia>;
+        Relationships: [];
+      };
+      style_presets: {
+        Row: StylePreset;
+        Insert: Partial<StylePreset> & { org_id: string; style_key: string; label: string; direction: string };
+        Update: Partial<StylePreset>;
+        Relationships: [];
+      };
       trend_watches: {
         Row: TrendWatch;
         Insert: {
@@ -1125,6 +1316,32 @@ export type Database = {
         Returns: { job_id: string; row_id: string }[];
       };
       approve_strategy: { Args: { p_strategy: string }; Returns: undefined };
+      start_studio_job: {
+        Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };
+        Returns: { job_id: string; row_id: string }[];
+      };
+      save_studio_to_content: { Args: { p_studio: string; p_variant?: number }; Returns: string };
+      auto_save_studio: { Args: { p_studio: string }; Returns: string };
+      start_carousel_job: {
+        Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };
+        Returns: { job_id: string; row_id: string }[];
+      };
+      save_carousel_to_content: { Args: { p_carousel: string }; Returns: string };
+      start_content_batch: {
+        Args: {
+          p_org: string;
+          p_brand: string;
+          p_user: string | null;
+          p_strategy: string;
+          p_mode: string;
+          p_style: string;
+          p_model: string;
+          p_items: Json;
+          p_skipped?: Json;
+          p_estimate?: number;
+        };
+        Returns: { batch_id: string; job_id: string; studio_job_id: string }[];
+      };
       accept_competitor_candidate: { Args: { p_candidate: string }; Returns: string };
       reject_competitor_candidate: { Args: { p_candidate: string }; Returns: undefined };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };

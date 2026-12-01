@@ -284,6 +284,59 @@ begin
 end;
 $$;
 
+-- P07a (content studio) fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a'); v_brand_b uuid := isolation_test.id('brand_b');
+  v_sj_a uuid; v_sj_b uuid; v_ci_a uuid; v_ci_b uuid;
+begin
+  insert into public.studio_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, style_id, model, image_prompt, outputs)
+    values (v_org_a, v_brand_a, 'done', 'Org A secret topic', 'instagram', '4:5', 'editorial-photo', 'gpt-image-1-mini', 'Org A secret prompt',
+      jsonb_build_array(jsonb_build_object('path', 'org/' || v_org_a || '/brand/x/studio/a.jpg', 'thumb_path', 'org/' || v_org_a || '/brand/x/studio/a-thumb.jpg', 'width', 1024, 'height', 1280, 'stamped', true)))
+    returning id into v_sj_a;
+  insert into public.studio_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, style_id, model, image_prompt)
+    values (v_org_b, v_brand_b, 'done', 'Org B secret topic', 'instagram', '4:5', 'editorial-photo', 'gpt-image-1-mini', 'Org B secret prompt')
+    returning id into v_sj_b;
+  insert into public.content_items (org_id, brand_id, type, status, title, body) values (v_org_a, v_brand_a, 'image', 'ready', 'Org A secret post', 'body') returning id into v_ci_a;
+  insert into public.content_items (org_id, brand_id, type, status, title, body) values (v_org_b, v_brand_b, 'image', 'ready', 'Org B secret post', 'body') returning id into v_ci_b;
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values
+    (v_org_a, v_ci_a, 0, 'image', 'org/' || v_org_a || '/brand/x/a.jpg'),
+    (v_org_b, v_ci_b, 0, 'image', 'org/' || v_org_b || '/brand/x/b.jpg');
+  insert into public.style_presets (org_id, style_key, label, direction) values
+    (v_org_a, 'org-a-look', 'Org A secret look', 'Org A secret direction'),
+    (v_org_b, 'org-b-look', 'Org B secret look', 'Org B secret direction');
+  insert into isolation_test.ids values ('studio_a', v_sj_a), ('studio_b', v_sj_b), ('content_a', v_ci_a);
+end;
+$$;
+
+-- P07a batch fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a'); v_brand_b uuid := isolation_test.id('brand_b');
+begin
+  insert into public.content_batches (org_id, brand_id, mode, style_id, model, item_count) values
+    (v_org_a, v_brand_a, 'images', 'editorial-photo', 'gpt-image-1-mini', 3),
+    (v_org_b, v_brand_b, 'images', 'editorial-photo', 'gpt-image-1-mini', 3);
+end;
+$$;
+
+-- P07b (Carousel Studio) fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a'); v_brand_b uuid := isolation_test.id('brand_b');
+  v_c_a uuid; v_c_b uuid;
+begin
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline)
+    values (v_org_a, v_brand_a, 'draft_ready', 'Org A secret carousel', 'instagram', '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]') returning id into v_c_a;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline)
+    values (v_org_b, v_brand_b, 'draft_ready', 'Org B secret carousel', 'instagram', '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]') returning id into v_c_b;
+  insert into isolation_test.ids values ('carousel_a', v_c_a), ('carousel_b', v_c_b);
+end;
+$$;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -937,7 +990,9 @@ begin
   select * into res from isolation_test.try('postgres', format('update public.scheduled_posts set status = ''published'' where id = %L', v_id));
   perform isolation_test.record('posts', 'scheduled_posts', 'postgres', 'published requires a provider post id', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
 
-  -- Claiming due posts: atomic, no duplicates, only due ones
+  -- Claiming due posts: atomic, no duplicates, only due ones.
+  -- Other due posts in this database (local sample data) are moved out of the way first; the suite is rolled back.
+  update public.scheduled_posts set scheduled_for = now() + interval '1 day' where status = 'scheduled' and scheduled_for <= now() and org_id <> v_a;
   insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for)
     select v_a, v_brand, v_acct, 'due ' || g, 'scheduled', now() - interval '1 minute' from generate_series(1, 3) g;
   insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for)
@@ -953,7 +1008,9 @@ begin
   select status into v_status from public.scheduled_posts where org_id = v_a and caption = 'future one';
   perform isolation_test.record('engine', 'scheduled_posts', 'postgres', 'future posts are not claimed', v_status = 'scheduled', 'status=' || v_status);
 
-  -- Rescue: stuck publishing rows go back to scheduled (up to 3 tries), then fail; a post already sent is never resent
+  -- Rescue: stuck publishing rows go back to scheduled (up to 3 tries), then fail; a post already sent is never resent.
+  -- Stuck rows left in this database by other workspaces (local sample data) are set aside first; the suite is rolled back.
+  update public.scheduled_posts set locked_at = now() where status = 'publishing' and org_id <> v_a;
   insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for, locked_at, attempts)
     values (v_a, v_brand, v_acct, 'stuck-1', 'publishing', now() - interval '1 hour', now() - interval '20 minutes', 1) returning id into v_id;
   insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for, locked_at, attempts)
@@ -1294,6 +1351,265 @@ begin
   perform isolation_test.record('alerts', 'trend_events', 'b_owner', 'cannot read org A stories', v_n = 0, 'rows=' || v_n);
   v_n := isolation_test.count_as('a_viewer', 'select count(*) from public.trend_events where title like ''Org A secret%''');
   perform isolation_test.record('alerts', 'trend_events', 'a_viewer', 'member can read org stories', v_n = 1, 'rows=' || v_n);
+end;
+$$;
+
+-- C12. Content studio (P07a) ----------------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_brand_b uuid := isolation_test.id('brand_b');
+  v_user uuid := isolation_test.id('a_owner');
+  v_sig_b uuid := isolation_test.id('sig_b');
+  v_done uuid := isolation_test.id('studio_a');
+  v_studio_b uuid := isolation_test.id('studio_b');
+  res record; v_job uuid; v_row uuid; v_job2 uuid; v_n int; v_n2 int; v_before int; v_status text; v_item uuid; v_item2 uuid;
+  v_brief jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'aspect_ratio', '4:5', 'style_id', 'editorial-photo', 'model', 'gpt-image-1-mini', 'variant_count', 2);
+begin
+  -- A brief creates the job and the studio row together
+  select job_id, row_id into v_job, v_row from public.start_studio_job('studio.brief', v_a, v_brand_a, v_user, v_brief);
+  select count(*) into v_n from public.jobs where id = v_job and kind = 'studio.brief' and status = 'queued' and org_id = v_a;
+  select count(*) into v_n2 from public.studio_jobs where id = v_row and job_id = v_job and status = 'drafting' and org_id = v_a and variant_count = 2;
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'brief creates job and studio row together', v_n = 1 and v_n2 = 1, 'job=' || v_n || ' studio=' || v_n2);
+
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.brief', v_a, v_brand_a, v_user, v_brief::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'a_owner', 'browsers cannot call it directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select count(*) into v_before from public.jobs where org_id = v_a;
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.brief', v_a, v_brand_b, v_user, v_brief::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'brand from another workspace refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.brief', v_a, v_brand_a, v_user,
+    (v_brief || jsonb_build_object('source_kind', 'trend', 'signal_id', v_sig_b))::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'another workspace''s trend refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.brief', v_a, v_brand_a, v_user,
+    (v_brief || jsonb_build_object('post_type', 'carousel', 'slide_count', 12))::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'carousel over 8 slides refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.brief', v_a, v_brand_a, v_user,
+    (v_brief || jsonb_build_object('reference_media_path', 'org/' || v_b || '/brand/x/ref.jpg'))::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'reference image from another workspace refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.jobs where org_id = v_a;
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'a refused start leaves no orphan job', v_n = v_before, 'before=' || v_before || ' after=' || v_n);
+
+  -- Generation: not while drafting; once ready it claims the row; a second one is refused while it runs
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.generate', v_a, v_brand_a, v_user,
+    jsonb_build_object('studio_job_id', v_row)::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'generate refused while the brief is still drafting', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.studio_jobs set status = 'draft_ready', image_prompt = 'A desk by a window. Editorial photography.' where id = v_row;
+  select job_id into v_job2 from public.start_studio_job('studio.generate', v_a, v_brand_a, v_user, jsonb_build_object('studio_job_id', v_row));
+  select status into v_status from public.studio_jobs where id = v_row and job_id = v_job2;
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'generate claims the studio row', v_status = 'generating', coalesce(v_status, 'no row'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.generate', v_a, v_brand_a, v_user,
+    jsonb_build_object('studio_job_id', v_row)::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'a second generation is refused while one runs', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.generate', v_a, v_brand_a, v_user,
+    jsonb_build_object('studio_job_id', v_studio_b)::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'another workspace''s studio job refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.generate', v_a, v_brand_a, v_user,
+    jsonb_build_object('studio_job_id', v_done, 'slide', 2)::text));
+  perform isolation_test.record('studio', 'start_studio_job', 'postgres', 'a slide on a single post is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Rescue fails the studio row of a dead job and returns its credits
+  perform public.credits_grant(v_a, 50, 'c12-grant');
+  perform public.credits_reserve(v_a, v_user, v_job2, 5, 'reserve');
+  update public.jobs set status = 'running', started_at = now() - interval '30 minutes', heartbeat_at = now() - interval '30 minutes' where id = v_job2;
+  perform public.rescue_stuck_jobs(10);
+  select status into v_status from public.studio_jobs where id = v_row;
+  select count(*) into v_n from public.credit_ledger where job_id = v_job2 and kind = 'release';
+  perform isolation_test.record('studio', 'rescue_stuck_jobs', 'postgres', 'a dead generation fails the studio row and returns credits', v_status = 'failed' and v_n = 1, 'status=' || coalesce(v_status, '-') || ' releases=' || v_n);
+
+  -- Save to content: access, state and no duplicates
+  select * into res from isolation_test.try('a_viewer', format('select public.save_studio_to_content(%L, 0)', v_done));
+  perform isolation_test.record('studio', 'save_studio_to_content', 'a_viewer', 'viewer cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.save_studio_to_content(%L, 0)', v_done));
+  perform isolation_test.record('studio', 'save_studio_to_content', 'b_owner', 'another workspace cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 5)', v_done));
+  perform isolation_test.record('studio', 'save_studio_to_content', 'a_owner', 'a variant that does not exist is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_row));
+  perform isolation_test.record('studio', 'save_studio_to_content', 'a_owner', 'an unfinished job cannot be saved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_done));
+  perform isolation_test.record('studio', 'save_studio_to_content', 'a_owner', 'owner saves a finished job', res.state is null, coalesce(res.msg, ''));
+  select content_item_id into v_item from public.studio_jobs where id = v_done;
+  select count(*) into v_n from public.content_items where id = v_item and org_id = v_a and status = 'ready' and type = 'image' and studio_job_id = v_done;
+  select count(*) into v_n2 from public.content_item_media where content_item_id = v_item and org_id = v_a and position = 0 and path like 'org/' || v_a || '/%';
+  perform isolation_test.record('studio', 'save_studio_to_content', 'a_owner', 'creates a ready content item with its image', v_n = 1 and v_n2 = 1, 'item=' || v_n || ' media=' || v_n2);
+  perform isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_done));
+  select content_item_id into v_item2 from public.studio_jobs where id = v_done;
+  select count(*) into v_n from public.content_items where studio_job_id = v_done;
+  select count(*) into v_n2 from public.content_item_media where content_item_id = v_item;
+  perform isolation_test.record('studio', 'save_studio_to_content', 'a_owner', 'saving again updates the same item', v_item = v_item2 and v_n = 1 and v_n2 = 1, 'items=' || v_n || ' media=' || v_n2);
+
+  -- Storage paths must stay inside the workspace's own prefix
+  select * into res from isolation_test.try('postgres', format('insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (%L, %L, 7, %L, %L)',
+    v_a, v_item, 'image', 'org/' || v_b || '/brand/x/stolen.jpg'));
+  perform isolation_test.record('studio', 'content_item_media', 'postgres', 'a path outside the workspace prefix is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Workspace looks: admins manage them, viewers cannot
+  select * into res from isolation_test.try('a_admin', format('insert into public.style_presets (org_id, style_key, label, direction) values (%L, %L, %L, %L)', v_a, 'admin-look', 'Admin look', 'Soft light.'));
+  perform isolation_test.record('studio', 'style_presets', 'a_admin', 'admin adds a workspace look', res.state is null and res.rows_affected = 1, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_viewer', format('insert into public.style_presets (org_id, style_key, label, direction) values (%L, %L, %L, %L)', v_a, 'viewer-look', 'Viewer look', 'Soft light.'));
+  perform isolation_test.record('studio', 'style_presets', 'a_viewer', 'viewer cannot add a look', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Server-written tables cannot be written from a browser even by the owner
+  select * into res from isolation_test.try('a_owner', format('update public.studio_jobs set status = %L where id = %L', 'done', v_row));
+  perform isolation_test.record('studio', 'studio_jobs', 'a_owner', 'owner cannot change a studio job directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('a_owner', format('update public.content_items set status = %L where id = %L', 'published', v_item));
+  perform isolation_test.record('studio', 'content_items', 'a_owner', 'owner cannot mark content published directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+end;
+$$;
+
+-- C13. Weekly content batch (P07a step 5) -------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_brand_b uuid := isolation_test.id('brand_b');
+  v_user uuid := isolation_test.id('a_owner');
+  v_done uuid := isolation_test.id('studio_a');
+  res record; v_strat uuid; v_strat_draft uuid; v_strat_b uuid; v_batch uuid; v_n int; v_n2 int; v_before int; v_row uuid; v_item uuid; v_type text; v_title text;
+  v_cal jsonb := jsonb_build_array(
+    jsonb_build_object('scheduled_date', '2026-12-02', 'platform', 'linkedin', 'content_type', 'post', 'title', 'Org A planned post', 'hook', 'Start here'),
+    jsonb_build_object('scheduled_date', '2026-12-03', 'platform', 'instagram', 'content_type', 'carousel', 'title', 'Org A carousel'));
+  v_items jsonb := jsonb_build_array(
+    jsonb_build_object('calendar_index', 0, 'platform', 'linkedin', 'post_type', 'single', 'aspect_ratio', '1:1'),
+    jsonb_build_object('calendar_index', 1, 'platform', 'instagram', 'post_type', 'carousel', 'aspect_ratio', '4:5'));
+begin
+  update public.strategies set status = 'completed', approved_at = null where brand_id in (v_brand_a, v_brand_b) and status = 'approved';
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_a, v_brand_a, 'approved', 'week', v_cal) returning id into v_strat;
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_a, v_brand_a, 'completed', 'week', v_cal) returning id into v_strat_draft;
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_b, v_brand_b, 'approved', 'week', v_cal) returning id into v_strat_b;
+
+  -- A batch creates the batch, one studio row and one brief job per item, together
+  select count(*) into v_before from public.jobs where org_id = v_a and kind = 'studio.brief';
+  select bt.batch_id into v_batch from public.start_content_batch(v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items, '[]'::jsonb, 12) bt limit 1;
+  select count(*) into v_n from public.studio_jobs where batch_id = v_batch and org_id = v_a and auto_mode = 'images' and status = 'drafting' and source_kind = 'strategy';
+  select count(*) - v_before into v_n2 from public.jobs where org_id = v_a and kind = 'studio.brief';
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'one studio row and one brief job per item', v_n = 2 and v_n2 = 2, 'rows=' || v_n || ' new jobs=' || v_n2);
+  select topic, post_type into v_title, v_type from public.studio_jobs where batch_id = v_batch and (source_ref->>'calendar_index')::int = 1;
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'topic comes from the approved calendar; carousel kept', v_title = 'Org A carousel' and v_type = 'carousel', coalesce(v_title, '-') || ' / ' || coalesce(v_type, '-'));
+
+  -- Captions-only batches never draw, so a carousel item becomes a single caption
+  select bt.batch_id into v_batch from public.start_content_batch(v_a, v_brand_a, v_user, v_strat, 'caption', 'editorial-photo', 'gpt-image-1-mini', v_items) bt limit 1;
+  select count(*) into v_n from public.studio_jobs where batch_id = v_batch and post_type = 'single' and slide_count is null and auto_mode = 'caption';
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'captions-only batch makes single caption items', v_n = 2, 'rows=' || v_n);
+
+  -- Refusals create nothing
+  select count(*) into v_before from public.content_batches where org_id = v_a;
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'a_owner', 'browsers cannot call it directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat_draft, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'a strategy that is not approved is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat_b, 'images', 'editorial-photo', 'gpt-image-1-mini', v_items::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'another workspace''s strategy is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini',
+    jsonb_build_array(jsonb_build_object('calendar_index', 5, 'platform', 'linkedin', 'post_type', 'single', 'aspect_ratio', '1:1'))::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'an item outside the calendar is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_batch(%L, %L, %L, %L, %L, %L, %L, %L::jsonb)', v_a, v_brand_a, v_user, v_strat, 'images', 'editorial-photo', 'gpt-image-1-mini',
+    (select jsonb_agg(jsonb_build_object('calendar_index', 0, 'platform', 'linkedin', 'post_type', 'single', 'aspect_ratio', '1:1')) from generate_series(1, 15))::text));
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'more than 14 posts is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.content_batches where org_id = v_a;
+  perform isolation_test.record('batch', 'start_content_batch', 'postgres', 'refusals leave no batch behind', v_n = v_before, 'before=' || v_before || ' after=' || v_n);
+
+  -- Auto-save: server only, batch items only, and only when ready
+  select id into v_row from public.studio_jobs where batch_id = v_batch limit 1;
+  select * into res from isolation_test.try('a_owner', format('select public.auto_save_studio(%L)', v_row));
+  perform isolation_test.record('batch', 'auto_save_studio', 'a_owner', 'browsers cannot call it', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.auto_save_studio(%L)', v_row));
+  perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a caption still being written is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.studio_jobs set status = 'draft_ready', copy = '{"hook":"Org A caption","body":"Body","hashtags":["#a"]}'::jsonb where id = v_row;
+  select public.auto_save_studio(v_row) into v_item;
+  select type into v_type from public.content_items where id = v_item and org_id = v_a and status = 'ready';
+  select count(*) into v_n from public.content_item_media where content_item_id = v_item;
+  perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a ready caption becomes a caption content item', v_type = 'caption' and v_n = 0, coalesce(v_type, '-') || ' media=' || v_n);
+  select * into res from isolation_test.try('postgres', format('select public.auto_save_studio(%L)', v_done));
+  perform isolation_test.record('batch', 'auto_save_studio', 'postgres', 'a studio job that is not a batch item is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
+-- C14. Carousel Studio (P07b) -----------------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_brand_b uuid := isolation_test.id('brand_b');
+  v_user uuid := isolation_test.id('a_owner');
+  v_ca uuid := isolation_test.id('carousel_a');
+  v_cb uuid := isolation_test.id('carousel_b');
+  res record; v_job uuid; v_row uuid; v_job2 uuid; v_n int; v_n2 int; v_before int; v_status text; v_item uuid; v_exports text[]; v_x uuid; v_y uuid;
+  v_outline jsonb := '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]';
+  v_brief jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'aspect_ratio', '4:5', 'slide_count', 5);
+begin
+  -- An outline job creates the job and the carousel row together
+  select job_id, row_id into v_job, v_row from public.start_carousel_job('carousel.outline', v_a, v_brand_a, v_user, v_brief);
+  select count(*) into v_n from public.jobs where id = v_job and kind = 'carousel.outline' and status = 'queued';
+  select count(*) into v_n2 from public.carousel_jobs where id = v_row and job_id = v_job and status = 'drafting' and slide_count = 5 and org_id = v_a;
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'outline creates job and carousel row together', v_n = 1 and v_n2 = 1, 'job=' || v_n || ' row=' || v_n2);
+
+  select count(*) into v_before from public.jobs where org_id = v_a;
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.outline', v_a, v_brand_a, v_user, v_brief::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'a_owner', 'browsers cannot call it directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.outline', v_a, v_brand_b, v_user, v_brief::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'brand from another workspace refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.outline', v_a, v_brand_a, v_user, (v_brief || '{"slide_count": 14}'::jsonb)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'more than 10 slides refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.jobs where org_id = v_a;
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'refusals leave no orphan job', v_n = v_before, 'before=' || v_before || ' after=' || v_n);
+
+  -- Rendering: not while drafting; claims the row; one at a time; at most 2 per workspace
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_row)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'render refused while the outline is being written', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.carousel_jobs set status = 'draft_ready', outline = v_outline where id = v_row;
+  select job_id into v_job2 from public.start_carousel_job('carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_row, 'exports', jsonb_build_array('pdf')));
+  select status, exports into v_status, v_exports from public.carousel_jobs where id = v_row and job_id = v_job2;
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'render claims the row and always includes PNG', v_status = 'rendering' and v_exports @> array['png', 'pdf'], coalesce(v_status, '-') || ' ' || coalesce(v_exports::text, '-'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_row)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'a second render of the same carousel is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_cb)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'another workspace''s carousel refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_ca, 'exports', jsonb_build_array('gif'))::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'unknown export refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  -- second render in the workspace is fine, a third is refused
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline) values (v_a, v_brand_a, 'draft_ready', 't', 'instagram', v_outline) returning id into v_x;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline) values (v_a, v_brand_a, 'draft_ready', 't', 'instagram', v_outline) returning id into v_y;
+  perform public.start_carousel_job('carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_x));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_carousel_job(%L, %L, %L, %L, %L::jsonb)', 'carousel.render', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_y)::text));
+  perform isolation_test.record('carousel', 'start_carousel_job', 'postgres', 'a third render at once in one workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Rescue fails a dead render
+  update public.jobs set status = 'running', started_at = now() - interval '30 minutes', heartbeat_at = now() - interval '30 minutes' where id = v_job2;
+  perform public.rescue_stuck_jobs(10);
+  select status into v_status from public.carousel_jobs where id = v_row;
+  perform isolation_test.record('carousel', 'rescue_stuck_jobs', 'postgres', 'a dead render fails the carousel row', v_status = 'failed', coalesce(v_status, '-'));
+
+  -- Save to content
+  update public.carousel_jobs set status = 'done', copy = '{"body":"Post text","hashtags":["#a"]}',
+    outputs = jsonb_build_object('slides', jsonb_build_array(
+      jsonb_build_object('idx', 0, 'png_path', 'org/' || v_a || '/c/0.png', 'thumb_path', 'org/' || v_a || '/c/0t.jpg'),
+      jsonb_build_object('idx', 1, 'png_path', 'org/' || v_a || '/c/1.png', 'thumb_path', 'org/' || v_a || '/c/1t.jpg')),
+      'pdf_path', 'org/' || v_a || '/c/all.pdf')
+  where id = v_ca;
+  select * into res from isolation_test.try('a_viewer', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_viewer', 'viewer cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'b_owner', 'another workspace cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_row));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'an unrendered carousel cannot be saved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'owner saves a rendered carousel', res.state is null, coalesce(res.msg, ''));
+  select content_item_id into v_item from public.carousel_jobs where id = v_ca;
+  select count(*) into v_n from public.content_items where id = v_item and type = 'carousel' and status = 'ready' and carousel_job_id = v_ca and metadata->>'pdf_path' like 'org/' || v_a || '/%';
+  select count(*) into v_n2 from public.content_item_media where content_item_id = v_item;
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'a ready carousel item with every slide and the PDF', v_n = 1 and v_n2 = 2, 'item=' || v_n || ' media=' || v_n2);
+  update public.carousel_jobs set outputs = jsonb_set(outputs, '{pdf_path}', to_jsonb('org/' || v_b || '/c/stolen.pdf')) where id = v_ca;
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_ca));
+  perform isolation_test.record('carousel', 'save_carousel_to_content', 'a_owner', 'a file outside the workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('a_owner', format('update public.carousel_jobs set status = %L where id = %L', 'done', v_row));
+  perform isolation_test.record('carousel', 'carousel_jobs', 'a_owner', 'owner cannot change a carousel directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
 end;
 $$;
 

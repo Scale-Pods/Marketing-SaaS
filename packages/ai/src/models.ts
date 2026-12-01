@@ -21,12 +21,13 @@ export const MODELS: readonly ModelInfo[] = [
   { id: "gemini-3.8-flash", provider: "google", capability: "text", label: "Gemini 3.8 Flash" },
   { id: "gpt-4o-mini", provider: "openai", capability: "text", label: "GPT-4o mini" },
   { id: "text-embedding-3-small", provider: "openai", capability: "text", label: "OpenAI embeddings (small)" },
+  // Image models: one image per call; variants are separate calls. Every ratio is cropped to exact size by the worker.
   {
-    id: "gemini-2.5-flash-image",
-    provider: "google",
+    id: "gpt-image-1-mini",
+    provider: "openai",
     capability: "image",
-    label: "Gemini image",
-    aspectRatios: ["1:1", "4:5", "9:16", "16:9"],
+    label: "OpenAI image (fast, cheapest)",
+    aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
     maxVariants: 4,
     acceptsReferenceImage: true,
   },
@@ -34,14 +35,39 @@ export const MODELS: readonly ModelInfo[] = [
     id: "gpt-image-1",
     provider: "openai",
     capability: "image",
-    label: "GPT Image",
-    aspectRatios: ["1:1", "2:3", "3:2"],
+    label: "OpenAI image (best for clean graphics)",
+    aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
+    maxVariants: 4,
+    acceptsReferenceImage: true,
+  },
+  {
+    id: "gemini-3.1-flash-lite-image",
+    provider: "google",
+    capability: "image",
+    label: "Gemini image (fast)",
+    aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
+    maxVariants: 4,
+    acceptsReferenceImage: true,
+  },
+  {
+    id: "gemini-2.5-flash-image",
+    provider: "google",
+    capability: "image",
+    label: "Gemini image (older)",
+    aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
     maxVariants: 4,
     acceptsReferenceImage: true,
   },
   { id: "veo-3.0-fast", provider: "google", capability: "video", label: "Veo 3 Fast", maxSeconds: 8, aspectRatios: ["9:16", "16:9"] },
   { id: "veo-3.0", provider: "google", capability: "video", label: "Veo 3", maxSeconds: 8, aspectRatios: ["9:16", "16:9"] },
 ];
+
+/** The default image model: the cheapest one. */
+export const DEFAULT_IMAGE_MODEL = "gpt-image-1-mini";
+
+export function imageModels(): ModelInfo[] {
+  return MODELS.filter((m) => m.capability === "image");
+}
 
 export function getModel(id: string): ModelInfo {
   const m = MODELS.find((x) => x.id === id);

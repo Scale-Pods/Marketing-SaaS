@@ -1,0 +1,241 @@
+import { AppError, buildImagePrompt, cleanPosterLine, getStudioStyle, type StudioRatio, type StudioStyle } from "@growth-os/shared";
+import {
+  buildStudioBriefPrompt,
+  findUnapprovedStatistics,
+  generateJson,
+  runImages,
+  validateStudioBrief,
+  type GatewayDeps,
+  type ImageBytes,
+  type ImageDeps,
+} from "@growth-os/ai";
+import type { StudioJob, StudioOutput, StudioSlide } from "@growth-os/db";
+import type { Handler, Logger } from "../runner";
+import type { ObjectStore } from "../r2";
+import { removeUnapprovedStatistics } from "../research/clean";
+import { finishImage } from "./image-ops";
+import type { StudioChain, StudioStore } from "./store";
+
+interface BriefDeps {
+  store: StudioStore;
+  gateway: GatewayDeps;
+  model: string;
+  log: Logger;
+  /** Batch items only: start the next step. Absent in tests that do not need it. */
+  chain?: StudioChain;
+}
+
+interface GenerateDeps {
+  store: StudioStore;
+  images: ImageDeps;
+  objects: ObjectStore;
+  log: Logger;
+  chain?: StudioChain;
+}
+
+/**
+ * The next step of a batch item. It never fails the step that just finished (that work is done and paid for):
+ * a refusal (for example not enough credits for the picture) is written on the studio row for the customer to see.
+ */
+async function continueBatch(step: "brief" | "pictures", s: StudioJob, chain: StudioChain | undefined, store: StudioStore, log: Logger): Promise<void> {
+  if (!s.auto_mode || !chain) return;
+  try {
+    if (step === "brief" && s.auto_mode === "images") await chain.startGenerate(s);
+    else await chain.autoSave(s.id);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "The next step could not be started.";
+    log.warn("batch step not continued", { studio_job_id: s.id, step, error: message });
+    await store.note(s.id, s.org_id, step === "brief" && s.auto_mode === "images" ? `The caption is ready but the picture was not started: ${message}` : `Not saved to content: ${message}`);
+  }
+}
+
+/** The look for a studio job: a built-in one, or the workspace's own. */
+async function lookFor(store: StudioStore, s: StudioJob): Promise<StudioStyle> {
+  const builtIn = getStudioStyle(s.style_id);
+  if (builtIn) return builtIn;
+  const own = await store.workspaceLook(s.org_id, s.style_id);
+  if (!own) throw new AppError("VALIDATION_ERROR", "That look is no longer available. Choose another one.", 400);
+  return { id: own.id, label: own.label, bestFor: "", direction: own.direction, avoid: own.avoid, defaultRatio: "1:1", rendersText: own.renders_text, thumbnail: null };
+}
+
+function studioIdFrom(input: unknown): { studioJobId: string; slide: number | null } {
+  const i = (input ?? {}) as { studio_job_id?: unknown; slide?: unknown };
+  if (typeof i.studio_job_id !== "string") throw new AppError("VALIDATION_ERROR", "This job has no studio job.", 400);
+  return { studioJobId: i.studio_job_id, slide: typeof i.slide === "number" ? i.slide : null };
+}
+
+/**
+ * studio.brief: the model writes the caption and a plain, photographable SUBJECT. Code then adds the look's art
+ * direction and the brand palette, so the look cannot be paraphrased away. Nothing is generated or charged for
+ * images here: the customer reviews and can edit the prompt first.
+ */
+export function studioBriefHandler(d: BriefDeps): Handler {
+  return async ({ job }) => {
+    if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
+    // The studio row was created together with this job: find it by the job id, inside this job's workspace.
+    const s = await d.store.getStudioByJob(job.id, job.org_id);
+    if (!s || s.brand_id !== job.brand_id) throw new AppError("NOT_FOUND", "The studio job could not be found.", 404);
+    if (s.status !== "drafting") return { output: { studioJobId: s.id, skipped: true } };
+
+    try {
+      const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
+      const style = await lookFor(d.store, s);
+      const slides = s.post_type === "carousel" ? (s.slide_count ?? 5) : 0;
+      const prompt = buildStudioBriefPrompt(ctx, {
+        topic: s.topic,
+        platform: s.platform,
+        postType: s.post_type,
+        slideCount: slides,
+        styleLabel: style.label,
+        rendersText: style.rendersText,
+        sourceText: await d.store.sourceText(s),
+      });
+      const res = await generateJson(d.gateway, {
+        orgId: job.org_id,
+        userId: job.created_by,
+        jobId: job.id,
+        model: d.model,
+        system: prompt.system,
+        user: prompt.user,
+        maxOutputTokens: slides ? 2500 : 1200,
+        validate: (v) => validateStudioBrief(v, slides),
+      });
+      const b = res.data;
+
+      // Approved facts only: invented statistics are cut from the copy, and a poster line carrying one is dropped.
+      const clean = (t: string) => removeUnapprovedStatistics(t, ctx);
+      const safeLine = (t: string) => (findUnapprovedStatistics(t, ctx).length ? "" : cleanPosterLine(t));
+      const posterLine = style.rendersText ? safeLine(b.poster_line || b.hook) : "";
+
+      const studioSlides: StudioSlide[] = b.slides.map((sl, idx) => {
+        const line = style.rendersText ? safeLine(sl.poster_line || sl.title) : "";
+        return {
+          idx,
+          title: clean(sl.title),
+          caption: clean(sl.caption),
+          subject: sl.subject,
+          image_prompt: buildImagePrompt({ subject: sl.subject, style, colors: ctx.colors, posterLine: line }),
+          status: "pending",
+          error: null,
+          output: null,
+        };
+      });
+
+      await d.store.saveBrief(s.id, job.org_id, {
+        copy: { hook: clean(b.hook), body: clean(b.body), hashtags: b.hashtags, cta: clean(b.cta) },
+        subject: b.subject,
+        poster_line: posterLine,
+        image_prompt: buildImagePrompt({ subject: b.subject, style, colors: ctx.colors, posterLine }),
+        slides: studioSlides,
+      });
+      await continueBatch("brief", s, d.chain, d.store, d.log);
+      return { output: { studioJobId: s.id }, costCredits: res.credits };
+    } catch (e) {
+      await d.store.fail(s.id, job.org_id, e instanceof AppError ? e.message : "The brief could not be written. Nothing was charged. Please try again.");
+      throw e;
+    }
+  };
+}
+
+/**
+ * studio.generate: makes the images (variants of one post, every carousel slide, or one slide again), crops each
+ * to the exact ratio, stamps the brand's logo, stores original + branded + preview in R2 under the brand's folder,
+ * and charges only for the images actually made. One reservation per job, so a dead worker's credits are returned.
+ */
+export function studioGenerateHandler(d: GenerateDeps): Handler {
+  return async ({ job, heartbeat }) => {
+    if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
+    const { studioJobId, slide } = studioIdFrom(job.input_ref);
+    const s = await d.store.getStudio(studioJobId, job.org_id);
+    if (!s || s.brand_id !== job.brand_id) throw new AppError("NOT_FOUND", "The studio job could not be found.", 404);
+    if (s.status !== "generating" || s.job_id !== job.id) return { output: { studioJobId: s.id, skipped: true } };
+
+    const ratio = s.aspect_ratio as StudioRatio;
+    const folder = `org/${s.org_id}/brand/${s.brand_id}/studio/${s.id}`;
+    const fail = async (message: string) => d.store.fail(s.id, job.org_id, message);
+
+    // What to make: [slide index or variant number, prompt]
+    const targets: { key: number; prompt: string }[] =
+      s.post_type === "single"
+        ? Array.from({ length: s.variant_count }, (_, i) => ({ key: i, prompt: s.image_prompt ?? "" }))
+        : s.slides.filter((sl) => slide === null || sl.idx === slide).map((sl) => ({ key: sl.idx, prompt: sl.image_prompt }));
+    if (targets.length === 0 || targets.some((t) => t.prompt.trim().length < 10)) {
+      await fail("There is no image prompt to work from. Write the brief again.");
+      throw new AppError("VALIDATION_ERROR", "There is no image prompt to work from. Write the brief again.", 400);
+    }
+
+    try {
+      const [logo, reference] = await Promise.all([
+        d.store.logoKey(s.org_id, s.brand_id).then((k) => (k ? d.objects.get(k).catch(() => null) : null)),
+        s.reference_media_path ? d.objects.get(s.reference_media_path).then((b): ImageBytes => ({ data: b, mimeType: "image/jpeg" })) : Promise.resolve(null),
+      ]);
+
+      const slides: StudioSlide[] = s.slides.map((sl) => (targets.some((t) => t.key === sl.idx) ? { ...sl, status: "generating", error: null } : sl));
+      if (s.post_type === "carousel") await d.store.saveProgress(s.id, job.org_id, { slides });
+
+      const outputs: StudioOutput[] = [];
+      let done = 0;
+      const run = await runImages(
+        d.images,
+        { orgId: job.org_id, userId: job.created_by, jobId: job.id, model: s.model, aspectRatio: ratio, maxImages: targets.length },
+        targets.map((t) => t.prompt),
+        async (generate) => {
+          for (const t of targets) {
+            try {
+              const img = await generate({ prompt: t.prompt, reference });
+              const f = await finishImage(img.data, ratio, logo);
+              const name = `${job.id}-${t.key}`;
+              const out: StudioOutput = {
+                path: `${folder}/${name}.jpg`,
+                raw_path: `${folder}/${name}-raw.jpg`,
+                thumb_path: `${folder}/${name}-thumb.jpg`,
+                width: f.width,
+                height: f.height,
+                stamped: f.stamped_ok,
+              };
+              await Promise.all([
+                d.objects.put(out.path, f.stamped, "image/jpeg"),
+                d.objects.put(out.raw_path, f.raw, "image/jpeg"),
+                d.objects.put(out.thumb_path, f.thumb, "image/jpeg"),
+              ]);
+              await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: out.path, sizeBytes: f.stamped.length, width: f.width, height: f.height, userId: job.created_by });
+              if (s.post_type === "single") outputs.push(out);
+              else {
+                const i = slides.findIndex((x) => x.idx === t.key);
+                slides[i] = { ...slides[i]!, status: "done", error: null, output: out };
+              }
+            } catch (e) {
+              // One bad picture does not lose the others. Storage problems are not the customer's fault: stop the job.
+              if (!(e instanceof AppError) || e.code !== "PROVIDER_ERROR") throw e;
+              if (s.post_type === "carousel") {
+                const i = slides.findIndex((x) => x.idx === t.key);
+                slides[i] = { ...slides[i]!, status: "failed", error: e.message };
+              }
+              d.log.warn("one studio image failed", { job_id: job.id, key: t.key, error: e.message });
+            }
+            done++;
+            await heartbeat({ done, total: targets.length });
+            if (s.post_type === "carousel") await d.store.saveProgress(s.id, job.org_id, { slides });
+          }
+          const made = s.post_type === "single" ? outputs.length : slides.filter((x) => targets.some((t) => t.key === x.idx) && x.status === "done").length;
+          // Redoing ONE carousel slide that fails again keeps the rest of the carousel usable (and costs nothing).
+          if (made === 0 && (s.post_type === "single" || slide === null)) throw new AppError("PROVIDER_ERROR", "The image service did not return any images. Nothing was charged. Please try again.", 502);
+        },
+      );
+
+      const anyFailed = s.post_type === "carousel" ? slides.some((x) => x.status === "failed") : outputs.length < targets.length;
+      await d.store.finish(s.id, job.org_id, {
+        status: "done",
+        outputs: s.post_type === "single" ? outputs : undefined,
+        slides: s.post_type === "carousel" ? slides : undefined,
+        error_message: anyFailed ? "Some images could not be made. You were charged only for the ones that were. You can try those again." : null,
+        add_credits: run.credits,
+      });
+      await continueBatch("pictures", s, d.chain, d.store, d.log);
+      return { output: { studioJobId: s.id, images: run.images, logoStamped: Boolean(logo) }, costCredits: run.credits };
+    } catch (e) {
+      await fail(e instanceof AppError ? e.message : "The images could not be made. Nothing was charged. Please try again.");
+      throw e;
+    }
+  };
+}

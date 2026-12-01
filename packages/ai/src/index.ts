@@ -11,3 +11,7 @@ export * from "./prompts/trends";
 export * from "./prompts/facts";
 export * from "./metered";
 export * from "./prompts/alerts";
+export * from "./images";
+export * from "./image-providers";
+export * from "./prompts/studio";
+export * from "./prompts/carousel";
