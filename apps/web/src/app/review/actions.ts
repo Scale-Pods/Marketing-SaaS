@@ -92,10 +92,10 @@ export const addAttachmentAction = withOrgAction(
         path: z.string().min(1).max(500).optional(),
         link: z.string().trim().max(500).optional(),
       })
-      .strict()
-      .refine((v) => Boolean(v.path) !== Boolean(v.link), { message: "Attach a file or a link, not both." }),
+      .strict(),
   },
   async (ctx, i) => {
+    if (Boolean(i.path) === Boolean(i.link)) throw new AppError("VALIDATION_ERROR", "Attach a file or a link, not both.", 400);
     // A file path must live inside this workspace; the database checks the upload record as well.
     if (i.path && !i.path.startsWith(`org/${ctx.orgId}/`)) throw new AppError("FORBIDDEN", "That file does not belong to this workspace.", 403);
     const { data, error } = await ctx.supabase.rpc("add_attachment", { p_item: i.itemId, p_name: i.name, p_path: i.path ?? null, p_link: i.link ?? null });

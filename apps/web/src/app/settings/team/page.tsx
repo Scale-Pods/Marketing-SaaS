@@ -1,4 +1,5 @@
 import { getAppContext } from "@/lib/app-context";
+import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TeamClient, type MemberRow, type InviteRow } from "./TeamClient";
@@ -21,6 +22,17 @@ export default async function TeamPage() {
     ? await supabase.from("profiles").select("id, full_name, email").in("id", ids)
     : { data: [] };
   const byId = new Map((profiles ?? []).map((p) => [p.id, p]));
+
+  // A suspended member's profile is hidden by RLS (profiles are shared between ACTIVE members), but an owner or admin
+  // needs to recognise them to restore them. Look up only those ids, from this workspace's own membership list, and
+  // only for people who can manage the team.
+  if (ctx.realRole === "owner" || ctx.realRole === "admin") {
+    const hidden = (memberships ?? []).filter((m) => m.status !== "active" && !byId.has(m.user_id)).map((m) => m.user_id);
+    if (hidden.length) {
+      const { data: extra } = await createAdminClient().from("profiles").select("id, full_name, email").in("id", hidden);
+      for (const p of extra ?? []) byId.set(p.id, p);
+    }
+  }
 
   const members: MemberRow[] = (memberships ?? []).map((m) => ({
     userId: m.user_id,
