@@ -474,6 +474,27 @@ One batch makes at most 14 posts. Each post's progress is on its studio job (`st
 
 Data: read `carousel_jobs` with the user's Supabase client (type `CarouselJob` from `@growth-os/db`; slide types `CarouselSlide` from `@growth-os/shared`).
 
+## Part 4e. Server actions for T28 (Video Studio)
+
+The Video Studio server side is built and tested. Your `components/video/pending-actions.ts` placeholders map onto these real actions in `apps/web/src/app/video-studio/actions.ts`. **Claude swaps them in**; you do not need to change your screen. The shapes below are what your screen can rely on (same return shape as Part 4b).
+
+| Your placeholder | Real action | Input |
+|---|---|---|
+| `startStoryboard` | `startVideoStoryboardAction` | `brandId`, `topic`, `platform`, `videoType` (an id from `VIDEO_TYPES`); optional `aspectRatio` (`9:16` or `16:9`), `engine`, `resolution`, `shotCount` (1 to 6), `seconds` (4, 6 or 8), `voiceover`, `voiceId`, `music`. Returns `{ jobId, videoJobId, storyboardCredits, videoEstimate }` |
+| `updateStoryboard` | `updateVideoStoryboardAction` | `videoJobId`; any of `shots` (`[{ idx, seconds?, scene?, onScreenText? }]`), `copy`, `voiceover`, `voiceId`, `voiceScript`, `music`, `musicPrompt`, `engine`, `resolution`, `aspectRatio` |
+| `estimateVideo` | `estimateVideoAction` | `engine`, `resolution`, `shots` (`[{ seconds, status? }]`), `voiceover`, `music`, optional `videoJobId` (so finished shots are free and the $5 limit counts what is already spent). Returns `{ estimate, ceilingUsd, alreadySpentUsd }` |
+| `generateVideo` | `generateVideoAction` | `videoJobId`. Returns `{ jobId, videoJobId, estimate }` |
+| (motion graphics) | `startMotionVideoAction` | `carouselJobId`; optional `voiceover`, `voiceId`, `music` (a voiceover or music costs a few cents, so it needs Full access) |
+| `saveVideoToContent` | `saveVideoToContentAction` | `videoJobId`. Returns `{ contentItemId }` |
+
+`estimate` is `{ secondsToMake, clipsUsd, audioUsd, totalUsd, credits, inr, overCeiling, minutes }`. Show credits, USD and INR, and the minutes. When `overCeiling` is true, disable the button and say "over the $5 limit for one video".
+
+**Imports for your screen** (from `@growth-os/shared`): `VIDEO_TYPES`, `VIDEO_ENGINES`, `ENGINE_LABEL`, `ENGINE_BLURB`, `VIDEO_RESOLUTIONS`, `VIDEO_PRICE_PER_SECOND`, `VOICES`, `DEFAULT_VOICE`, `SHOT_SECONDS`, `MAX_SHOTS`, `ON_SCREEN_TEXT_MAX`, `VIDEO_CEILING_USD`, `shotProblem` (use it to warn while typing a scene), `storyboardProblem`.
+
+**Data:** read `video_jobs` with the user's client (type `VideoJob` from `@growth-os/db`). A video is `drafting` (storyboard being written), `draft_ready`, `generating` (see `progress`: `done` of `total` shots, `stage` is `voiceover`, `music`, `clips` or `joining`; each shot has its own `status`), `done` (`outputs.video_path`, `outputs.thumb_path`, `outputs.seconds`; sign with `signMediaPaths`) or `failed` (show `error_message`; the shots that were finished are kept, pressing Make the video again only makes what is missing and the price shown already reflects that). `cost_usd` is what the video has really cost so far.
+
+**Rules the server already enforces:** a scene cannot ask for words, logos or speech (put words in `onScreenText`); at most 6 shots of 4, 6 or 8 seconds; at most $5 of AI spend per video, counting every run; at most two videos being made at once per workspace.
+
 ## Part 5. If you get stuck
 
 - **"Page not found" or login loop:** check Docker is running, then `pnpm db:start` again.

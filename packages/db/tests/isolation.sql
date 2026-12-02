@@ -337,6 +337,21 @@ begin
 end;
 $$;
 
+-- P07c (Video Studio) fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a'); v_brand_b uuid := isolation_test.id('brand_b');
+  v_v_a uuid; v_v_b uuid;
+begin
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots)
+    values (v_org_a, v_brand_a, 'draft_ready', 'clips', 'problem-fix', 'Org A secret video', 'instagram', 'veo-3.1-lite', '720p', '[]') returning id into v_v_a;
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots)
+    values (v_org_b, v_brand_b, 'draft_ready', 'clips', 'problem-fix', 'Org B secret video', 'instagram', 'veo-3.1-lite', '720p', '[]') returning id into v_v_b;
+  insert into isolation_test.ids values ('video_a', v_v_a), ('video_b', v_v_b);
+end;
+$$;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -1610,6 +1625,119 @@ begin
 
   select * into res from isolation_test.try('a_owner', format('update public.carousel_jobs set status = %L where id = %L', 'done', v_row));
   perform isolation_test.record('carousel', 'carousel_jobs', 'a_owner', 'owner cannot change a carousel directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+end;
+$$;
+
+-- C15. Video Studio (P07c) --------------------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_brand_b uuid := isolation_test.id('brand_b');
+  v_user uuid := isolation_test.id('a_owner');
+  v_car_b uuid; v_car_ok uuid; v_car_empty uuid;
+  res record; v_job uuid; v_row uuid; v_job2 uuid; v_n int; v_n2 int; v_before int; v_status text; v_item uuid; v_item2 uuid; v_m uuid; v_s uuid; v_x uuid; v_y uuid; v_c uuid; v_done uuid;
+  v_mode text; v_ratio text; v_cost numeric;
+  v_shots jsonb := '[{"idx":0,"seconds":4,"scene":"s","status":"pending"},{"idx":1,"seconds":4,"scene":"s","status":"pending"}]';
+  v_story jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'video_type', 'problem-fix', 'aspect_ratio', '9:16', 'engine', 'veo-3.1-lite', 'resolution', '720p', 'estimate_usd', 0.6);
+  v_outline jsonb := '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]';
+begin
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, outline) values (v_b, v_brand_b, 'draft_ready', 'B car', 'instagram', '4:5', v_outline) returning id into v_car_b;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, outline) values (v_a, v_brand_a, 'draft_ready', 'A car', 'instagram', '1:1', v_outline) returning id into v_car_ok;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline) values (v_a, v_brand_a, 'drafting', 'A empty', 'instagram', '[]') returning id into v_car_empty;
+  update public.video_jobs set status = 'failed' where org_id = v_a and status = 'generating';
+
+  -- Storyboard: job + video row together; browsers cannot call; refusals leave nothing behind
+  select count(*) into v_before from public.jobs where org_id = v_a;
+  select job_id, row_id into v_job, v_row from public.start_video_job('video.storyboard', v_a, v_brand_a, v_user, v_story);
+  select count(*) into v_n from public.jobs where id = v_job and kind = 'video.storyboard' and status = 'queued';
+  select count(*) into v_n2 from public.video_jobs where id = v_row and job_id = v_job and status = 'drafting' and mode = 'clips' and estimated_usd = 0.6;
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'storyboard creates job and video row together', v_n = 1 and v_n2 = 1, 'job=' || v_n || ' row=' || v_n2);
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.storyboard', v_a, v_brand_a, v_user, v_story::text));
+  perform isolation_test.record('video', 'start_video_job', 'a_owner', 'browsers cannot call it directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.storyboard', v_a, v_brand_b, v_user, v_story::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'brand from another workspace refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.storyboard', v_a, v_brand_a, v_user, (v_story || '{"estimate_usd": 5.5}'::jsonb)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'THE CEILING: a video estimated over USD 5 is refused at the start', res.state is not null and res.msg like '%USD 5%', coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.jobs where org_id = v_a;
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'refusals leave no orphan job', v_n = v_before + 1, 'before=' || v_before || ' after=' || v_n);
+
+  -- Motion: from a carousel of this brand; free; straight to generating
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.motion', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_car_b)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'another workspace''s carousel refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.motion', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_car_empty)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'a carousel with no slides refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select job_id, row_id into v_job2, v_m from public.start_video_job('video.motion', v_a, v_brand_a, v_user, jsonb_build_object('carousel_job_id', v_car_ok, 'voiceover', true, 'voice_id', 'Charon'));
+  select status, mode, aspect_ratio into v_status, v_mode, v_ratio from public.video_jobs where id = v_m and carousel_job_id = v_car_ok and voiceover;
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'motion video starts generating, from the carousel, in its shape', v_status = 'generating' and v_mode = 'motion' and v_ratio = '1:1', coalesce(v_status, '-') || ' ' || coalesce(v_mode, '-') || ' ' || coalesce(v_ratio, '-'));
+
+  -- Generate: not while drafting; claims the row; a second one refused; at most 2 videos at once
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_row, 'estimate_usd', 0.4)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'generate refused while the storyboard is being written', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.video_jobs set status = 'draft_ready', shots = v_shots where id = v_row;
+  select job_id into v_s from public.start_video_job('video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_row, 'estimate_usd', 0.4));
+  select status into v_status from public.video_jobs where id = v_row and job_id = v_s and estimated_usd = 0.4;
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'generate claims the row and records the run''s price', v_status = 'generating', coalesce(v_status, 'no row'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_row, 'estimate_usd', 0.4)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'a second generation of the same video is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots) values (v_a, v_brand_a, 'draft_ready', 'clips', 'problem-fix', 'third', 'instagram', 'veo-3.1-lite', '720p', v_shots) returning id into v_c;
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_c, 'estimate_usd', 0.4)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'a third video at once in one workspace is refused', res.state is not null and res.msg like '%Two videos%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', isolation_test.id('video_b'), 'estimate_usd', 0.4)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'another workspace''s video refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Rescue: a dead run fails the video row (the motion video keeps going) and frees a place
+  update public.jobs set status = 'running', started_at = now() - interval '30 minutes', heartbeat_at = now() - interval '30 minutes' where id = v_s;
+  perform public.rescue_stuck_jobs(10);
+  select status into v_status from public.video_jobs where id = v_row;
+  perform isolation_test.record('video', 'rescue_stuck_jobs', 'postgres', 'a dead run fails the video row', v_status = 'failed', coalesce(v_status, '-'));
+  select status into v_status from public.video_jobs where id = v_m;
+  perform isolation_test.record('video', 'rescue_stuck_jobs', 'postgres', 'a video still waiting is left alone', v_status = 'generating', coalesce(v_status, '-'));
+
+  -- THE CEILING on a running total: what the video already cost counts
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, cost_usd) values (v_a, v_brand_a, 'failed', 'clips', 'problem-fix', 'x', 'instagram', 'veo-3.1-lite', '720p', v_shots, 4.9) returning id into v_x;
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, cost_usd) values (v_a, v_brand_a, 'failed', 'clips', 'problem-fix', 'y', 'instagram', 'veo-3.1-lite', '720p', v_shots, 4.5) returning id into v_y;
+  select count(*) into v_before from public.jobs where org_id = v_a;
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_x, 'estimate_usd', 0.2)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'THE CEILING: 4.90 already spent plus 0.20 is refused', res.state is not null and res.msg like '%USD 5 limit%', coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.jobs where org_id = v_a;
+  select status into v_status from public.video_jobs where id = v_x;
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'a refused over-limit run creates no job and changes no row', v_n = v_before and v_status = 'failed', 'jobs ' || v_before || '->' || v_n || ' status=' || v_status);
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_y, 'estimate_usd', 0.51)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'THE CEILING: 4.50 + 0.51 is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_y, 'estimate_usd', 0.5)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'exactly at the limit (4.50 + 0.50) is allowed', res.state is null, coalesce(res.msg, ''));
+
+  -- Save to content
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, copy, outputs)
+    values (v_a, v_brand_a, 'done', 'clips', 'problem-fix', 'Org A finished video', 'instagram', 'veo-3.1-lite', '720p', v_shots, '{"title":"Better coffee","body":"Post text","hashtags":["#a"]}',
+      jsonb_build_object('video_path', 'org/' || v_a || '/v/final.mp4', 'thumb_path', 'org/' || v_a || '/v/thumb.jpg', 'seconds', 12, 'width', 720, 'height', 1280)) returning id into v_done;
+  select * into res from isolation_test.try('a_viewer', format('select public.save_video_to_content(%L)', v_done));
+  perform isolation_test.record('video', 'save_video_to_content', 'a_viewer', 'viewer cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.save_video_to_content(%L)', v_done));
+  perform isolation_test.record('video', 'save_video_to_content', 'b_owner', 'another workspace cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_x));
+  perform isolation_test.record('video', 'save_video_to_content', 'a_owner', 'an unfinished video cannot be saved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_done));
+  perform isolation_test.record('video', 'save_video_to_content', 'a_owner', 'owner saves a finished video', res.state is null, coalesce(res.msg, ''));
+  select content_item_id into v_item from public.video_jobs where id = v_done;
+  select count(*) into v_n from public.content_items where id = v_item and type = 'video' and status = 'ready' and video_job_id = v_done and org_id = v_a;
+  select count(*) into v_n2 from public.content_item_media where content_item_id = v_item and kind = 'video' and path like 'org/' || v_a || '/%' and width = 720;
+  perform isolation_test.record('video', 'save_video_to_content', 'a_owner', 'a ready video item with its file', v_n = 1 and v_n2 = 1, 'item=' || v_n || ' media=' || v_n2);
+  perform isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_done));
+  select content_item_id into v_item2 from public.video_jobs where id = v_done;
+  select count(*) into v_n from public.content_items where video_job_id = v_done;
+  select count(*) into v_n2 from public.content_item_media where content_item_id = v_item;
+  perform isolation_test.record('video', 'save_video_to_content', 'a_owner', 'saving again updates the same item', v_item = v_item2 and v_n = 1 and v_n2 = 1, 'items=' || v_n || ' media=' || v_n2);
+  update public.video_jobs set outputs = jsonb_set(outputs, '{video_path}', to_jsonb('org/' || v_b || '/v/stolen.mp4')) where id = v_done;
+  select * into res from isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_done));
+  perform isolation_test.record('video', 'save_video_to_content', 'a_owner', 'a file outside the workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('a_owner', format('update public.video_jobs set status = %L where id = %L', 'done', v_x));
+  perform isolation_test.record('video', 'video_jobs', 'a_owner', 'owner cannot change a video directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('a_owner', format('update public.video_jobs set cost_usd = 0 where id = %L', v_x));
+  perform isolation_test.record('video', 'video_jobs', 'a_owner', 'owner cannot reset what a video has cost', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
 end;
 $$;
 

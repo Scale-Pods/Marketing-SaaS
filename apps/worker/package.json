@@ -8,7 +8,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "tsx tests/runner.test.ts && tsx tests/normalize.test.ts && tsx tests/publish.test.ts && tsx tests/health-check.test.ts && tsx tests/web-text.test.ts && tsx tests/research.test.ts && tsx tests/alerts-pipeline.test.ts && tsx tests/alerts-run.test.ts && tsx tests/alerts-digest.test.ts && tsx tests/studio.test.ts && tsx tests/carousel.test.ts && tsx tests/render.test.ts",
+    "test": "tsx tests/runner.test.ts && tsx tests/normalize.test.ts && tsx tests/publish.test.ts && tsx tests/health-check.test.ts && tsx tests/web-text.test.ts && tsx tests/research.test.ts && tsx tests/alerts-pipeline.test.ts && tsx tests/alerts-run.test.ts && tsx tests/alerts-digest.test.ts && tsx tests/studio.test.ts && tsx tests/carousel.test.ts && tsx tests/render.test.ts && tsx tests/video.test.ts",
     "start": "tsx --env-file-if-exists=.env.local src/index.ts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke-dummy-jobs.mts",
     "smoke:publish": "tsx --env-file-if-exists=.env.local scripts/smoke-publish.mts",
@@ -17,6 +17,8 @@
     "smoke:studio": "tsx --env-file-if-exists=.env.local scripts/smoke-studio.mts",
     "smoke:batch": "tsx --env-file-if-exists=.env.local scripts/smoke-batch.mts",
     "soak:render": "tsx scripts/soak-render.mts",
+    "sample:video": "tsx scripts/sample-video.mts",
+    "smoke:video": "tsx --env-file-if-exists=.env.local scripts/smoke-video.mts",
     "smoke:carousel": "tsx --env-file-if-exists=.env.local scripts/smoke-carousel.mts"
   },
   "dependencies": {

@@ -27,7 +27,7 @@ export async function assertLook(ctx: OrgContext, id: string): Promise<{ default
 }
 
 /** Prices are global configuration the browser cannot read; the server reads them with the admin client. */
-function prices(): CostSource {
+export function prices(): CostSource {
   if (!costSource) {
     const admin = createAdminClient();
     costSource = cachedCostSource(

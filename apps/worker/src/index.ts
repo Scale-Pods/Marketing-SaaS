@@ -41,6 +41,10 @@ import { BrowserPool } from "./render/browser";
 import { carouselRenderer } from "./render/carousel";
 import { supabaseCarouselStore } from "./render/store";
 import { carouselOutlineHandler, carouselRenderHandler } from "./render/handlers";
+import { supabaseVideoStore } from "./video/store";
+import { buildVideoDeps } from "./video/ai-deps";
+import { toolsFromEnv } from "./video/ffmpeg";
+import { videoGenerateHandler, videoMotionHandler, videoStoryboardHandler } from "./video/handlers";
 import { AppError } from "@growth-os/shared";
 
 const log = createLogger({ service: "worker" });
@@ -95,6 +99,10 @@ async function main() {
   // One persistent browser for every render; restarted automatically, closed on shutdown.
   const browsers = new BrowserPool(process.env, log);
   const fontsDir = join(__dirname, "..", "assets", "fonts");
+  const videos = supabaseVideoStore(db);
+  const mediaTools = toolsFromEnv(process.env);
+  const videoDeps = buildVideoDeps(db, process.env, mediaTools);
+  const media = { store: videos, objects, pool: browsers, tools: mediaTools, fontsDir, video: videoDeps, log };
   const studioChain = supabaseStudioChain(db, async (queue, jobId) => {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");
@@ -109,10 +117,13 @@ async function main() {
       "strategy.regenerate_section": strategySectionHandler(researchDeps),
       "studio.brief": studioBriefHandler({ store: studio, gateway, model, log, chain: studioChain }),
       "carousel.outline": carouselOutlineHandler({ store: carousels, gateway, model, log }),
+      "video.storyboard": videoStoryboardHandler({ store: videos, gateway, model, log }),
     }),
     [QUEUE_NAMES.RENDER_CAROUSEL]: byKind({
       "carousel.render": carouselRenderHandler({ store: carousels, renderer: carouselRenderer(browsers, { ffmpegBin: process.env.FFMPEG_BIN }), objects, fontsDir, log }),
     }),
+    [QUEUE_NAMES.AI_VIDEO]: byKind({ "video.generate": videoGenerateHandler(media) }),
+    [QUEUE_NAMES.RENDER_VIDEO]: byKind({ "video.motion": videoMotionHandler({ ...media, renderer: carouselRenderer(browsers, { ffmpegBin: process.env.FFMPEG_BIN }) }) }),
     [QUEUE_NAMES.AI_IMAGE]: byKind({
       "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log, chain: studioChain }),
     }),

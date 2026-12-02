@@ -49,6 +49,9 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "studio.generate": QUEUE_NAMES.AI_IMAGE,
   "carousel.outline": QUEUE_NAMES.AI_TEXT,
   "carousel.render": QUEUE_NAMES.RENDER_CAROUSEL,
+  "video.storyboard": QUEUE_NAMES.AI_TEXT,
+  "video.generate": QUEUE_NAMES.AI_VIDEO,
+  "video.motion": QUEUE_NAMES.RENDER_VIDEO,
 };
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -74,6 +77,10 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "carousel.outline": 20,
   /** PNG and PDF: about 5 s a slide. With MP4: about 25 s a slide. */
   "carousel.render": 60,
+  "video.storyboard": 25,
+  /** Each AI clip takes 1.5 to 4 minutes; shots are made one after another. */
+  "video.generate": 480,
+  "video.motion": 120,
 };
 
 /**
@@ -89,4 +96,6 @@ export const ESTIMATED_CREDITS: Record<string, number> = {
   "studio.brief": 1,
   /** Rendering itself is free (no AI); only the outline is metered. */
   "carousel.outline": 1,
+  /** The storyboard. AI clips are priced from the cost table per second of video (see estimateVideo). */
+  "video.storyboard": 1,
 };

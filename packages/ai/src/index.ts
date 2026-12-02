@@ -15,3 +15,6 @@ export * from "./images";
 export * from "./image-providers";
 export * from "./prompts/studio";
 export * from "./prompts/carousel";
+export * from "./video";
+export * from "./video-providers";
+export * from "./prompts/video";

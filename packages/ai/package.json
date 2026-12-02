@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "tsx tests/gateway.test.ts && tsx tests/prompts.test.ts && tsx tests/alerts.test.ts && tsx tests/images.test.ts && tsx tests/carousel.test.ts",
+    "test": "tsx tests/gateway.test.ts && tsx tests/prompts.test.ts && tsx tests/alerts.test.ts && tsx tests/images.test.ts && tsx tests/carousel.test.ts && tsx tests/video.test.ts",
     "smoke": "tsx --env-file=../../apps/web/.env.local scripts/smoke-text.ts"
   },
   "dependencies": {

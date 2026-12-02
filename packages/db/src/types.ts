@@ -503,6 +503,54 @@ export type CarouselJob = {
   updated_at: string;
 };
 
+export type VideoShot = {
+  idx: number;
+  seconds: 4 | 6 | 8;
+  /** What the camera sees (editable). */
+  scene: string;
+  prompt: string;
+  negative: string;
+  on_screen_text: string;
+  status: "pending" | "generating" | "done" | "failed";
+  clip_path?: string | null;
+  cost_usd?: number | null;
+  error?: string | null;
+};
+
+export type VideoJob = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  job_id: string | null;
+  status: "drafting" | "draft_ready" | "generating" | "done" | "failed";
+  mode: "motion" | "clips";
+  video_type: string;
+  topic: string;
+  platform: StudioPlatform;
+  aspect_ratio: "9:16" | "16:9" | "4:5" | "1:1";
+  engine: "veo-3.1-lite" | "veo-3.1-fast" | "veo-3.1-standard" | null;
+  resolution: "720p" | "1080p" | "4k" | null;
+  carousel_job_id: string | null;
+  shots: VideoShot[];
+  copy: { title?: string; body?: string; hashtags?: string[] };
+  voiceover: boolean;
+  voice_id: string | null;
+  voice_script: string | null;
+  music: boolean;
+  music_prompt: string | null;
+  audio: { voice_path?: string; music_path?: string };
+  outputs: { video_path?: string; thumb_path?: string; seconds?: number; width?: number; height?: number };
+  progress: { done?: number; total?: number; stage?: string };
+  estimated_usd: number;
+  cost_usd: number;
+  cost_credits: number;
+  content_item_id: string | null;
+  error_message: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ContentBatch = {
   id: string;
   org_id: string;
@@ -533,6 +581,7 @@ export type ContentItem = {
   metadata: Record<string, unknown>;
   studio_job_id: string | null;
   carousel_job_id: string | null;
+  video_job_id: string | null;
   submitted_by: string | null;
   reviewer_id: string | null;
   revision_count: number;
@@ -1196,6 +1245,12 @@ export type Database = {
         Update: Partial<CarouselJob>;
         Relationships: [];
       };
+      video_jobs: {
+        Row: VideoJob;
+        Insert: Partial<VideoJob> & { org_id: string; brand_id: string; mode: VideoJob["mode"]; topic: string; platform: StudioPlatform };
+        Update: Partial<VideoJob>;
+        Relationships: [];
+      };
       content_batches: {
         Row: ContentBatch;
         Insert: Partial<ContentBatch> & { org_id: string; brand_id: string; mode: ContentBatch["mode"]; style_id: string; model: string; item_count: number };
@@ -1327,6 +1382,11 @@ export type Database = {
         Returns: { job_id: string; row_id: string }[];
       };
       save_carousel_to_content: { Args: { p_carousel: string }; Returns: string };
+      start_video_job: {
+        Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };
+        Returns: { job_id: string; row_id: string }[];
+      };
+      save_video_to_content: { Args: { p_video: string }; Returns: string };
       start_content_batch: {
         Args: {
           p_org: string;
