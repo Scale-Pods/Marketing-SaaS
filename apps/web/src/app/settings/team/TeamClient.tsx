@@ -1,16 +1,21 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Copy, Trash2, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Copy, Crown, Eye, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { Panel } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   changeMemberRoleAction,
   createInvitationAction,
   removeMemberAction,
   revokeInvitationAction,
+  setMemberStatusAction,
+  startViewAsAction,
+  transferOwnershipAction,
 } from "./actions";
 
 export interface MemberRow {
@@ -48,6 +53,8 @@ export function TeamClient({
   const [role, setRole] = useState<string>("editor");
   const [message, setMessage] = useState<{ tone: "error" | "ok"; text: string } | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  const [transferTo, setTransferTo] = useState<MemberRow | null>(null);
+  const router = useRouter();
 
   const roleOptions: string[] = isOwner ? ["owner", ...ROLES] : [...ROLES];
 
@@ -56,6 +63,16 @@ export function TeamClient({
     start(async () => {
       const res = await fn();
       setMessage(res.ok ? { tone: "ok", text: okText } : { tone: "error", text: res.error.message });
+    });
+  }
+
+  // Preview the app as this teammate (owner only). It changes what is shown, never what the owner can do.
+  function viewAs(userId: string) {
+    setMessage(null);
+    start(async () => {
+      const res = await startViewAsAction({ userId });
+      if (res.ok) router.push("/dashboard");
+      else setMessage({ tone: "error", text: res.error.message });
     });
   }
 
@@ -156,7 +173,48 @@ export function TeamClient({
                 </p>
                 {m.name && <p className="text-xs text-muted-foreground truncate">{m.email}</p>}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {m.status !== "active" && <Badge tone="orange">{m.status === "suspended" ? "Suspended" : m.status}</Badge>}
+                {isOwner && !m.isYou && m.status === "active" && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      disabled={pending}
+                      aria-label={`View the app as ${m.email || m.name}`}
+                      onClick={() => viewAs(m.userId)}
+                    >
+                      <Eye size={16} className="mr-1 inline" />
+                      View as
+                    </Button>
+                    {m.role !== "owner" && (
+                      <Button
+                        variant="ghost"
+                        disabled={pending}
+                        aria-label={`Make ${m.email || m.name} the owner`}
+                        onClick={() => setTransferTo(m)}
+                      >
+                        <Crown size={16} className="mr-1 inline" />
+                        Make owner
+                      </Button>
+                    )}
+                  </>
+                )}
+                {canManage && !m.isYou && (isOwner || !["owner", "admin"].includes(m.role)) && (
+                  <Button
+                    variant="ghost"
+                    disabled={pending}
+                    aria-label={`${m.status === "suspended" ? "Restore" : "Suspend"} ${m.email || m.name}`}
+                    onClick={() =>
+                      run(
+                        () => setMemberStatusAction({ userId: m.userId, status: m.status === "suspended" ? "active" : "suspended" }),
+                        m.status === "suspended" ? "Member restored. They have access again." : "Member suspended. They lose access on their next request.",
+                      )
+                    }
+                  >
+                    {m.status === "suspended" ? <UserCheck size={16} className="mr-1 inline" /> : <UserX size={16} className="mr-1 inline" />}
+                    {m.status === "suspended" ? "Restore" : "Suspend"}
+                  </Button>
+                )}
                 {canManage && !m.isYou ? (
                   <>
                     <select
@@ -194,6 +252,22 @@ export function TeamClient({
           ))}
         </div>
       </Panel>
+
+      <ConfirmDialog
+        open={transferTo !== null}
+        title="Make this person the owner?"
+        message={`${transferTo?.name || transferTo?.email || "This person"} becomes the owner of this workspace, with full access to billing and every setting. You become an admin. Only the new owner can undo this. They will be asked to set up two-factor sign-in if they have not already.`}
+        confirmLabel="Transfer ownership"
+        destructive
+        busy={pending}
+        onConfirm={() => {
+          const target = transferTo;
+          if (!target) return;
+          setTransferTo(null);
+          run(() => transferOwnershipAction({ newOwnerId: target.userId }), "Ownership transferred. You are now an admin.");
+        }}
+        onCancel={() => setTransferTo(null)}
+      />
 
       {canManage && (
         <Panel className="space-y-3">

@@ -1,10 +1,12 @@
 "use server";
 
 import { createHash, randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AppError } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
+import { VIEW_AS_COOKIE, VIEW_AS_MAX_AGE_SECONDS } from "@/lib/view-as";
 
 const roleSchema = z.enum(["admin", "editor", "reviewer", "viewer", "owner"]);
 
@@ -106,6 +108,83 @@ export const changeMemberRoleAction = withOrgAction(
     return { updated: true };
   },
 );
+
+/**
+ * Suspend or restore a member. A suspended person keeps their seat and settings but loses access on their very next
+ * request. The database decides who may (owners and admins; an admin cannot touch an owner, another admin or
+ * themselves) and refuses to suspend the last owner. Both directions are audited by the membership trigger.
+ */
+export const setMemberStatusAction = withOrgAction(
+  { feature: "team", level: "edit", input: z.object({ userId: z.string().uuid(), status: z.enum(["active", "suspended"]) }).strict() },
+  async (ctx, input) => {
+    if (input.userId === ctx.user.id) throw new AppError("FORBIDDEN", "You cannot suspend yourself.", 403);
+    const { data, error } = await ctx.supabase
+      .from("memberships")
+      .update({ status: input.status })
+      .eq("org_id", ctx.orgId)
+      .eq("user_id", input.userId)
+      .select("user_id");
+    if (error) {
+      if (error.code === "23514") throw new AppError("FORBIDDEN", "An organization must keep at least one active owner.", 403);
+      throw new AppError("FORBIDDEN", "You are not allowed to change that member.", 403, error.message);
+    }
+    if (!data?.length) throw new AppError("FORBIDDEN", "You are not allowed to change that member.", 403);
+    ctx.log.info("member status changed", { target: input.userId, status: input.status });
+    revalidatePath("/settings/team");
+    return { status: input.status };
+  },
+);
+
+/** Hand the workspace to another active member. Only the current owner can; the database does it in one step and audits it. */
+export const transferOwnershipAction = withOrgAction(
+  { feature: "team", level: "edit", input: z.object({ newOwnerId: z.string().uuid() }).strict() },
+  async (ctx, input) => {
+    const { error } = await ctx.supabase.rpc("transfer_ownership", { p_org: ctx.orgId, p_new_owner: input.newOwnerId });
+    if (error) {
+      if (error.code === "42501") throw new AppError("FORBIDDEN", error.message, 403);
+      if (error.code === "22023") throw new AppError("VALIDATION_ERROR", error.message, 400);
+      ctx.log.error("transfer ownership failed", { error: error.message, code: error.code });
+      throw new AppError("INTERNAL_ERROR", "Could not transfer ownership. Please try again.", 500);
+    }
+    ctx.log.info("ownership transferred", { to: input.newOwnerId });
+    revalidatePath("/settings/team");
+    return { transferred: true };
+  },
+);
+
+/** Owner only: preview the app as a teammate (menu and screens). Nothing about real access changes. */
+export const startViewAsAction = withOrgAction(
+  { feature: "team", level: "edit", input: z.object({ userId: z.string().uuid() }).strict() },
+  async (ctx, input) => {
+    if (ctx.role !== "owner") throw new AppError("FORBIDDEN", "Only the owner can preview the app as someone else.", 403);
+    if (input.userId === ctx.user.id) throw new AppError("VALIDATION_ERROR", "Choose a teammate, not yourself.", 400);
+    const { data: member } = await ctx.supabase
+      .from("memberships")
+      .select("user_id")
+      .eq("org_id", ctx.orgId)
+      .eq("user_id", input.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (!member) throw new AppError("NOT_FOUND", "That person is not an active member of this workspace.", 404);
+    (await cookies()).set(VIEW_AS_COOKIE, input.userId, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: VIEW_AS_MAX_AGE_SECONDS,
+    });
+    ctx.log.info("view-as started", { target: input.userId });
+    revalidatePath("/", "layout");
+    return { started: true };
+  },
+);
+
+export const stopViewAsAction = withOrgAction({ feature: "team", level: "view" }, async (ctx) => {
+  (await cookies()).delete(VIEW_AS_COOKIE);
+  ctx.log.info("view-as stopped", {});
+  revalidatePath("/", "layout");
+  return { stopped: true };
+});
 
 export const removeMemberAction = withOrgAction(
   { feature: "team", level: "edit", input: z.object({ userId: z.string().uuid() }) },

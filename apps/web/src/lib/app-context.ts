@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
 import { mfaStatusFor } from "@/lib/mfa";
+import { VIEW_AS_COOKIE } from "@/lib/view-as";
+import { loadViewAs } from "@/lib/server-only/view-as";
 import type { Brand, Organization, OrgRole, Profile } from "@growth-os/db";
 
 /** Everything the app shell needs for a signed-in page, loaded with the user's session (RLS applies). */
@@ -45,16 +47,22 @@ export async function getAppContext() {
   const brandCookie = cookieStore.get("active_brand_id")?.value;
   const brand = brands.find((b) => b.id === brandCookie) ?? brands[0] ?? null;
 
+  // An owner can preview the app as a teammate. It changes only what is shown (role and feature levels for the
+  // sidebar and screens); every database call still uses the owner's own session.
+  const viewAs = await loadViewAs(supabase, org.id, active.role, user.id, cookieStore.get(VIEW_AS_COOKIE)?.value);
+
   const levelName = ["none", "view", "edit", "full"];
   return {
     supabase,
     user,
     profile: profile as Profile | null,
     org,
-    role: active.role,
+    role: viewAs?.role ?? active.role,
+    realRole: active.role,
+    viewAs,
     organizations: memberships.map((m) => ({ organization: m.organization!, role: m.role })),
     brands,
     brand,
-    features: (features ?? []).map((f) => ({ feature: f.feature, level: levelName[f.level] ?? "none" })),
+    features: viewAs?.features ?? (features ?? []).map((f) => ({ feature: f.feature, level: levelName[f.level] ?? "none" })),
   };
 }
