@@ -1,0 +1,404 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { AlertCircle, BookmarkCheck, Check, Clock, Film, Music, RefreshCw, Save, Sparkles, Volume2 } from "lucide-react";
+import { ENGINE_LABEL, ON_SCREEN_TEXT_MAX, VOICES, shotProblem, type VideoEstimate } from "@growth-os/shared";
+import type { VideoJob, VideoShot } from "@growth-os/db";
+import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { useToast } from "@/components/ui/Toast";
+import { estimateVideoAction, generateVideoAction, saveVideoToContentAction, updateVideoStoryboardAction } from "@/app/video-studio/actions";
+import { VideoCostModal } from "./VideoCostModal";
+
+export type VideoAccess = "view" | "edit" | "full";
+
+const FIELD =
+  "w-full rounded-lg border border-glass-border bg-background/60 px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+
+const SHOT_STATUS: Record<VideoShot["status"], string> = { pending: "Waiting", generating: "Making it", done: "Made", failed: "Failed" };
+
+interface Props {
+  video: VideoJob;
+  signedUrls: Record<string, string>;
+  access: VideoAccess;
+  onChanged: () => void;
+}
+
+/** One video: its storyboard (editable), the price and the make button, live progress, and the finished result. */
+export function VideoWorkPanel({ video, signedUrls, access, onChanged }: Props) {
+  const isClips = video.mode === "clips";
+  const working = video.status === "drafting" || video.status === "generating";
+  const canEditStoryboard = isClips && !working && video.shots.length > 0;
+
+  return (
+    <div className="space-y-6">
+      {video.status === "failed" && (
+        <div role="alert" className="flex items-start gap-2.5 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+          <div>
+            <p className="font-semibold">This video did not finish</p>
+            <p className="mt-0.5 text-xs">{video.error_message ?? "Something went wrong. Please try again."}</p>
+            {isClips && video.shots.some((s) => s.status === "done") && (
+              <p className="mt-1 text-xs">The shots that were made are kept. Making the video again only makes what is missing.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {working && video.mode === "clips" && video.status === "generating" && <ShotProgress video={video} />}
+
+      {canEditStoryboard && <StoryboardEditor key={`${video.id}:${video.updated_at}`} video={video} access={access} onChanged={onChanged} />}
+
+      {video.status === "done" && <ResultCard video={video} signedUrls={signedUrls} access={access} onChanged={onChanged} />}
+
+      {!working && video.status !== "done" && !isClips && video.status === "failed" && (
+        <EmptyState icon={<Film className="h-5 w-5" />} title="Start a new motion video" hint="Pick the carousel again above and press the make button." />
+      )}
+    </div>
+  );
+}
+
+function ShotProgress({ video }: { video: VideoJob }) {
+  const stage = video.progress?.stage;
+  const stageLabel: Record<string, string> = { queued: "Waiting for a free worker", voiceover: "Recording the voiceover", music: "Composing the music", clips: "Making the shots", joining: "Joining the shots, logo and words" };
+  return (
+    <Card className="space-y-3 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-foreground">{stage ? (stageLabel[stage] ?? "Working") : "Working"}</span>
+        <span className="text-muted-foreground">
+          {video.progress?.done ?? 0} of {video.progress?.total ?? video.shots.length} shots made · $ {video.cost_usd.toFixed(2)} spent so far
+        </span>
+      </div>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {video.shots.map((s) => (
+          <div key={s.idx} className="space-y-1 rounded-xl border border-glass-border bg-panel/50 p-3 text-xs">
+            <div className="flex justify-between">
+              <span className="font-medium text-foreground">Shot {s.idx + 1}</span>
+              <span className="text-muted-foreground">{SHOT_STATUS[s.status]}</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-fill-tertiary">
+              <div className={`h-full rounded-full transition-all ${s.status === "failed" ? "bg-destructive" : "bg-primary"}`} style={{ width: s.status === "done" ? "100%" : s.status === "generating" ? "55%" : "4%" }} />
+            </div>
+            {s.status === "failed" && s.error && <p className="text-destructive">{s.error}</p>}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob; signedUrls: Record<string, string>; access: VideoAccess; onChanged: () => void }) {
+  const { notify } = useToast();
+  const [pending, startTransition] = useTransition();
+  const src = video.outputs.video_path ? signedUrls[video.outputs.video_path] : undefined;
+  const poster = video.outputs.thumb_path ? signedUrls[video.outputs.thumb_path] : undefined;
+
+  function save() {
+    startTransition(async () => {
+      const res = await saveVideoToContentAction({ videoJobId: video.id });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        notify("Saved to your content library", "success");
+        onChanged();
+      }
+    });
+  }
+
+  return (
+    <Card className="space-y-4 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-foreground">Your video</h2>
+          <p className="text-xs text-muted-foreground">
+            {video.outputs.seconds ? `${Math.round(video.outputs.seconds)} seconds` : ""}
+            {video.outputs.width ? ` · ${video.outputs.width}×${video.outputs.height}` : ""}
+            {video.cost_usd > 0 ? ` · cost $${video.cost_usd.toFixed(2)} (${video.cost_credits} credits)` : " · free"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {video.content_item_id ? (
+            <Link href="/content" className="btn-ghost inline-flex min-h-[40px] items-center">
+              <Check className="mr-1.5 h-4 w-4" />
+              Saved to content
+            </Link>
+          ) : (
+            <Button type="button" loading={pending} disabled={access === "view"} onClick={save} className="min-h-[40px]">
+              <BookmarkCheck className="mr-1.5 h-4 w-4" />
+              Save to content
+            </Button>
+          )}
+        </div>
+      </div>
+      {src ? (
+        <video src={src} poster={poster} controls playsInline className="max-h-[70vh] w-full max-w-xl rounded-2xl border border-glass-border bg-black" />
+      ) : (
+        <EmptyState icon={<Film className="h-5 w-5" />} title="The preview link has expired" hint="Reload the page to get a fresh link." />
+      )}
+      {video.copy.body && (
+        <div className="rounded-xl border border-glass-border bg-panel/50 p-3 text-xs text-foreground">
+          <p className="mb-1 font-semibold">Post copy</p>
+          <p className="whitespace-pre-wrap text-muted-foreground">{video.copy.body}</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; access: VideoAccess; onChanged: () => void }) {
+  const { notify } = useToast();
+  const [saving, startSave] = useTransition();
+  const [starting, startMake] = useTransition();
+
+  const [body, setBody] = useState(video.copy.body ?? "");
+  const [shots, setShots] = useState(video.shots.map((s) => ({ idx: s.idx, seconds: s.seconds, scene: s.scene, onScreenText: s.on_screen_text })));
+  const [voiceover, setVoiceover] = useState(video.voiceover);
+  const [voiceId, setVoiceId] = useState(video.voice_id ?? "Charon");
+  const [voiceScript, setVoiceScript] = useState(video.voice_script ?? "");
+  const [music, setMusic] = useState(video.music);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [estimate, setEstimate] = useState<VideoEstimate | null>(null);
+  const [alreadySpent, setAlreadySpent] = useState(0);
+  const [estimating, setEstimating] = useState(false);
+  const [estimateError, setEstimateError] = useState<string | null>(null);
+
+  const canEdit = access !== "view";
+  const canSpend = access === "full";
+  const dirty = useMemo(
+    () =>
+      body !== (video.copy.body ?? "") ||
+      voiceover !== video.voiceover ||
+      voiceId !== (video.voice_id ?? "Charon") ||
+      voiceScript !== (video.voice_script ?? "") ||
+      music !== video.music ||
+      shots.some((s, i) => s.scene !== video.shots[i]?.scene || s.seconds !== video.shots[i]?.seconds || s.onScreenText !== video.shots[i]?.on_screen_text),
+    [body, shots, voiceover, voiceId, voiceScript, music, video],
+  );
+  const problems = shots.map((s) => shotProblem(s.scene));
+  const totalSeconds = shots.reduce((n, s) => n + s.seconds, 0);
+  const toMake = video.shots.filter((s) => s.status !== "done").length;
+
+  function updateShot(i: number, patch: Partial<(typeof shots)[number]>) {
+    setShots((prev) => prev.map((s, at) => (at === i ? { ...s, ...patch } : s)));
+  }
+
+  function save() {
+    const bad = problems.findIndex(Boolean);
+    if (bad >= 0) {
+      notify(`Shot ${bad + 1}: ${problems[bad]}`, "error");
+      return;
+    }
+    startSave(async () => {
+      const res = await updateVideoStoryboardAction({
+        videoJobId: video.id,
+        shots,
+        copy: { body },
+        voiceover,
+        voiceId,
+        voiceScript,
+        music,
+      });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        notify("Storyboard saved", "success");
+        onChanged();
+      }
+    });
+  }
+
+  async function openMake() {
+    setModalOpen(true);
+    setEstimating(true);
+    setEstimateError(null);
+    setEstimate(null);
+    const res = await estimateVideoAction({
+      engine: video.engine ?? "gemini-omni-1.2-flash",
+      resolution: video.resolution ?? "720p",
+      shots: video.shots.map((s) => ({ seconds: s.seconds, status: s.status })),
+      voiceover: video.voiceover,
+      music: video.music,
+      videoJobId: video.id,
+    });
+    setEstimating(false);
+    if (!res.ok) setEstimateError(res.error.message);
+    else {
+      setEstimate(res.data.estimate);
+      setAlreadySpent(res.data.alreadySpentUsd);
+    }
+  }
+
+  function confirmMake() {
+    startMake(async () => {
+      const res = await generateVideoAction({ videoJobId: video.id });
+      if (!res.ok) {
+        setEstimateError(res.error.message);
+        return;
+      }
+      setModalOpen(false);
+      notify("Making your video…", "success");
+      onChanged();
+    });
+  }
+
+  return (
+    <Card className="space-y-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-foreground">Storyboard ({shots.length} shot{shots.length === 1 ? "" : "s"})</h2>
+          <p className="text-xs text-muted-foreground">
+            Describe what the camera sees. Words, logos and speech go in the on-screen text and voiceover, never in the scene.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="blue">
+            <Clock className="mr-1 inline h-3 w-3" />
+            Total length: {totalSeconds}s
+          </Badge>
+          <Badge tone="grey">
+            {ENGINE_LABEL[video.engine ?? "gemini-omni-1.2-flash"]} · {video.resolution ?? "720p"} · {video.aspect_ratio}
+          </Badge>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="video-copy" className="text-xs font-semibold text-foreground">
+          Post copy
+        </label>
+        <textarea id="video-copy" rows={3} value={body} onChange={(e) => setBody(e.target.value)} disabled={!canEdit} maxLength={2200} placeholder="Caption to post alongside the video…" className={FIELD} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+        {shots.map((shot, i) => {
+          const made = video.shots[i]?.status === "done";
+          return (
+            <div key={shot.idx} className="space-y-2.5 rounded-xl border border-glass-border bg-panel/50 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  Shot {i + 1}
+                  {made && <Badge tone="green">Made</Badge>}
+                </span>
+                <select
+                  aria-label={`Shot ${i + 1} length`}
+                  value={shot.seconds}
+                  disabled={!canEdit}
+                  onChange={(e) => updateShot(i, { seconds: Number(e.target.value) as 4 | 6 | 8 })}
+                  className="min-h-[32px] rounded-lg border border-glass-border bg-background/60 px-2 text-xs text-foreground"
+                >
+                  <option value={4}>4s</option>
+                  <option value={6}>6s</option>
+                  <option value={8}>8s</option>
+                </select>
+              </div>
+              <textarea
+                rows={4}
+                value={shot.scene}
+                disabled={!canEdit}
+                maxLength={900}
+                onChange={(e) => updateShot(i, { scene: e.target.value })}
+                aria-label={`Shot ${i + 1} scene`}
+                placeholder="What the camera sees…"
+                className={FIELD}
+              />
+              {problems[i] && <p className="text-[11px] text-destructive">{problems[i]}</p>}
+              <input
+                type="text"
+                value={shot.onScreenText}
+                disabled={!canEdit}
+                maxLength={ON_SCREEN_TEXT_MAX}
+                onChange={(e) => updateShot(i, { onScreenText: e.target.value })}
+                aria-label={`Shot ${i + 1} on-screen text`}
+                placeholder="On-screen text (optional)"
+                className={`${FIELD} min-h-[36px]`}
+              />
+              {made && (shot.scene !== video.shots[i]?.scene || shot.seconds !== video.shots[i]?.seconds) && (
+                <p className="text-[11px] text-muted-foreground">Changing the scene or length means this shot is made again.</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 border-t border-glass-border pt-4 md:grid-cols-2">
+        <div className="space-y-3 rounded-xl border border-glass-border bg-panel/50 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+              <Volume2 className="h-4 w-4 text-primary" />
+              Voiceover
+            </span>
+            <Toggle on={voiceover} disabled={!canEdit} onChange={setVoiceover} />
+          </div>
+          {voiceover && (
+            <div className="space-y-2">
+              <select aria-label="Voice" value={voiceId} disabled={!canEdit} onChange={(e) => setVoiceId(e.target.value)} className={`${FIELD} min-h-[40px]`}>
+                {VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.id} ({v.tone})
+                  </option>
+                ))}
+              </select>
+              <textarea rows={3} value={voiceScript} disabled={!canEdit} maxLength={1500} onChange={(e) => setVoiceScript(e.target.value)} aria-label="Voiceover script" placeholder="What the voice says…" className={FIELD} />
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 p-4">
+          <div className="flex items-center gap-2.5">
+            <Music className="h-4 w-4 text-primary" />
+            <div>
+              <p className="text-xs font-semibold text-foreground">Background music</p>
+              <p className="text-[11px] text-muted-foreground">An instrumental track mixed quietly under the voice.</p>
+            </div>
+          </div>
+          <Toggle on={music} disabled={!canEdit} onChange={setMusic} />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
+        <p className="text-xs text-muted-foreground">
+          {!canSpend ? "Making the video costs credits, so it needs Full access to Video Studio." : dirty ? "Save your changes before making the video." : `${toMake} of ${video.shots.length} shot${video.shots.length === 1 ? "" : "s"} still to make. You see the price first.`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="ghost" loading={saving} disabled={!canEdit || !dirty} onClick={save} className="min-h-[40px]">
+            <Save className="mr-1.5 h-4 w-4" />
+            Save storyboard
+          </Button>
+          <Button type="button" disabled={!canSpend || dirty || problems.some(Boolean)} onClick={openMake} className="min-h-[40px]">
+            {video.status === "done" || video.status === "failed" ? <RefreshCw className="mr-1.5 h-4 w-4" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
+            {video.status === "done" ? "Make it again" : video.status === "failed" ? "Try again" : "Make the video"}
+          </Button>
+        </div>
+      </div>
+
+      <VideoCostModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        shotsToMake={toMake}
+        totalShots={video.shots.length}
+        estimate={estimate}
+        alreadySpentUsd={alreadySpent}
+        loading={estimating}
+        error={estimateError}
+        busy={starting}
+        onConfirm={confirmMake}
+      />
+    </Card>
+  );
+}
+
+function Toggle({ on, disabled, onChange }: { on: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`min-h-[32px] rounded-lg border px-3 text-xs font-semibold disabled:opacity-60 ${on ? "border-primary/40 bg-primary/15 text-primary" : "border-glass-border bg-background/60 text-muted-foreground"}`}
+    >
+      {on ? "On" : "Off"}
+    </button>
+  );
+}

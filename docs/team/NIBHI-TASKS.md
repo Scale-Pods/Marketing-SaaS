@@ -476,6 +476,8 @@ Data: read `carousel_jobs` with the user's Supabase client (type `CarouselJob` f
 
 ## Part 4e. Server actions for T28 (Video Studio)
 
+> **Update 2026-12-02:** Claude connected your Video Studio screen to the real actions (`VideoStudioView.tsx`, new `VideoWorkPanel.tsx`, new `VideoCostModal.tsx`; `pending-actions.ts` is gone). Two things changed from your draft: Google shut down the Veo models, so there is now ONE engine (Gemini Omni) and you choose only the quality (720p, 1080p, 4K); and shots are made one after another with each finished shot kept, so the "shot by shot / all at once" choice was removed. Please keep your styling when you edit these files and do not re-add `pending-actions.ts`.
+
 The Video Studio server side is built and tested. Your `components/video/pending-actions.ts` placeholders map onto these real actions in `apps/web/src/app/video-studio/actions.ts`. **Claude swaps them in**; you do not need to change your screen. The shapes below are what your screen can rely on (same return shape as Part 4b).
 
 | Your placeholder | Real action | Input |
