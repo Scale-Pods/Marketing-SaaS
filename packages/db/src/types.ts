@@ -757,10 +757,13 @@ export type ContentAttachment = {
   id: string;
   org_id: string;
   content_item_id: string;
-  path: string;
+  /** A file in our storage, or null when this attachment is a link. */
+  path: string | null;
+  /** An https link, or null when this attachment is a file. */
+  link_url: string | null;
   name: string;
-  content_type: string;
-  size_bytes: number;
+  content_type: string | null;
+  size_bytes: number | null;
   uploaded_by: string | null;
   created_at: string;
 };
@@ -1429,7 +1432,7 @@ export type Database = {
       };
       content_attachments: {
         Row: ContentAttachment;
-        Insert: Partial<ContentAttachment> & { org_id: string; content_item_id: string; path: string; name: string; content_type: string; size_bytes: number };
+        Insert: Partial<ContentAttachment> & { org_id: string; content_item_id: string; name: string };
         Update: Partial<ContentAttachment>;
         Relationships: [];
       };
@@ -1487,6 +1490,13 @@ export type Database = {
       my_review_access: { Args: { p_org: string }; Returns: { level: number; maker_checker: boolean }[] };
       add_comment: { Args: { p_item: string; p_body: string; p_parent?: string | null; p_mentions?: string[] }; Returns: string };
       reviewer_options: { Args: { p_org: string }; Returns: { user_id: string; full_name: string | null; role: string }[] };
+      add_attachment: { Args: { p_item: string; p_name: string; p_path?: string | null; p_link?: string | null }; Returns: string };
+      remove_attachment: { Args: { p_attachment: string }; Returns: undefined };
+      transfer_ownership: { Args: { p_org: string; p_new_owner: string }; Returns: undefined };
+      notify_many: {
+        Args: { p_rows: { org_id: string; user_id: string; type: string; title: string; body?: string | null; link?: string | null }[] };
+        Returns: number;
+      };
       apply_content_revision: {
         Args: { p_item: string; p_actor: string | null; p_title: string | null; p_body: string | null; p_hashtags: string[] | null; p_cta: string | null; p_note: string | null };
         Returns: undefined;

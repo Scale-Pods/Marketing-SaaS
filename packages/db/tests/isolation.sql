@@ -2042,6 +2042,179 @@ begin
 end;
 $$;
 
+-- C17. Attachments, suspend and restore, transfer of ownership, preference-aware notifications (P08 part 2) ---------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_owner uuid := isolation_test.id('a_owner');
+  v_admin uuid := isolation_test.id('a_admin');
+  v_viewer uuid := isolation_test.id('a_viewer');
+  v_editor uuid := isolation_test.id('c_user');
+  v_reviewer uuid := isolation_test.id('d_user');
+  v_outsider uuid := isolation_test.id('b_owner');
+  it uuid; it_ok uuid; v_att uuid; v_att2 uuid;
+  v_path text := 'org/' || isolation_test.id('org_a')::text || '/brand/' || isolation_test.id('brand_a')::text || '/pdf/' || gen_random_uuid()::text || '.pdf';
+  v_other text := 'org/' || isolation_test.id('org_b')::text || '/brand/none/pdf/' || gen_random_uuid()::text || '.pdf';
+  v_big text := 'org/' || isolation_test.id('org_a')::text || '/brand/' || isolation_test.id('brand_a')::text || '/pdf/' || gen_random_uuid()::text || '.pdf';
+  res record; v_n int; v_n2 int; v_role text; v_status text;
+begin
+  -- the editor is a member again (C16 removed them)
+  insert into public.memberships (org_id, user_id, role) values (v_a, v_editor, 'editor') on conflict (org_id, user_id) do update set role = 'editor', status = 'active';
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_a, v_editor, 'review', 'edit') on conflict (org_id, user_id, feature) do update set level = 'edit';
+
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'AT1', 'attach me', v_editor) returning id into it;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'draft', 'AT2', 'other', v_editor) returning id into it_ok;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes) values (v_a, v_brand_a, v_path, 'pdf', 'application/pdf', 123456);
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes) values (v_a, v_brand_a, v_big, 'pdf', 'application/pdf', 30000000);
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes) values (v_b, null, v_other, 'pdf', 'application/pdf', 1000);
+
+  -- Attachments: refusals ---------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_viewer', format('select public.add_attachment(%L, ''brief'', null, ''https://example.com/brief'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'a_viewer', 'a viewer cannot attach', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.add_attachment(%L, ''brief'', null, ''https://example.com/brief'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'b_owner', 'another workspace cannot attach to our item', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('anon', format('select public.add_attachment(%L, ''brief'', null, ''https://example.com/brief'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'anon', 'signed-out callers refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''brief'', null, ''http://example.com/brief'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'a plain http link is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''brief'', null, ''javascript:alert(1)'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'a javascript link is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''brief'', null, ''https://exa mple.com'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'a link with spaces is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''brief'', %L, ''https://example.com/x'')', it, v_path));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'a file and a link together are refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''brief'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'neither a file nor a link is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''ghost'', %L)', it, 'org/' || v_a::text || '/brand/none/pdf/' || gen_random_uuid()::text || '.pdf'));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'a file that was never uploaded is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''theirs'', %L)', it, v_other));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'another workspace''s file cannot be attached', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''huge'', %L)', it, v_big));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'a file over 25 MB is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('insert into public.content_attachments (org_id, content_item_id, name, link_url) values (%L, %L, ''x'', ''https://example.com'')', v_a, it));
+  perform isolation_test.record('team', 'content_attachments', 'c_user', 'browsers cannot insert attachment rows directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Attachments: allowed --------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''Brand brief'', null, ''https://www.canva.com/design/abc'')', it));
+  select count(*) into v_n from public.content_attachments where content_item_id = it and link_url = 'https://www.canva.com/design/abc' and path is null;
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'positive control: an editor can attach a link', res.state is null and v_n = 1, coalesce(res.msg, 'rows=' || v_n));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''Spec sheet.pdf'', %L)', it, v_path));
+  select count(*), max(size_bytes) into v_n, v_n2 from public.content_attachments where content_item_id = it and path = v_path;
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'positive control: an editor can attach an uploaded file; size and type come from the upload record', res.state is null and v_n = 1 and v_n2 = 123456, coalesce(res.msg, 'rows=' || v_n || ' size=' || v_n2));
+  select count(*) into v_n from public.content_activity where content_item_id = it and kind = 'attached';
+  perform isolation_test.record('team', 'content_activity', 'postgres', 'each attachment is written to the activity feed', v_n = 2, 'attached entries=' || v_n);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.content_attachments where content_item_id = %L', it));
+  v_n2 := isolation_test.count_as('b_owner', format('select count(*) from public.content_attachments where content_item_id = %L', it));
+  perform isolation_test.record('team', 'content_attachments', 'a_viewer', 'members can read attachments; another workspace sees none', v_n = 2 and v_n2 = 0, 'member=' || v_n || ' outsider=' || v_n2);
+
+  -- 25 at most
+  insert into public.content_attachments (org_id, content_item_id, name, link_url, uploaded_by)
+    select v_a, it, 'filler ' || g, 'https://example.com/' || g, v_editor from generate_series(1, 23) g;
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''one too many'', null, ''https://example.com/last'')', it));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'the 26th attachment is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- removing
+  select id into v_att from public.content_attachments where content_item_id = it and link_url = 'https://www.canva.com/design/abc';
+  select * into res from isolation_test.try('a_viewer', format('select public.remove_attachment(%L)', v_att));
+  perform isolation_test.record('team', 'remove_attachment', 'a_viewer', 'a viewer cannot remove', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.remove_attachment(%L)', v_att));
+  perform isolation_test.record('team', 'remove_attachment', 'b_owner', 'another workspace cannot remove', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.remove_attachment(%L)', v_att));
+  select count(*) into v_n from public.content_attachments where id = v_att;
+  perform isolation_test.record('team', 'remove_attachment', 'c_user', 'positive control: the person who added it can remove it', res.state is null and v_n = 0, coalesce(res.msg, 'left=' || v_n));
+  select id into v_att2 from public.content_attachments where content_item_id = it and path = v_path;
+  select * into res from isolation_test.try('d_user', format('select public.remove_attachment(%L)', v_att2));
+  select count(*) into v_n from public.content_attachments where id = v_att2;
+  perform isolation_test.record('team', 'remove_attachment', 'd_user', 'a reviewer can remove someone else''s attachment', res.state is null and v_n = 0, coalesce(res.msg, 'left=' || v_n));
+
+  -- once approved, no more attachments
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'AT3', 'x', v_editor) returning id into it_ok;
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', it_ok));
+  select * into res from isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', it_ok));
+  select * into res from isolation_test.try('c_user', format('select public.add_attachment(%L, ''late'', null, ''https://example.com/late'')', it_ok));
+  perform isolation_test.record('team', 'add_attachment', 'c_user', 'an approved item takes no more attachments', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Suspend and restore ----------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('c_user', format('update public.memberships set status = ''suspended'' where org_id = %L and user_id = %L', v_a, v_viewer));
+  select status into v_status from public.memberships where org_id = v_a and user_id = v_viewer;
+  perform isolation_test.record('team', 'memberships', 'c_user', 'an editor cannot suspend anyone', v_status = 'active', 'status=' || v_status);
+
+  select * into res from isolation_test.try('a_admin', format('update public.memberships set status = ''suspended'' where org_id = %L and user_id = %L', v_a, v_owner));
+  select status into v_status from public.memberships where org_id = v_a and user_id = v_owner;
+  perform isolation_test.record('team', 'memberships', 'a_admin', 'an admin cannot suspend the owner', v_status = 'active', 'status=' || v_status);
+
+  select * into res from isolation_test.try('a_owner', format('update public.memberships set status = ''suspended'' where org_id = %L and user_id = %L', v_a, v_owner));
+  select status into v_status from public.memberships where org_id = v_a and user_id = v_owner;
+  perform isolation_test.record('team', 'memberships', 'a_owner', 'the only owner cannot suspend themselves', v_status = 'active', coalesce(res.msg, 'status=' || v_status));
+
+  select * into res from isolation_test.try('a_admin', format('update public.memberships set status = ''suspended'' where org_id = %L and user_id = %L', v_a, v_editor));
+  select status into v_status from public.memberships where org_id = v_a and user_id = v_editor;
+  perform isolation_test.record('team', 'memberships', 'a_admin', 'positive control: an admin can suspend an editor', res.state is null and v_status = 'suspended', coalesce(res.msg, 'status=' || v_status));
+  select count(*) into v_n from public.audit_log where org_id = v_a and action = 'membership.updated' and target_id = v_editor::text and metadata->>'new_status' = 'suspended';
+  perform isolation_test.record('team', 'audit_log', 'postgres', 'suspending is audited', v_n >= 1, 'entries=' || v_n);
+
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', it));
+  perform isolation_test.record('team', 'submit_for_review', 'c_user', 'a suspended member is refused on the next request', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  v_n := isolation_test.count_as('c_user', format('select count(*) from public.content_items where org_id = %L', v_a));
+  perform isolation_test.record('team', 'content_items', 'c_user', 'and sees nothing of the workspace', v_n = 0, 'rows=' || v_n);
+
+  select * into res from isolation_test.try('a_admin', format('update public.memberships set status = ''active'' where org_id = %L and user_id = %L', v_a, v_editor));
+  select status into v_status from public.memberships where org_id = v_a and user_id = v_editor;
+  v_n := isolation_test.count_as('c_user', format('select count(*) from public.content_items where org_id = %L', v_a));
+  perform isolation_test.record('team', 'memberships', 'a_admin', 'restoring brings access back', res.state is null and v_status = 'active' and v_n > 0, coalesce(res.msg, 'status=' || v_status || ' rows=' || v_n));
+
+  -- Transfer ownership ----------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_admin', format('select public.transfer_ownership(%L, %L)', v_a, v_admin));
+  perform isolation_test.record('team', 'transfer_ownership', 'a_admin', 'an admin cannot take ownership', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.transfer_ownership(%L, %L)', v_a, v_editor));
+  perform isolation_test.record('team', 'transfer_ownership', 'c_user', 'an editor cannot take ownership', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.transfer_ownership(%L, %L)', v_a, v_outsider));
+  perform isolation_test.record('team', 'transfer_ownership', 'b_owner', 'another workspace''s owner cannot take ours', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('anon', format('select public.transfer_ownership(%L, %L)', v_a, v_admin));
+  perform isolation_test.record('team', 'transfer_ownership', 'anon', 'signed-out callers refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.transfer_ownership(%L, %L)', v_a, v_owner));
+  perform isolation_test.record('team', 'transfer_ownership', 'a_owner', 'transferring to yourself is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.transfer_ownership(%L, %L)', v_a, v_outsider));
+  perform isolation_test.record('team', 'transfer_ownership', 'a_owner', 'the new owner must already be a member', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.memberships set status = 'suspended' where org_id = v_a and user_id = v_viewer;
+  select * into res from isolation_test.try('a_owner', format('select public.transfer_ownership(%L, %L)', v_a, v_viewer));
+  perform isolation_test.record('team', 'transfer_ownership', 'a_owner', 'a suspended member cannot become owner', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.memberships set status = 'active' where org_id = v_a and user_id = v_viewer;
+
+  select * into res from isolation_test.try('a_owner', format('select public.transfer_ownership(%L, %L)', v_a, v_admin));
+  select role::text into v_role from public.memberships where org_id = v_a and user_id = v_admin;
+  select count(*) into v_n from public.memberships where org_id = v_a and role = 'owner' and status = 'active';
+  select role::text into v_status from public.memberships where org_id = v_a and user_id = v_owner;
+  perform isolation_test.record('team', 'transfer_ownership', 'a_owner', 'positive control: the owner hands over; the old owner becomes admin; one owner remains', res.state is null and v_role = 'owner' and v_status = 'admin' and v_n = 1, coalesce(res.msg, 'new=' || v_role || ' old=' || v_status || ' owners=' || v_n));
+  select count(*) into v_n from public.audit_log where org_id = v_a and action = 'ownership.transferred' and actor_id = v_owner and target_id = v_admin::text;
+  perform isolation_test.record('team', 'audit_log', 'postgres', 'the transfer is audited', v_n = 1, 'entries=' || v_n);
+  select count(*) into v_n from public.feature_access where org_id = v_a and user_id = v_admin and level = 'full';
+  perform isolation_test.record('team', 'feature_access', 'postgres', 'the new owner has Full on every feature', v_n = 17, 'full rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', format('select public.transfer_ownership(%L, %L)', v_a, v_viewer));
+  perform isolation_test.record('team', 'transfer_ownership', 'a_owner', 'the old owner can no longer transfer', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  -- hand it back so the rest of the suite sees the original owner
+  select * into res from isolation_test.try('a_admin', format('select public.transfer_ownership(%L, %L)', v_a, v_owner));
+  select role::text into v_role from public.memberships where org_id = v_a and user_id = v_owner;
+  perform isolation_test.record('team', 'transfer_ownership', 'a_admin', 'the new owner can hand it back', res.state is null and v_role = 'owner', coalesce(res.msg, 'role=' || v_role));
+
+  -- Notifications from server code honour preferences ---------------------------------------------------------
+  insert into public.notification_prefs (org_id, user_id, type, in_app, email) values (v_a, v_reviewer, 'trend_alert', false, false)
+    on conflict (org_id, user_id, type) do update set in_app = false, email = false;
+  select * into res from isolation_test.try('a_owner', 'select public.notify_many(''[]''::jsonb)');
+  perform isolation_test.record('team', 'notify_many', 'a_owner', 'browsers cannot call notify_many', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select public.notify_many(jsonb_build_array(
+    jsonb_build_object('org_id', v_a, 'user_id', v_owner, 'type', 'trend_alert', 'title', 'Spike: test', 'body', 'b', 'link', '/trend-alerts'),
+    jsonb_build_object('org_id', v_a, 'user_id', v_reviewer, 'type', 'trend_alert', 'title', 'Spike: test', 'body', 'b', 'link', '/trend-alerts'),
+    jsonb_build_object('org_id', v_a, 'user_id', v_outsider, 'type', 'trend_alert', 'title', 'Spike: test', 'body', 'b', 'link', '/trend-alerts'))) into v_n;
+  select count(*) into v_n2 from public.notifications where org_id = v_a and title = 'Spike: test';
+  perform isolation_test.record('team', 'notify_many', 'postgres', 'a person who switched the type off gets nothing; a non-member gets nothing', v_n = 1 and v_n2 = 1, 'created=' || v_n || ' rows=' || v_n2);
+  select count(*) into v_n from public.notifications where org_id = v_a and title = 'Spike: test' and email_state = 'none' and user_id = v_owner;
+  perform isolation_test.record('team', 'notify_many', 'postgres', 'trend notifications never queue a second email', v_n = 1, 'rows=' || v_n);
+end;
+$$;
+
 -- C6. Revocation is immediate; suspended orgs are locked ---------------------------
 do $$
 declare
