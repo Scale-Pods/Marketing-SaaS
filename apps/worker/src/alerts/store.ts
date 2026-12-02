@@ -122,9 +122,7 @@ export function supabaseAlertsStore(db: SupabaseClient): AlertsStore {
       return recipientsFor(db, orgId, creatorId);
     },
     async notify(rows) {
-      if (rows.length === 0) return;
-      const { error } = await db.from("notifications").insert(rows);
-      must(error, "send notifications");
+      await notifyThroughPreferences(db, rows);
     },
     async recordSpend(watchId, credits) {
       const { data, error } = await db.rpc("record_watch_spend", { p_watch: watchId, p_credits: credits });
@@ -173,9 +171,21 @@ export function supabaseDigestStore(db: SupabaseClient): DigestStore {
       return recipientsFor(db, orgId, null);
     },
     async notify(rows) {
-      if (rows.length === 0) return;
-      const { error } = await db.from("notifications").insert(rows);
-      must(error, "send notifications");
+      await notifyThroughPreferences(db, rows);
     },
   };
+}
+
+type NotifyRow = { org_id: string; user_id: string; type: string; title: string; body?: string | null; link?: string | null };
+
+/**
+ * In-app notifications go through the database function that honours each person's notification preferences
+ * (a person who switched this type off gets nothing; a person who left the workspace gets nothing). It never queues
+ * an email: trend alerts already have their own email channel on the rule. At most 500 rows per call.
+ */
+async function notifyThroughPreferences(db: SupabaseClient, rows: NotifyRow[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await db.rpc("notify_many", { p_rows: rows.slice(i, i + 500) });
+    must(error, "send notifications");
+  }
 }
