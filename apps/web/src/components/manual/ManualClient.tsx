@@ -307,7 +307,7 @@ export function ManualClient() {
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-12">
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-border/60 pb-3 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-glass-border pb-3 overflow-x-auto">
         <button
           onClick={() => setActiveTab("sidebar")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
@@ -360,7 +360,7 @@ export function ManualClient() {
               return (
                 <div
                   key={section.title}
-                  className="card overflow-hidden border border-border/60 transition-all"
+                  className="card overflow-hidden border border-glass-border transition-all"
                 >
                   <button
                     onClick={() => toggleSection(section.title)}
@@ -385,14 +385,14 @@ export function ManualClient() {
                   </button>
 
                   {isOpen && (
-                    <div className="p-4 md:p-5 pt-0 border-t border-border/30 grid grid-cols-1 md:grid-cols-2 gap-3.5 bg-card/40">
+                    <div className="p-4 md:p-5 pt-4 border-t border-glass-border grid grid-cols-1 md:grid-cols-2 gap-3.5 bg-card/40">
                       {section.pages.map((page) => {
                         const Icon = page.icon;
                         return (
                           <Link
                             key={page.route}
                             href={page.route}
-                            className="p-3.5 rounded-xl border border-border/50 bg-panel/60 hover:border-primary/40 hover:bg-panel transition-all flex items-start gap-3 group"
+                            className="p-3.5 rounded-xl border border-glass-border bg-panel/60 hover:border-primary/40 hover:bg-panel transition-all flex items-start gap-3 group"
                           >
                             <div className="w-9 h-9 rounded-lg bg-fill-tertiary border border-glass-border flex items-center justify-center text-primary group-hover:scale-105 transition-transform shrink-0">
                               <Icon className="w-4 h-4" />
@@ -404,7 +404,7 @@ export function ManualClient() {
                                   <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
                                 </span>
                                 {page.roles && (
-                                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-fill-secondary text-muted-foreground border border-border/40">
+                                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-fill-secondary text-muted-foreground border border-glass-border">
                                     {page.roles}
                                   </span>
                                 )}
@@ -496,7 +496,7 @@ export function ManualClient() {
                         <div className="text-xs text-secondary font-medium">{item.shortDef}</div>
                       </div>
                     </div>
-                    <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pt-2 border-t border-border/40">
+                    <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pt-2 border-t border-glass-border">
                       {item.fullDef}
                     </p>
                   </div>
@@ -506,7 +506,7 @@ export function ManualClient() {
           </div>
 
           {/* FAQ Box */}
-          <div className="card p-6 bg-panel/60 border border-border/50">
+          <div className="card p-6 bg-panel/60 border border-glass-border">
             <div className="flex items-center gap-2 text-sm font-bold text-foreground mb-3">
               <HelpCircle className="w-4 h-4 text-primary" />
               <span>Need more help?</span>

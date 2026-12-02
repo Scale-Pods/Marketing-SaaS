@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Sparkles, ArrowRight } from "lucide-react";
+import { CookieConsentBanner } from "@/components/public/CookieConsentBanner";
 
 export function LandingFooter() {
   return (
@@ -42,9 +43,33 @@ export function LandingFooter() {
           <span>&copy; {new Date().getFullYear()} ScalePods Inc.</span>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+          <Link href="/pricing" className="hover:text-foreground transition-colors">
+            Pricing
+          </Link>
+          <Link href="/help" className="hover:text-foreground transition-colors">
+            Help
+          </Link>
           <Link href="/manual" className="hover:text-foreground transition-colors">
             User Manual
+          </Link>
+          <Link href="/legal/terms" className="hover:text-foreground transition-colors">
+            Terms
+          </Link>
+          <Link href="/legal/privacy" className="hover:text-foreground transition-colors">
+            Privacy
+          </Link>
+          <Link href="/legal/sub-processors" className="hover:text-foreground transition-colors">
+            Sub-processors
+          </Link>
+          <Link href="/legal/security" className="hover:text-foreground transition-colors">
+            Security
+          </Link>
+          <Link href="/legal/data-deletion" className="hover:text-foreground transition-colors">
+            Data deletion
+          </Link>
+          <Link href="/legal/contact" className="hover:text-foreground transition-colors">
+            Contact
           </Link>
           <Link href="/login" className="hover:text-foreground transition-colors">
             Sign in
@@ -54,6 +79,7 @@ export function LandingFooter() {
           </Link>
         </div>
       </div>
+      <CookieConsentBanner />
     </footer>
   );
 }

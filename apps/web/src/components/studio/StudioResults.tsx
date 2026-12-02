@@ -104,7 +104,7 @@ export function StudioResults({
 
   return (
     <Card className="space-y-6 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-glass-border pb-4">
         <div className="flex items-start gap-3.5">
           <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-inner">
             <BookmarkCheck className="h-5 w-5" />
@@ -130,7 +130,7 @@ export function StudioResults({
       {studioJob.error_message && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-border bg-fill-tertiary p-3 text-xs text-foreground"
+          className="flex items-start gap-2 rounded-xl border border-glass-border bg-fill-tertiary p-3 text-xs text-foreground"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
           <span>{studioJob.error_message}</span>
@@ -138,7 +138,7 @@ export function StudioResults({
       )}
 
       {hasUnstamped && (
-        <div className="flex items-start gap-2 rounded-xl border border-border/60 bg-fill-tertiary p-3 text-xs text-muted-foreground">
+        <div className="flex items-start gap-2 rounded-xl border border-glass-border bg-fill-tertiary p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
           <span>Upload a logo in the brand kit to brand your images.</span>
         </div>
@@ -158,7 +158,7 @@ export function StudioResults({
                 className={`group relative overflow-hidden rounded-2xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   picked
                     ? "border-primary ring-2 ring-primary/40"
-                    : "border-border hover:border-primary/50"
+                    : "border-glass-border hover:border-primary/50"
                 }`}
               >
                 {url ? (
@@ -197,7 +197,7 @@ export function StudioResults({
             return (
               <div
                 key={slide.idx}
-                className="flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-background"
+                className="flex flex-col justify-between overflow-hidden rounded-2xl border border-glass-border bg-background"
               >
                 {url ? (
                   <img
@@ -256,7 +256,7 @@ export function StudioResults({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
         {savedContentId ? (
           <Link
             href="/content"

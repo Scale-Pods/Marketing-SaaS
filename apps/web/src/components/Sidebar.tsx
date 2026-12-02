@@ -26,6 +26,8 @@ import {
   BookOpen,
   Activity,
   Share2,
+  Inbox,
+  Zap,
   Pin,
   PinOff,
   X,
@@ -92,6 +94,8 @@ const NAV_GROUPS: NavGroupConfig[] = [
     header: "Insight",
     items: [
       { key: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
+      { key: "leads", label: "Leads", href: "/leads", icon: Inbox },
+      { key: "automations", label: "Automations", href: "/automations", icon: Zap },
       { key: "intelligence", label: "Intelligence", href: "/intelligence", icon: BrainCircuit },
       { key: "settings", label: "Settings", href: "/settings", icon: Settings },
       { key: "channels", label: "Channels", href: "/settings/channels", icon: Share2 },
