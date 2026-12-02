@@ -5,7 +5,7 @@
 //   REAL_VIDEO_SHOTS=1 REAL_VIDEO_APPROVED=0.33 pnpm --filter @growth-os/worker smoke:video:real [output-folder]
 // Creates a disposable local workspace and removes it (and its files) afterwards.
 import { spawnSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -24,7 +24,6 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)/.test(url)) throw new Error("Local da
 const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME } = process.env;
 if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME) throw new Error("R2 settings are required.");
 const outDir = process.argv[2] ?? ".";
-const jwtSecret = process.env.LOCAL_JWT_SECRET ?? "super-secret-jwt-token-with-at-least-32-characters-long";
 const container = process.env.LOCAL_DB_CONTAINER ?? "supabase_db_growth-os-saas";
 
 const db = createClient(url, key, { auth: { persistSession: false } });
@@ -44,13 +43,6 @@ function sql(q: string) {
   if (r.status !== 0) throw new Error(`setup sql failed: ${r.stderr}`);
   return r.stdout.trim();
 }
-function userJwt(sub: string) {
-  const b = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const head = b({ alg: "HS256", typ: "JWT" });
-  const body = b({ sub, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 });
-  return `${head}.${body}.${createHmac("sha256", jwtSecret).update(`${head}.${body}`).digest("base64url")}`;
-}
-
 const slug = `vid-${randomUUID().slice(0, 8)}`;
 const userId = randomUUID();
 sql(`insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data) values ('${userId}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '${slug}@smoke.test', '', now(), now(), now(), '{}', '{}');`);
