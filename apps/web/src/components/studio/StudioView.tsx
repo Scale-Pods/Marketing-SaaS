@@ -167,7 +167,7 @@ export function StudioView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-gradient-to-r from-card via-card to-primary/5 p-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-glass-border bg-gradient-to-r from-card via-card to-primary/5 p-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-2 sm:gap-4" aria-label="Studio workflow steps">
           {steps.map((s) => {
             const current = activeStep === s.num;
@@ -180,7 +180,7 @@ export function StudioView({
                       ? "bg-primary text-ctaText shadow-sm"
                       : done
                         ? "border border-primary/40 bg-primary/15 text-primary"
-                        : "border border-border bg-fill-tertiary text-muted-foreground"
+                        : "border border-glass-border bg-fill-tertiary text-muted-foreground"
                   }`}
                 >
                   {s.num}

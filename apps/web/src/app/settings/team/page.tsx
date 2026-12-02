@@ -2,6 +2,7 @@ import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TeamClient, type MemberRow, type InviteRow } from "./TeamClient";
+import { AccessMatrix } from "@/components/team/AccessMatrix";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,7 @@ export default async function TeamPage() {
         subtitle="Invite teammates and control what each person can do in this workspace."
       />
       <TeamClient members={members} invites={invites} canManage={canManage} isOwner={ctx.role === "owner"} />
+      <AccessMatrix members={members} features={ctx.features} canManage={canManage} />
     </AppShell>
   );
 }

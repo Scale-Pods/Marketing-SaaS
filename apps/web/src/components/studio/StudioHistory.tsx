@@ -77,7 +77,7 @@ export function StudioHistory({
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-fill-tertiary">
+                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-glass-border bg-fill-tertiary">
                     {thumbUrl ? (
                       <img
                         src={thumbUrl}
@@ -100,7 +100,7 @@ export function StudioHistory({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 border-t border-glass-border pt-2.5 text-xs">
                   <Badge tone={meta.tone}>{meta.label}</Badge>
                   <span className="text-muted-foreground">
                     {formatDistanceToNow(new Date(job.created_at), { addSuffix: true })}

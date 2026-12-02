@@ -43,7 +43,7 @@ export function StudioLookPicker({
               className={`group flex min-h-[68px] items-start justify-between gap-3 rounded-2xl border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
                 selected
                   ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border/20 bg-fill-tertiary/35 text-foreground/90 hover:border-border/45 hover:bg-fill-tertiary/65"
+                  : "border-glass-border bg-fill-tertiary/35 text-foreground/90 hover:border-glass-border hover:bg-fill-tertiary/65"
               }`}
             >
               <div className="min-w-0 flex-1 space-y-1">

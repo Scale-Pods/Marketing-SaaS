@@ -1,8 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ComingSoon } from "@/components/ComingSoon";
-import { Film } from "lucide-react";
+import { VideoStudioView } from "@/components/video/VideoStudioView";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +22,11 @@ export default async function VideoStudioPage() {
       <PageHeader
         title="Video"
         serifWord="studio"
-        subtitle="Script, storyboard, and generate short-form video assets for Reels, TikTok, and Shorts."
+        subtitle="Script storyboards, configure voiceover and music, and render motion graphics or AI video clips."
       />
-      <ComingSoon
-        title="Video Script & Production Studio"
-        description="From hook generation to teleprompter scripts and automated short-form video packaging."
-        icon={Film}
-        highlights={[
-          "Viral hook scripts and pacing suggestions",
-          "Teleprompter mode with timing and emphasis guides",
-          "Automated subtitle and caption file generation",
-        ]}
+      <VideoStudioView
+        brands={ctx.brands}
+        defaultBrandId={ctx.brand?.id ?? ctx.brands[0]?.id ?? null}
       />
     </AppShell>
   );

@@ -20,7 +20,7 @@ interface StudioBriefEditorProps {
 }
 
 const INPUT_CLASS =
-  "min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  "min-h-[40px] w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 export function StudioBriefEditor({
   studioJob,
@@ -125,7 +125,7 @@ export function StudioBriefEditor({
 
   return (
     <Card className="space-y-6 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-glass-border pb-4">
         <div className="flex items-start gap-3.5">
           <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-inner">
             <Save className="h-5 w-5" />
@@ -191,7 +191,7 @@ export function StudioBriefEditor({
             disabled={busy}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
         </div>
 
@@ -222,7 +222,7 @@ export function StudioBriefEditor({
               disabled={busy}
               value={imagePrompt}
               onChange={(e) => setImagePrompt(e.target.value)}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
           </div>
         ) : (
@@ -234,7 +234,7 @@ export function StudioBriefEditor({
               {slides.map((slide, idx) => (
                 <div
                   key={slide.idx}
-                  className="space-y-2.5 rounded-xl border border-border/70 bg-background p-3.5"
+                  className="space-y-2.5 rounded-xl border border-glass-border bg-background p-3.5"
                 >
                   <p className="text-xs font-semibold text-primary">
                     Slide {idx + 1}
@@ -282,7 +282,7 @@ export function StudioBriefEditor({
                           ),
                         )
                       }
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                   </div>
                   <div className="space-y-1">
@@ -307,7 +307,7 @@ export function StudioBriefEditor({
                           ),
                         )
                       }
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                   </div>
                 </div>
@@ -316,7 +316,7 @@ export function StudioBriefEditor({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
           <Button type="submit" variant="ghost" loading={isPending} disabled={busy} className="min-h-[40px]">
             <Save className="mr-1.5 h-4 w-4" />
             Save changes

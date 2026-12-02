@@ -1,8 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ComingSoon } from "@/components/ComingSoon";
-import { BarChart3 } from "lucide-react";
+import { AnalyticsView } from "@/components/analytics/AnalyticsView";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +22,11 @@ export default async function AnalyticsPage() {
       <PageHeader
         title="Performance"
         serifWord="analytics"
-        subtitle="Audience reach, engagement velocity, and conversion attribution across all channels."
+        subtitle="Track engagement, platform performance, top posts, and AI insights across your channels."
       />
-      <ComingSoon
-        title="Unified Performance Analytics"
-        description="Consolidated cross-platform telemetry to measure return on marketing investment and creative performance."
-        icon={BarChart3}
-        highlights={[
-          "Aggregated impressions, clicks, engagements, and CTR benchmarks",
-          "Channel-by-channel performance comparisons",
-          "Automated weekly executive summary reports",
-        ]}
+      <AnalyticsView
+        brands={ctx.brands}
+        defaultBrandId={ctx.brand?.id ?? ctx.brands[0]?.id ?? null}
       />
     </AppShell>
   );

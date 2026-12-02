@@ -34,7 +34,7 @@ interface StudioSetupFormProps {
 }
 
 const INPUT_CLASS =
-  "min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  "min-h-[40px] w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 const PLATFORM_LABEL: Record<StudioPlatformId, string> = {
   instagram: "Instagram",
@@ -180,7 +180,7 @@ export function StudioSetupForm({
 
   return (
     <Card className="space-y-6 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7">
-      <div className="flex items-start gap-3.5 border-b border-border/50 pb-4">
+      <div className="flex items-start gap-3.5 border-b border-glass-border pb-4">
         <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-inner">
           <Sparkles className="h-5 w-5" />
         </div>
@@ -241,7 +241,7 @@ export function StudioSetupForm({
               Trend signal
             </label>
             {signals.length === 0 ? (
-              <p className="rounded-xl border border-border/60 bg-fill-tertiary px-3 py-2 text-xs text-muted-foreground">
+              <p className="rounded-xl border border-glass-border bg-fill-tertiary px-3 py-2 text-xs text-muted-foreground">
                 No trend signals found for this brand yet. Run a scan on the Trends page or switch to &ldquo;My own topic&rdquo;.
               </p>
             ) : (
@@ -270,7 +270,7 @@ export function StudioSetupForm({
                 Strategy
               </label>
               {strategies.length === 0 ? (
-                <p className="rounded-xl border border-border/60 bg-fill-tertiary px-3 py-2 text-xs text-muted-foreground">
+                <p className="rounded-xl border border-glass-border bg-fill-tertiary px-3 py-2 text-xs text-muted-foreground">
                   No completed or approved strategy for this brand yet.
                 </p>
               ) : (
@@ -330,7 +330,7 @@ export function StudioSetupForm({
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder="What is this post about?"
-            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="w-full rounded-xl border border-glass-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
         </div>
 
@@ -463,7 +463,7 @@ export function StudioSetupForm({
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border/60 pt-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-glass-border pt-4">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">
             <Coins className="h-3.5 w-3.5" />
             Writing the brief costs about 1 credit
