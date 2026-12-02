@@ -711,7 +711,67 @@ export type NotificationRow = {
   body: string | null;
   link: string | null;
   read_at: string | null;
+  in_app: boolean;
+  email_state: "none" | "pending" | "sending" | "sent" | "failed" | "skipped";
+  email_detail: string | null;
+  emailed_at: string | null;
   created_at: string;
+};
+
+export type ReviewRequest = {
+  id: string;
+  org_id: string;
+  content_item_id: string;
+  submitted_by: string | null;
+  reviewer_id: string | null;
+  status: "pending" | "approved" | "sent_back" | "cancelled";
+  note: string | null;
+  decision_note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+};
+
+export type ContentComment = {
+  id: string;
+  org_id: string;
+  content_item_id: string;
+  parent_id: string | null;
+  author_id: string | null;
+  body: string;
+  mentions: string[];
+  created_at: string;
+};
+
+export type ContentActivity = {
+  id: string;
+  org_id: string;
+  content_item_id: string;
+  actor_id: string | null;
+  kind: "submitted" | "approved" | "sent_back" | "cancelled" | "comment" | "revised" | "attached";
+  note: string | null;
+  created_at: string;
+};
+
+export type ContentAttachment = {
+  id: string;
+  org_id: string;
+  content_item_id: string;
+  path: string;
+  name: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+};
+
+export type NotificationPrefRow = {
+  org_id: string;
+  user_id: string;
+  type: string;
+  in_app: boolean;
+  email: boolean;
+  updated_at: string;
 };
 
 export type Database = {
@@ -1346,7 +1406,37 @@ export type Database = {
       notifications: {
         Row: NotificationRow;
         Insert: { org_id: string; user_id: string; type: string; title: string; body?: string | null; link?: string | null };
-        Update: { read_at?: string | null };
+        Update: { read_at?: string | null; email_state?: NotificationRow["email_state"]; email_detail?: string | null; emailed_at?: string | null };
+        Relationships: [];
+      };
+      review_requests: {
+        Row: ReviewRequest;
+        Insert: Partial<ReviewRequest> & { org_id: string; content_item_id: string };
+        Update: Partial<ReviewRequest>;
+        Relationships: [];
+      };
+      content_comments: {
+        Row: ContentComment;
+        Insert: Partial<ContentComment> & { org_id: string; content_item_id: string; body: string };
+        Update: Partial<ContentComment>;
+        Relationships: [];
+      };
+      content_activity: {
+        Row: ContentActivity;
+        Insert: Partial<ContentActivity> & { org_id: string; content_item_id: string; kind: ContentActivity["kind"] };
+        Update: Partial<ContentActivity>;
+        Relationships: [];
+      };
+      content_attachments: {
+        Row: ContentAttachment;
+        Insert: Partial<ContentAttachment> & { org_id: string; content_item_id: string; path: string; name: string; content_type: string; size_bytes: number };
+        Update: Partial<ContentAttachment>;
+        Relationships: [];
+      };
+      notification_prefs: {
+        Row: NotificationPrefRow;
+        Insert: { org_id: string; user_id: string; type: string; in_app?: boolean; email?: boolean };
+        Update: { in_app?: boolean; email?: boolean };
         Relationships: [];
       };
     };
@@ -1387,6 +1477,19 @@ export type Database = {
         Returns: { job_id: string; row_id: string }[];
       };
       save_video_to_content: { Args: { p_video: string }; Returns: string };
+      submit_for_review: { Args: { p_item: string; p_reviewer?: string | null; p_note?: string | null }; Returns: string };
+      decide_review: { Args: { p_item: string; p_decision: "approve" | "send_back"; p_note?: string | null }; Returns: string };
+      decide_reviews: {
+        Args: { p_items: string[]; p_decision: "approve" | "send_back"; p_note?: string | null };
+        Returns: { item_id: string; ok: boolean; error: string | null }[];
+      };
+      cancel_review: { Args: { p_item: string }; Returns: undefined };
+      add_comment: { Args: { p_item: string; p_body: string; p_parent?: string | null; p_mentions?: string[] }; Returns: string };
+      reviewer_options: { Args: { p_org: string }; Returns: { user_id: string; full_name: string | null; role: string }[] };
+      apply_content_revision: {
+        Args: { p_item: string; p_actor: string | null; p_title: string | null; p_body: string | null; p_hashtags: string[] | null; p_cta: string | null; p_note: string | null };
+        Returns: undefined;
+      };
       start_content_batch: {
         Args: {
           p_org: string;

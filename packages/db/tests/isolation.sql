@@ -352,6 +352,31 @@ begin
 end;
 $$;
 
+-- P08 (review, comments, notification preferences) fixtures
+do $$
+declare
+  v_org_a uuid := isolation_test.id('org_a'); v_org_b uuid := isolation_test.id('org_b');
+  v_ci_a uuid := isolation_test.id('content_a'); v_ci_b uuid;
+begin
+  select id into v_ci_b from public.content_items where org_id = v_org_b limit 1;
+  insert into public.review_requests (org_id, content_item_id, submitted_by, status) values
+    (v_org_a, v_ci_a, isolation_test.id('a_owner'), 'cancelled'),
+    (v_org_b, v_ci_b, isolation_test.id('b_owner'), 'cancelled');
+  insert into public.content_comments (org_id, content_item_id, author_id, body) values
+    (v_org_a, v_ci_a, isolation_test.id('a_owner'), 'Org A secret comment'),
+    (v_org_b, v_ci_b, isolation_test.id('b_owner'), 'Org B secret comment');
+  insert into public.content_activity (org_id, content_item_id, actor_id, kind, note) values
+    (v_org_a, v_ci_a, isolation_test.id('a_owner'), 'comment', 'Org A secret activity'),
+    (v_org_b, v_ci_b, isolation_test.id('b_owner'), 'comment', 'Org B secret activity');
+  insert into public.content_attachments (org_id, content_item_id, path, name, content_type, size_bytes, uploaded_by) values
+    (v_org_a, v_ci_a, 'org/' || v_org_a || '/review/secret-a.pdf', 'secret-a.pdf', 'application/pdf', 1000, isolation_test.id('a_owner')),
+    (v_org_b, v_ci_b, 'org/' || v_org_b || '/review/secret-b.pdf', 'secret-b.pdf', 'application/pdf', 1000, isolation_test.id('b_owner'));
+  insert into public.notification_prefs (org_id, user_id, type, in_app, email) values
+    (v_org_a, isolation_test.id('a_owner'), 'mentioned', true, false),
+    (v_org_b, isolation_test.id('b_owner'), 'mentioned', true, false);
+end;
+$$;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -1738,6 +1763,243 @@ begin
   perform isolation_test.record('video', 'video_jobs', 'a_owner', 'owner cannot change a video directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
   select * into res from isolation_test.try('a_owner', format('update public.video_jobs set cost_usd = 0 where id = %L', v_x));
   perform isolation_test.record('video', 'video_jobs', 'a_owner', 'owner cannot reset what a video has cost', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+end;
+$$;
+
+-- C16. Review, maker-checker, comments and notification preferences (P08) ----------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_owner uuid := isolation_test.id('a_owner');
+  v_admin uuid := isolation_test.id('a_admin');
+  v_viewer uuid := isolation_test.id('a_viewer');
+  v_editor uuid := isolation_test.id('c_user');
+  v_reviewer uuid := isolation_test.id('d_user');
+  v_outsider uuid := isolation_test.id('b_owner');
+  i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid; i6 uuid; v_bi uuid; v_k uuid; v_k2 uuid; v_cm uuid; v_cm2 uuid;
+  v_ids uuid[] := '{}'; v_big uuid[] := '{}'; v_x uuid;
+  res record; v_n int; v_n2 int; v_status text; v_sub uuid; v_state text; v_before int; v_rev int;
+begin
+  -- members for this section: an editor (c_user) and a reviewer (d_user, who accepted an invite earlier)
+  delete from public.memberships where org_id = v_a and user_id = v_editor;
+  insert into public.memberships (org_id, user_id, role) values (v_a, v_editor, 'editor');
+  update public.memberships set role = 'reviewer' where org_id = v_a and user_id = v_reviewer;
+  delete from public.feature_access where org_id = v_a and user_id = v_reviewer and feature = 'review';   -- role default applies (an invite writes explicit View)
+
+  -- plan flag lives in data
+  perform isolation_test.record('review', 'plan_limits', 'postgres', 'maker_checker is on for trial and pro, off for starter',
+    (select value from public.plan_limits where plan_id = 'trial' and key = 'maker_checker') = 1
+    and (select value from public.plan_limits where plan_id = 'pro' and key = 'maker_checker') = 1
+    and (select value from public.plan_limits where plan_id = 'starter' and key = 'maker_checker') = 0);
+
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'R1', 'body one', v_editor) returning id into i1;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'R2', 'body two', v_editor) returning id into i2;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'R3', 'body three', v_admin) returning id into i3;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'R4', 'body four', v_admin) returning id into i4;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'R5', 'body five', v_editor) returning id into i5;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'R6', 'body six', v_editor) returning id into i6;
+  select id into v_bi from public.content_items where org_id = v_b limit 1;
+
+  -- Submitting ---------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_viewer', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.record('review', 'submit_for_review', 'a_viewer', 'a viewer cannot submit', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.record('review', 'submit_for_review', 'b_owner', 'another workspace cannot submit our item', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('anon', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.record('review', 'submit_for_review', 'anon', 'signed-out callers refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L, %L)', i1, v_viewer));
+  perform isolation_test.record('review', 'submit_for_review', 'c_user', 'the chosen reviewer must be allowed to approve', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L, null, ''please check the tone'')', i1));
+  select status, submitted_by into v_status, v_sub from public.content_items where id = i1;
+  perform isolation_test.record('review', 'submit_for_review', 'c_user', 'positive control: an editor can submit', res.state is null and v_status = 'in_review' and v_sub = v_editor, coalesce(res.msg, 'status=' || v_status));
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.record('review', 'submit_for_review', 'c_user', 'an item already in review cannot be submitted again', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.review_requests where content_item_id = i1 and status = 'pending';
+  perform isolation_test.record('review', 'review_requests', 'postgres', 'exactly one pending request per item', v_n = 1, 'pending=' || v_n);
+
+  -- everyone who may approve (and nobody else) is told
+  select count(*) into v_n from public.notifications where org_id = v_a and type = 'assigned_for_review' and link like '%' || i1::text and user_id in (v_owner, v_admin, v_reviewer);
+  select count(*) into v_n2 from public.notifications where org_id = v_a and type = 'assigned_for_review' and link like '%' || i1::text and user_id in (v_editor, v_viewer);
+  perform isolation_test.record('review', 'notifications', 'postgres', 'approvers are notified; the submitter and viewers are not', v_n = 3 and v_n2 = 0, 'approvers=' || v_n || ' others=' || v_n2);
+
+  -- Reviewer picker ----------------------------------------------------------------------------------
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.reviewer_options(%L)', v_a));
+  v_n2 := isolation_test.count_as('a_owner', format('select count(*) from public.reviewer_options(%L) where user_id in (%L, %L)', v_a, v_viewer, v_editor));
+  perform isolation_test.record('review', 'reviewer_options', 'a_owner', 'lists people who can approve, not viewers or editors', v_n = 3 and v_n2 = 0, 'all=' || v_n || ' wrong=' || v_n2);
+  v_n := isolation_test.count_as('b_owner', format('select count(*) from public.reviewer_options(%L)', v_a));
+  perform isolation_test.record('review', 'reviewer_options', 'b_owner', 'another workspace gets no names', v_n <= 0, 'rows=' || v_n);
+
+  -- Maker-checker (trial plan: on) -----------------------------------------------------------------
+  select * into res from isolation_test.try('a_admin', format('select public.submit_for_review(%L, %L)', i3, v_admin));
+  perform isolation_test.record('review', 'submit_for_review', 'a_admin', 'maker-checker: you cannot pick yourself as the reviewer', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('select public.submit_for_review(%L)', i3));
+  perform isolation_test.record('review', 'submit_for_review', 'a_admin', 'positive control: an admin can submit', res.state is null, res.msg);
+
+  select * into res from isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', i3));
+  select status into v_status from public.content_items where id = i3;
+  perform isolation_test.record('review', 'decide_review', 'a_admin', 'THE RULE: a maker cannot approve their own item (RPC)', res.state is not null and v_status = 'in_review', coalesce(res.msg, 'ACCEPTED') || ' status=' || v_status);
+  select * into res from isolation_test.try('a_admin', format('update public.content_items set status = ''approved'' where id = %L', i3));
+  select status into v_status from public.content_items where id = i3;
+  perform isolation_test.record('review', 'content_items', 'a_admin', 'THE RULE: nor by writing the item directly', coalesce(res.rows_affected, 0) = 0 and v_status = 'in_review', 'status=' || v_status);
+  select * into res from isolation_test.try('postgres', format('update public.content_items set status = ''approved'' where id = %L', i3));
+  select status into v_status from public.content_items where id = i3;
+  perform isolation_test.record('review', 'content_items', 'postgres', 'THE RULE: even server code cannot approve without an approved review', res.state is not null and v_status = 'in_review', coalesce(res.msg, 'ACCEPTED') || ' status=' || v_status);
+  select * into res from isolation_test.try('postgres', format('update public.review_requests set status = ''approved'', decided_by = %L, decided_at = now() where content_item_id = %L and status = ''pending''', v_admin, i3));
+  perform isolation_test.record('review', 'review_requests', 'postgres', 'THE RULE: even a forged review row is refused (submitter = decider)', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('update public.review_requests set status = ''approved'', decided_by = %L, decided_at = now() where content_item_id = %L and status = ''pending''', v_viewer, i3));
+  perform isolation_test.record('review', 'review_requests', 'postgres', 'a decision by someone who may not approve is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('c_user', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('review', 'decide_review', 'c_user', 'an editor cannot approve', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('review', 'decide_review', 'a_viewer', 'a viewer cannot approve', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('review', 'decide_review', 'b_owner', 'another workspace cannot approve our item', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''maybe'')', i1));
+  perform isolation_test.record('review', 'decide_review', 'a_owner', 'unknown decision refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''approve'', ''looks good'')', i3));
+  select status into v_status from public.content_items where id = i3;
+  select count(*) into v_n from public.review_requests where content_item_id = i3 and status = 'approved' and decided_by = v_owner and decision_note = 'looks good';
+  perform isolation_test.record('review', 'decide_review', 'a_owner', 'positive control: a different person approves', res.state is null and v_status = 'approved' and v_n = 1, coalesce(res.msg, 'status=' || v_status));
+  select count(*) into v_n from public.audit_log where org_id = v_a and action = 'review.approved' and target_id = i3::text and actor_id = v_owner;
+  perform isolation_test.record('review', 'audit_log', 'postgres', 'the approval is audited', v_n = 1, 'rows=' || v_n);
+  select count(*) into v_n from public.notifications where org_id = v_a and user_id = v_admin and type = 'approved' and link like '%' || i3::text;
+  perform isolation_test.record('review', 'notifications', 'postgres', 'the maker is told about the approval', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''approve'')', i3));
+  perform isolation_test.record('review', 'decide_review', 'a_owner', 'an item that is not in review cannot be decided again', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Send back (a reviewer, with a note) ---------------------------------------------------------------
+  select * into res from isolation_test.try('d_user', format('select public.decide_review(%L, ''send_back'', ''shorter please'')', i1));
+  select status, revision_count into v_status, v_rev from public.content_items where id = i1;
+  select count(*) into v_n from public.review_requests where content_item_id = i1 and status = 'sent_back' and decision_note = 'shorter please' and decided_by = v_reviewer;
+  perform isolation_test.record('review', 'decide_review', 'd_user', 'a reviewer can send an item back with a note', res.state is null and v_status = 'rejected' and v_n = 1, coalesce(res.msg, 'status=' || v_status));
+  select count(*) into v_n from public.notifications where org_id = v_a and user_id = v_editor and type = 'sent_back' and body like '%shorter please%';
+  perform isolation_test.record('review', 'notifications', 'postgres', 'the maker sees the note in their notification', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('review', 'submit_for_review', 'c_user', 'a sent-back item can be sent for review again', res.state is null and v_status = 'in_review', coalesce(res.msg, 'status=' || v_status));
+
+  -- Cancel (withdraw) ------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_viewer', format('select public.cancel_review(%L)', i1));
+  perform isolation_test.record('review', 'cancel_review', 'a_viewer', 'a viewer cannot withdraw someone else''s request', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.cancel_review(%L)', i1));
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('review', 'cancel_review', 'c_user', 'the submitter can withdraw a request', res.state is null and v_status = 'ready', coalesce(res.msg, 'status=' || v_status));
+
+  -- Starter plan: simple approval, no maker-checker ------------------------------------------------
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  select * into res from isolation_test.try('a_admin', format('select public.submit_for_review(%L)', i4));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', i4));
+  select status into v_status from public.content_items where id = i4;
+  perform isolation_test.record('review', 'decide_review', 'a_admin', 'starter: simple approval, you may approve your own item', res.state is null and v_status = 'approved', coalesce(res.msg, 'status=' || v_status));
+  update public.organizations set plan_id = 'trial' where id = v_a;
+
+  -- Bulk: 20 items approved in one call, each audited -----------------------------------------------
+  for v_n in 1..20 loop
+    insert into public.content_items (org_id, brand_id, type, status, title, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'Bulk ' || v_n, v_editor) returning id into v_x;
+    v_ids := v_ids || v_x;
+    select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_x));
+    if res.state is not null then raise exception 'seed failed (bulk submit): %', res.msg; end if;
+  end loop;
+  select * into res from isolation_test.try('c_user', format('select * from public.decide_reviews(%L::uuid[], ''approve'')', v_ids::text));
+  perform isolation_test.record('review', 'decide_reviews', 'c_user', 'an editor cannot bulk approve', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select * from public.decide_reviews(%L::uuid[], ''approve'', ''batch ok'')', v_ids::text));
+  select count(*) into v_n from public.content_items where id = any(v_ids) and status = 'approved';
+  select count(*) into v_n2 from public.audit_log where org_id = v_a and action = 'review.approved' and target_id = any(select x::text from unnest(v_ids) x) and actor_id = v_owner;
+  perform isolation_test.record('review', 'decide_reviews', 'a_owner', 'bulk approve of 20 items works and every one is audited', res.state is null and v_n = 20 and v_n2 = 20, coalesce(res.msg, 'approved=' || v_n || ' audited=' || v_n2));
+
+  -- Bulk reports a failure per item, never hides it
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i5));
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i6));
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.decide_reviews(%L::uuid[], ''send_back'', ''redo'') where ok', array[i5, i6]::text));
+  v_n2 := isolation_test.count_as('a_owner', format('select count(*) from public.decide_reviews(%L::uuid[], ''send_back'') where not ok and error is not null', array[i5, v_bi, i3]::text));
+  perform isolation_test.record('review', 'decide_reviews', 'a_owner', 'bulk send back works; items that cannot be decided come back with a reason', v_n = 2 and v_n2 = 3, 'ok=' || v_n || ' failed=' || v_n2);
+  for v_n in 1..51 loop v_big := v_big || gen_random_uuid(); end loop;
+  select * into res from isolation_test.try('a_owner', format('select * from public.decide_reviews(%L::uuid[], ''approve'')', v_big::text));
+  perform isolation_test.record('review', 'decide_reviews', 'a_owner', 'more than 50 items in one call refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Direct writes to review data are not possible from the browser -------------------------------------------
+  select * into res from isolation_test.try('a_owner', format('insert into public.review_requests (org_id, content_item_id, status) values (%L, %L, ''approved'')', v_a, i2));
+  perform isolation_test.record('review', 'review_requests', 'a_owner', 'no direct insert of a review request', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.review_requests set status = ''approved'' where org_id = %L', v_a));
+  perform isolation_test.record('review', 'review_requests', 'a_owner', 'no direct update of a review request', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('a_owner', format('insert into public.content_activity (org_id, content_item_id, kind, note) values (%L, %L, ''comment'', ''x'')', v_a, i2));
+  perform isolation_test.record('review', 'content_activity', 'a_owner', 'activity cannot be forged', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('insert into public.content_comments (org_id, content_item_id, author_id, body) values (%L, %L, %L, ''x'')', v_a, i2, v_owner));
+  perform isolation_test.record('review', 'content_comments', 'a_owner', 'no direct insert of a comment', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- Comments and @mentions -----------------------------------------------------------------------------------
+  select * into res from isolation_test.try('b_owner', format('select public.add_comment(%L, ''hello'')', i2));
+  perform isolation_test.record('review', 'add_comment', 'b_owner', 'another workspace cannot comment', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', format('select public.add_comment(%L, %L)', i2, repeat('x', 2001)));
+  perform isolation_test.record('review', 'add_comment', 'a_viewer', 'an over-long comment is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', format('select public.add_comment(%L, ''   '')', i2));
+  perform isolation_test.record('review', 'add_comment', 'a_viewer', 'an empty comment is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', format('select public.add_comment(%L, ''hi'', null, %L::uuid[])', i2, array[v_outsider]::text));
+  perform isolation_test.record('review', 'add_comment', 'a_viewer', 'mentioning someone outside the workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', format('select public.add_comment(%L, ''@admin can you look?'', null, %L::uuid[])', i2, array[v_admin]::text));
+  select count(*) into v_n from public.content_comments where content_item_id = i2 and author_id = v_viewer and mentions = array[v_admin];
+  perform isolation_test.record('review', 'add_comment', 'a_viewer', 'positive control: any member can comment and mention a teammate', res.state is null and v_n = 1, coalesce(res.msg, 'rows=' || v_n));
+  select count(*) into v_n from public.notifications where org_id = v_a and user_id = v_admin and type = 'mentioned' and link like '%' || i2::text;
+  perform isolation_test.record('review', 'notifications', 'postgres', 'the person mentioned is notified', v_n = 1, 'rows=' || v_n);
+  select id into v_cm from public.content_comments where content_item_id = i2 and author_id = v_viewer limit 1;
+  select * into res from isolation_test.try('a_admin', format('select public.add_comment(%L, ''yes'', %L)', i2, v_cm));
+  perform isolation_test.record('review', 'add_comment', 'a_admin', 'replying in a thread works', res.state is null and exists (select 1 from public.content_comments where parent_id = v_cm), coalesce(res.msg, 'ok'));
+  select * into res from isolation_test.try('a_admin', format('select public.add_comment(%L, ''wrong thread'', %L)', i5, v_cm));
+  perform isolation_test.record('review', 'add_comment', 'a_admin', 'a reply must belong to the same item', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.content_activity where content_item_id = i2 and kind = 'comment';
+  perform isolation_test.record('review', 'content_activity', 'postgres', 'comments appear in the activity feed', v_n >= 2, 'rows=' || v_n);
+
+  -- Notification preferences are honoured -------------------------------------------------------------------
+  -- a_admin: no email for review requests. d_user: nothing at all. a_owner: profile switch off.
+  select * into res from isolation_test.try('a_admin', format('insert into public.notification_prefs (org_id, user_id, type, in_app, email) values (%L, %L, ''assigned_for_review'', true, false)', v_a, v_admin));
+  perform isolation_test.record('review', 'notification_prefs', 'a_admin', 'a member can set their own preference', res.state is null and res.rows_affected = 1, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('a_admin', format('insert into public.notification_prefs (org_id, user_id, type, in_app, email) values (%L, %L, ''assigned_for_review'', true, false)', v_a, v_owner));
+  perform isolation_test.record('review', 'notification_prefs', 'a_admin', 'but not someone else''s', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  insert into public.notification_prefs (org_id, user_id, type, in_app, email) values (v_a, v_reviewer, 'assigned_for_review', false, false);
+  select count(*) into v_before from public.notifications where org_id = v_a and user_id = v_reviewer;
+
+  insert into public.content_items (org_id, brand_id, type, status, title, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'Prefs', v_editor) returning id into v_k;
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_k));
+  select email_state into v_state from public.notifications where org_id = v_a and user_id = v_admin and link like '%' || v_k::text;
+  perform isolation_test.record('review', 'notifications', 'postgres', 'opted out of email: no email is queued', v_state = 'none', 'state=' || coalesce(v_state, 'no row'));
+  select email_state into v_state from public.notifications where org_id = v_a and user_id = v_owner and link like '%' || v_k::text;
+  perform isolation_test.record('review', 'notifications', 'postgres', 'default: an email is queued', v_state = 'pending', 'state=' || coalesce(v_state, 'no row'));
+  select count(*) into v_n from public.notifications where org_id = v_a and user_id = v_reviewer;
+  perform isolation_test.record('review', 'notifications', 'postgres', 'opted out of everything: no row at all', v_n = v_before, 'before=' || v_before || ' after=' || v_n);
+
+  update public.profiles set email_notifications = false where id = v_owner;
+  insert into public.content_items (org_id, brand_id, type, status, title, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'Prefs2', v_editor) returning id into v_k2;
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_k2));
+  select email_state into v_state from public.notifications where org_id = v_a and user_id = v_owner and link like '%' || v_k2::text;
+  perform isolation_test.record('review', 'notifications', 'postgres', 'the profile-level email switch is honoured too', v_state = 'none', 'state=' || coalesce(v_state, 'no row'));
+  update public.profiles set email_notifications = true where id = v_owner;
+
+  -- Notifications: private, in-app switch hides the row, email progress is server-owned
+  update public.notification_prefs set in_app = false where org_id = v_a and user_id = v_owner and type = 'mentioned';
+  select * into res from isolation_test.try('a_owner', format('update public.notifications set email_state = ''sent'' where org_id = %L', v_a));
+  perform isolation_test.record('review', 'notifications', 'a_owner', 'email progress cannot be edited from the browser', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- AI revision (server only): new text, one more revision, item back to Ready ----------------------------
+  select * into res from isolation_test.try('a_owner', format('select public.apply_content_revision(%L, %L, ''t'', ''b'', null, null, ''n'')', i5, v_owner));
+  perform isolation_test.record('review', 'apply_content_revision', 'a_owner', 'browsers cannot call the revision writer', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select revision_count into v_rev from public.content_items where id = i5;
+  select * into res from isolation_test.try('postgres', format('select public.apply_content_revision(%L, %L, ''Shorter title'', ''Shorter body'', array[''a''], ''Buy now'', ''make it shorter'')', i5, v_owner));
+  select status, revision_count into v_status, v_n from public.content_items where id = i5 and body = 'Shorter body' and title = 'Shorter title';
+  perform isolation_test.record('review', 'apply_content_revision', 'postgres', 'a revision rewrites the item, counts it and sets it back to Ready', res.state is null and v_status = 'ready' and v_n = v_rev + 1, coalesce(res.msg, 'status=' || coalesce(v_status, '?')));
+  select * into res from isolation_test.try('postgres', format('select public.apply_content_revision(%L, %L, ''t'', ''b'', null, null, ''n'')', i3, v_owner));
+  perform isolation_test.record('review', 'apply_content_revision', 'postgres', 'an approved item cannot be rewritten behind the reviewer''s back', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Removing a member revokes the very next request ------------------------------------------------------------
+  delete from public.memberships where org_id = v_a and user_id = v_editor;
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i2));
+  perform isolation_test.record('review', 'submit_for_review', 'c_user', 'a removed member can no longer submit', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.add_comment(%L, ''still here?'')', i2));
+  perform isolation_test.record('review', 'add_comment', 'c_user', 'nor comment', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
 end;
 $$;
 
