@@ -377,6 +377,16 @@ begin
 end;
 $$;
 
+create or replace function public.my_review_access(p_org uuid)
+returns table (level integer, maker_checker boolean)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.review_level(p_org, (select auth.uid())), private.maker_checker_on(p_org);
+$$;
+
 create or replace function public.submit_for_review(p_item uuid, p_reviewer uuid default null, p_note text default null)
 returns uuid
 language plpgsql
@@ -673,6 +683,8 @@ revoke all on function private.guard_review_request() from public, anon, authent
 revoke all on function private.guard_content_item_status() from public, anon, authenticated;
 
 revoke all on function public.reviewer_options(uuid) from public, anon;
+revoke all on function public.my_review_access(uuid) from public, anon;
+grant execute on function public.my_review_access(uuid) to authenticated;
 revoke all on function public.submit_for_review(uuid, uuid, text) from public, anon;
 revoke all on function public.decide_review(uuid, text, text) from public, anon;
 revoke all on function public.decide_reviews(uuid[], text, text) from public, anon;
@@ -687,3 +699,176 @@ grant execute on function public.add_comment(uuid, text, uuid, uuid[]) to authen
 
 revoke all on function public.apply_content_revision(uuid, uuid, text, text, text[], text, text) from public, anon, authenticated;
 grant execute on function public.apply_content_revision(uuid, uuid, text, text, text[], text, text) to service_role;
+
+-- ------------------------------------------------------------------------------
+-- Email queue (server only): the worker claims pending emails, sends them, and records the outcome.
+-- A row stays "sending" only while a worker holds it; one that has been "sending" for 10 minutes
+-- (a worker died) goes back to pending. Nothing here can be reached from a browser.
+-- ------------------------------------------------------------------------------
+create or replace function public.claim_notification_emails(p_limit integer default 25)
+returns table (id uuid, org_id uuid, user_id uuid, type text, title text, body text, link text, email text, org_name text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.notifications n
+  set email_state = 'pending'
+  where n.email_state = 'sending' and n.emailed_at < now() - interval '10 minutes';
+
+  return query
+  with picked as (
+    select x.id
+    from public.notifications x
+    where x.email_state = 'pending'
+    order by x.created_at
+    limit greatest(1, least(coalesce(p_limit, 25), 100))
+    for update skip locked
+  ), claimed as (
+    update public.notifications n
+    set email_state = 'sending', emailed_at = now()
+    from picked
+    where n.id = picked.id
+    returning n.id, n.org_id, n.user_id, n.type, n.title, n.body, n.link
+  )
+  select c.id, c.org_id, c.user_id, c.type, c.title, c.body, c.link, p.email, o.name
+  from claimed c
+  join public.organizations o on o.id = c.org_id
+  left join public.profiles p on p.id = c.user_id;
+end;
+$$;
+revoke all on function public.claim_notification_emails(integer) from public, anon, authenticated;
+grant execute on function public.claim_notification_emails(integer) to service_role;
+
+-- ------------------------------------------------------------------------------
+-- Reviewers can approve: the access matrix says so too.
+-- An invited reviewer used to get View on every feature. For Creative Review the default is now Full
+-- (approve and send back), so what the matrix shows is what the person can do. Existing reviewers are updated.
+-- ------------------------------------------------------------------------------
+create or replace function public.accept_invitation(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = extensions, pg_temp
+as $$
+declare
+  v_user_id uuid;
+  v_user_email text;
+  v_email_confirmed_at timestamptz;
+  v_invitation record;
+  v_token_hash text;
+  v_feature text;
+  v_features text[] := array[
+    'brand', 'intelligence', 'competitors', 'trends', 'trend_alerts',
+    'strategy', 'content_factory', 'studio', 'carousel_studio',
+    'video_studio', 'review', 'board', 'calendar', 'publishing',
+    'analytics', 'leads', 'team'
+  ];
+begin
+  v_user_id := (select auth.uid());
+  if v_user_id is null then
+    raise exception 'Authentication required' using errcode = '28000';
+  end if;
+
+  -- 1. Query auth.users directly to ensure email is verified
+  select email, email_confirmed_at
+  into v_user_email, v_email_confirmed_at
+  from auth.users
+  where id = v_user_id;
+
+  if v_user_email is null or v_email_confirmed_at is null then
+    raise exception 'A verified email address is required to accept invitations.'
+      using errcode = '42501';
+  end if;
+
+  -- 2. Compute token hash using pgcrypto digest
+  v_token_hash := encode(digest(p_token::bytea, 'sha256'), 'hex');
+
+  -- 3. Atomic claim with row lock, joining organizations to check status
+  select i.*, o.status as org_status, o.slug as org_slug
+  into v_invitation
+  from public.invitations i
+  join public.organizations o on o.id = i.org_id
+  where i.token_hash = v_token_hash
+    and i.accepted_at is null
+    and i.expires_at > now()
+  for update of i;
+
+  if v_invitation is null then
+    raise exception 'Invalid or expired invitation token.' using errcode = '22023';
+  end if;
+
+  -- 4. Reject invitations for inactive, suspended, or deleted organizations
+  if v_invitation.org_status != 'active' then
+    raise exception 'Cannot accept invitation for an inactive or suspended organization.'
+      using errcode = '42501';
+  end if;
+
+  -- 5. Enforce strict email matching
+  if lower(v_invitation.email) != lower(v_user_email) then
+    raise exception 'This invitation was issued to a different email address.'
+      using errcode = '42501';
+  end if;
+
+  -- 6. Prevent overwriting / corrupting an existing active membership
+  if exists (
+    select 1 from public.memberships
+    where org_id = v_invitation.org_id
+      and user_id = v_user_id
+  ) then
+    raise exception 'You are already a member of this organization.'
+      using errcode = '23505';
+  end if;
+
+  -- Suppress individual feature audit events during batch initialization
+  perform set_config('app.skip_feature_audit', 'true', true);
+
+  -- 7. Insert new membership (fails safely on conflict)
+  insert into public.memberships (org_id, user_id, role, status)
+  values (v_invitation.org_id, v_user_id, v_invitation.role, 'active');
+
+  -- 8. Initialize Feature Access defaults for the assigned role
+  foreach v_feature in array v_features loop
+    insert into public.feature_access (org_id, user_id, feature, level)
+    values (
+      v_invitation.org_id,
+      v_user_id,
+      v_feature,
+      case v_invitation.role
+        when 'owner' then 'full'
+        when 'admin' then 'full'
+        when 'editor' then 'edit'
+        when 'reviewer' then case when v_feature = 'review' then 'full' else 'view' end
+        else 'view'
+      end
+    );
+  end loop;
+
+  -- 9. Mark token accepted
+  update public.invitations
+  set accepted_at = now()
+  where id = v_invitation.id;
+
+  -- 10. Audit Log Entry
+  insert into public.audit_log (org_id, org_slug, actor_id, action, target_type, target_id)
+  values (
+    v_invitation.org_id,
+    v_invitation.org_slug,
+    v_user_id,
+    'invitation.accepted',
+    'invitation',
+    v_invitation.id::text
+  );
+
+  return v_invitation.org_id;
+end;
+$$;
+revoke all on function public.accept_invitation(text) from public, anon;
+grant execute on function public.accept_invitation(text) to authenticated;
+
+select set_config('app.skip_feature_audit', 'true', true);
+update public.feature_access fa
+set level = 'full'
+from public.memberships m
+where fa.org_id = m.org_id and fa.user_id = m.user_id
+  and m.role = 'reviewer' and fa.feature = 'review' and fa.level = 'view';

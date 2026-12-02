@@ -18,3 +18,4 @@ export * from "./prompts/carousel";
 export * from "./video";
 export * from "./video-providers";
 export * from "./prompts/video";
+export * from "./prompts/revise";

@@ -1484,6 +1484,7 @@ export type Database = {
         Returns: { item_id: string; ok: boolean; error: string | null }[];
       };
       cancel_review: { Args: { p_item: string }; Returns: undefined };
+      my_review_access: { Args: { p_org: string }; Returns: { level: number; maker_checker: boolean }[] };
       add_comment: { Args: { p_item: string; p_body: string; p_parent?: string | null; p_mentions?: string[] }; Returns: string };
       reviewer_options: { Args: { p_org: string }; Returns: { user_id: string; full_name: string | null; role: string }[] };
       apply_content_revision: {

@@ -55,6 +55,15 @@ export const workerEnvSchema = z.object({
   R2_ACCESS_KEY_ID: z.string().optional(),
   R2_SECRET_ACCESS_KEY: z.string().optional(),
   R2_BUCKET_NAME: z.string().optional(),
+  // Notification email (Amazon SES). Without them emails are marked skipped with a reason, never silently dropped.
+  APP_URL: z.string().url().optional(),
+  SES_FROM_ADDRESS: z.string().optional(),
+  SES_REGION: z.string().optional(),
+  SES_CONFIGURATION_SET: z.string().optional(),
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  // 'fake' sends nothing and marks emails sent (never in production).
+  EMAIL_PROVIDER: z.string().optional(),
 });
 
 export type WebEnv = z.infer<typeof webEnvSchema>;

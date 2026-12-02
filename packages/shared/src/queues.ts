@@ -52,6 +52,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "video.storyboard": QUEUE_NAMES.AI_TEXT,
   "video.generate": QUEUE_NAMES.AI_VIDEO,
   "video.motion": QUEUE_NAMES.RENDER_VIDEO,
+  "content.revise": QUEUE_NAMES.AI_TEXT,
 };
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -81,6 +82,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   /** Each AI clip takes 1.5 to 4 minutes; shots are made one after another. */
   "video.generate": 480,
   "video.motion": 120,
+  "content.revise": 15,
 };
 
 /**
@@ -98,4 +100,6 @@ export const ESTIMATED_CREDITS: Record<string, number> = {
   "carousel.outline": 1,
   /** The storyboard. AI clips are priced from the cost table per second of video (see estimateVideo). */
   "video.storyboard": 1,
+  /** An AI revision of one post from a reviewer's note. */
+  "content.revise": 1,
 };

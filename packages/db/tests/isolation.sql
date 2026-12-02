@@ -122,6 +122,10 @@ begin
 end;
 $$;
 
+create function isolation_test.email_of(p_notification uuid) returns text language sql stable as $$
+  select p.email from public.notifications n join public.profiles p on p.id = n.user_id where n.id = p_notification;
+$$;
+
 create function isolation_test.record(p_area text, p_subject text, p_actor text,
   p_op text, p_ok boolean, p_detail text default null) returns void
 language sql as $$
@@ -1780,13 +1784,21 @@ declare
   v_outsider uuid := isolation_test.id('b_owner');
   i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid; i6 uuid; v_bi uuid; v_k uuid; v_k2 uuid; v_cm uuid; v_cm2 uuid;
   v_ids uuid[] := '{}'; v_big uuid[] := '{}'; v_x uuid;
-  res record; v_n int; v_n2 int; v_status text; v_sub uuid; v_state text; v_before int; v_rev int;
+  res record; v_n int; v_n2 int; v_status text; v_sub uuid; v_state text; v_before int; v_rev int; v_x2 int;
 begin
   -- members for this section: an editor (c_user) and a reviewer (d_user, who accepted an invite earlier)
   delete from public.memberships where org_id = v_a and user_id = v_editor;
   insert into public.memberships (org_id, user_id, role) values (v_a, v_editor, 'editor');
   update public.memberships set role = 'reviewer' where org_id = v_a and user_id = v_reviewer;
-  delete from public.feature_access where org_id = v_a and user_id = v_reviewer and feature = 'review';   -- role default applies (an invite writes explicit View)
+  -- d_user joins again as a reviewer, the real way (an invitation), and gets Full on Creative Review
+  delete from public.memberships where org_id = v_a and user_id = v_reviewer;
+  delete from public.invitations where org_id = v_a and lower(email) = 'd_user@isolation.test' and accepted_at is null;
+  insert into public.invitations (org_id, email, role, token_hash, invited_by)
+    values (v_a, 'd_user@isolation.test', 'reviewer', encode(extensions.digest('iso-reviewer-token'::bytea, 'sha256'), 'hex'), v_owner);
+  select * into res from isolation_test.try('d_user', 'select public.accept_invitation(''iso-reviewer-token'')');
+  select count(*) into v_n from public.feature_access where org_id = v_a and user_id = v_reviewer and feature = 'review' and level = 'full';
+  select count(*) into v_n2 from public.feature_access where org_id = v_a and user_id = v_reviewer and feature = 'brand' and level = 'view';
+  perform isolation_test.record('review', 'accept_invitation', 'd_user', 'an invited reviewer gets Full on review and View elsewhere', res.state is null and v_n = 1 and v_n2 = 1, coalesce(res.msg, 'review=' || v_n || ' brand=' || v_n2));
 
   -- plan flag lives in data
   perform isolation_test.record('review', 'plan_limits', 'postgres', 'maker_checker is on for trial and pro, off for starter',
@@ -1831,6 +1843,15 @@ begin
   perform isolation_test.record('review', 'reviewer_options', 'a_owner', 'lists people who can approve, not viewers or editors', v_n = 3 and v_n2 = 0, 'all=' || v_n || ' wrong=' || v_n2);
   v_n := isolation_test.count_as('b_owner', format('select count(*) from public.reviewer_options(%L)', v_a));
   perform isolation_test.record('review', 'reviewer_options', 'b_owner', 'another workspace gets no names', v_n <= 0, 'rows=' || v_n);
+
+  -- What the screen needs to know about the caller: their own review level and whether maker-checker is on
+  v_n := isolation_test.count_as('a_owner', format('select level from public.my_review_access(%L)', v_a));
+  v_n2 := isolation_test.count_as('a_viewer', format('select level from public.my_review_access(%L)', v_a));
+  perform isolation_test.record('review', 'my_review_access', 'a_owner', 'an owner has level 3, a viewer level 1', v_n = 3 and v_n2 = 1, 'owner=' || v_n || ' viewer=' || v_n2);
+  v_n := isolation_test.count_as('b_owner', format('select level from public.my_review_access(%L)', v_a));
+  perform isolation_test.record('review', 'my_review_access', 'b_owner', 'a stranger learns level 0 about our workspace', v_n = 0, 'level=' || v_n);
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.my_review_access(%L) where maker_checker', v_a));
+  perform isolation_test.record('review', 'my_review_access', 'a_owner', 'maker-checker shows as on for the trial plan', v_n = 1, 'rows=' || v_n);
 
   -- Maker-checker (trial plan: on) -----------------------------------------------------------------
   select * into res from isolation_test.try('a_admin', format('select public.submit_for_review(%L, %L)', i3, v_admin));
@@ -1993,6 +2014,24 @@ begin
   perform isolation_test.record('review', 'apply_content_revision', 'postgres', 'a revision rewrites the item, counts it and sets it back to Ready', res.state is null and v_status = 'ready' and v_n = v_rev + 1, coalesce(res.msg, 'status=' || coalesce(v_status, '?')));
   select * into res from isolation_test.try('postgres', format('select public.apply_content_revision(%L, %L, ''t'', ''b'', null, null, ''n'')', i3, v_owner));
   perform isolation_test.record('review', 'apply_content_revision', 'postgres', 'an approved item cannot be rewritten behind the reviewer''s back', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- Email queue: server only; each pending email is handed out once; a stuck one comes back --------------------
+  select * into res from isolation_test.try('a_owner', 'select * from public.claim_notification_emails(10)');
+  perform isolation_test.record('review', 'claim_notification_emails', 'a_owner', 'browsers cannot claim emails', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.notifications where email_state = 'pending';
+  v_n2 := 0; v_before := 0;
+  loop
+    with c as (select * from public.claim_notification_emails(100))
+    select count(*), count(*) filter (where email is not null and email = isolation_test.email_of(c.id)) into v_rev, v_x2 from c;
+    exit when v_rev = 0;
+    v_n2 := v_n2 + v_x2; v_before := v_before + v_rev;
+  end loop;
+  perform isolation_test.record('review', 'claim_notification_emails', 'postgres', 'the worker claims every pending email, in batches, with the recipient address', v_n >= 1 and v_before = v_n and v_n2 = v_n, 'pending=' || v_n || ' claimed=' || v_before || ' with address=' || v_n2);
+  select count(*) into v_n from public.claim_notification_emails(100);
+  perform isolation_test.record('review', 'claim_notification_emails', 'postgres', 'an email already claimed is not handed out twice', v_n = 0, 'second claim=' || v_n);
+  update public.notifications set emailed_at = now() - interval '20 minutes' where org_id = v_a and email_state = 'sending' and id = (select id from public.notifications where org_id = v_a and email_state = 'sending' limit 1);
+  select count(*) into v_n from public.claim_notification_emails(100);
+  perform isolation_test.record('review', 'claim_notification_emails', 'postgres', 'an email stuck in sending for 10 minutes is offered again', v_n = 1, 'reclaimed=' || v_n);
 
   -- Removing a member revokes the very next request ------------------------------------------------------------
   delete from public.memberships where org_id = v_a and user_id = v_editor;

@@ -36,6 +36,9 @@ import { fetchPageText, safePostJson } from "./web-text";
 import { supabaseStudioChain, supabaseStudioStore } from "./studio/store";
 import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
+import { contentReviseHandler, supabaseReviseStore } from "./review/handlers";
+import { emailSenderFromEnv } from "./notify/email";
+import { supabaseEmailStore, sweepEmails } from "./notify/send";
 import { join } from "node:path";
 import { BrowserPool } from "./render/browser";
 import { carouselRenderer } from "./render/carousel";
@@ -118,6 +121,7 @@ async function main() {
       "studio.brief": studioBriefHandler({ store: studio, gateway, model, log, chain: studioChain }),
       "carousel.outline": carouselOutlineHandler({ store: carousels, gateway, model, log }),
       "video.storyboard": videoStoryboardHandler({ store: videos, gateway, model, log }),
+      "content.revise": contentReviseHandler({ store: supabaseReviseStore(db), gateway, model, log }),
     }),
     [QUEUE_NAMES.RENDER_CAROUSEL]: byKind({
       "carousel.render": carouselRenderHandler({ store: carousels, renderer: carouselRenderer(browsers, { ffmpegBin: process.env.FFMPEG_BIN }), objects, fontsDir, log }),
@@ -156,6 +160,7 @@ async function main() {
     QUEUE_NAMES.SOCIAL_TOKEN_CHECK,
     QUEUE_NAMES.ALERTS_SCHEDULER,
     QUEUE_NAMES.ALERTS_DIGEST,
+    QUEUE_NAMES.NOTIFY_SEND,
   ]) {
     await boss.createQueue(name, QUEUE_RETRY);
   }
@@ -292,6 +297,16 @@ async function main() {
   });
   await boss.schedule(QUEUE_NAMES.ALERTS_DIGEST, "0 9 * * *", { period: "daily" }, { key: "daily", tz: "UTC" });
   await boss.schedule(QUEUE_NAMES.ALERTS_DIGEST, "0 9 * * 1", { period: "weekly" }, { key: "weekly", tz: "UTC" });
+
+  // ---- Notification email -------------------------------------------------------------------------
+  // Every minute: send the emails that notifications queued (in-app rows already exist; this is the email half).
+  const emailSender = emailSenderFromEnv(process.env);
+  log.info("notification email", { provider: emailSender ? "configured" : "not configured (emails are marked skipped)" });
+  await boss.work(QUEUE_NAMES.NOTIFY_SEND, async () => {
+    const s = await sweepEmails({ store: supabaseEmailStore(db), sender: emailSender, appUrl: process.env.APP_URL ?? null, log });
+    if (s.sent + s.failed + s.skipped > 0) log.info("notification emails", { ...s });
+  });
+  await boss.schedule(QUEUE_NAMES.NOTIFY_SEND, "* * * * *");
 
   // Health endpoint for Railway.
   const port = Number(process.env.PORT ?? 8080);
