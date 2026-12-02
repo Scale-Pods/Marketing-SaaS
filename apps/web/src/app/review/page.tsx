@@ -3,8 +3,8 @@ import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ReviewView } from "@/components/review/ReviewView";
-import type { ReviewCommentItem, ReviewContentItem } from "@/components/review/ReviewPreviewModal";
-import type { ContentActivity, ContentComment, ContentItem, ContentItemMedia } from "@growth-os/db";
+import type { ReviewAttachment, ReviewCommentItem, ReviewContentItem } from "@/components/review/ReviewPreviewModal";
+import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, ContentItemMedia } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +45,19 @@ export default async function ReviewPage() {
     media: mediaByItem.get(item.id) ?? [],
   }));
 
+  // Attachments (files and links) and the requests waiting on this person.
+  const [attachRes, pendingRes] = await Promise.all([
+    itemIds.length
+      ? supabase.from("content_attachments").select("*").eq("org_id", org.id).in("content_item_id", itemIds).order("created_at", { ascending: true }).limit(500)
+      : Promise.resolve({ data: [] as ContentAttachment[] }),
+    itemIds.length
+      ? supabase.from("review_requests").select("content_item_id").eq("org_id", org.id).eq("status", "pending").eq("reviewer_id", ctx.user.id).in("content_item_id", itemIds)
+      : Promise.resolve({ data: [] as { content_item_id: string }[] }),
+  ]);
+  const attachments = (attachRes.data ?? []) as ContentAttachment[];
+  const sentToMe = [...new Set((pendingRes.data ?? []).map((r) => r.content_item_id))];
+  for (const a of attachments) pathsToSign.push(a.path);
+
   const signedUrls = await signMediaPaths(org.id, pathsToSign);
 
   // What this person may do (decided by the database), who can be asked to review, and the talk around each item.
@@ -59,7 +72,7 @@ export default async function ReviewPage() {
 
   const comments = (commentsRes.data ?? []) as ContentComment[];
   const activity = (activityRes.data ?? []) as ContentActivity[];
-  const personIds = [...new Set([...comments.map((c) => c.author_id), ...activity.map((a) => a.actor_id)].filter((x): x is string => Boolean(x)))];
+  const personIds = [...new Set([...comments.map((c) => c.author_id), ...activity.map((a) => a.actor_id), ...attachments.map((a) => a.uploaded_by)].filter((x): x is string => Boolean(x)))];
   const names = new Map<string, string>();
   if (personIds.length) {
     const { data: people } = await supabase.from("profiles").select("id, full_name, email").in("id", personIds);
@@ -82,6 +95,23 @@ export default async function ReviewPage() {
     push(a.content_item_id, { id: a.id, author: who, kind: a.kind, body: a.note ? `${EVENT_TEXT[a.kind]}: ${a.note}` : EVENT_TEXT[a.kind], createdAt: a.created_at });
   }
   for (const list of Object.values(commentsByItem)) list.sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+
+  const attachmentsByItem: Record<string, ReviewAttachment[]> = {};
+  for (const a of attachments) {
+    // A file shows only when we could sign it (it is inside this workspace); a link is shown as given.
+    const url = a.link_url ?? (a.path ? signedUrls[a.path] : undefined) ?? null;
+    (attachmentsByItem[a.content_item_id] ??= []).push({
+      id: a.id,
+      name: a.name,
+      kind: a.link_url ? "link" : "file",
+      url,
+      contentType: a.content_type,
+      sizeBytes: a.size_bytes,
+      uploadedBy: a.uploaded_by,
+      addedBy: (a.uploaded_by && names.get(a.uploaded_by)) || "Someone",
+      createdAt: a.created_at,
+    });
+  }
 
   return (
     <AppShell
@@ -108,6 +138,8 @@ export default async function ReviewPage() {
         access={access}
         reviewers={reviewers}
         commentsByItem={commentsByItem}
+        attachmentsByItem={attachmentsByItem}
+        sentToMe={sentToMe}
       />
     </AppShell>
   );

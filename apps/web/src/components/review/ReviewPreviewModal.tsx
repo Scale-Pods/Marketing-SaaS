@@ -7,10 +7,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  Link as LinkIcon,
   MessageSquare,
+  Paperclip,
   RotateCcw,
   Send,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import type { ContentItem, ContentItemMedia } from "@growth-os/db";
 import { Modal } from "@/components/ui/Modal";
@@ -20,18 +23,40 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { useJob } from "@/lib/use-job";
 import {
+  addAttachmentAction,
   addCommentAction,
   cancelReviewAction,
   decideReviewAction,
+  removeAttachmentAction,
   reviseWithAiAction,
   submitForReviewAction,
 } from "@/app/review/actions";
+
+const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
+
+function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
 
 export interface ReviewCommentItem {
   id: string;
   author: string;
   kind: "comment" | "submitted" | "approved" | "sent_back" | "cancelled" | "revised" | "attached";
   body: string;
+  createdAt: string;
+}
+
+/** A reference attached to a post: a file in our storage (opened with a short-lived link) or an https link. */
+export interface ReviewAttachment {
+  id: string;
+  name: string;
+  kind: "file" | "link";
+  url: string | null;
+  contentType: string | null;
+  sizeBytes: number | null;
+  uploadedBy: string | null;
+  addedBy: string;
   createdAt: string;
 }
 
@@ -56,6 +81,7 @@ interface ReviewPreviewModalProps {
   brandName: string;
   signedUrls: Record<string, string>;
   comments?: ReviewCommentItem[];
+  attachments?: ReviewAttachment[];
   me: string;
   access: ReviewAccess;
   reviewers: Reviewer[];
@@ -83,6 +109,7 @@ export function ReviewPreviewModal({
   brandName,
   signedUrls,
   comments = [],
+  attachments = [],
   me,
   access,
   reviewers,
@@ -91,6 +118,10 @@ export function ReviewPreviewModal({
 }: ReviewPreviewModalProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
+  const [linkName, setLinkName] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const [mockup, setMockup] = useState<"instagram" | "linkedin">("instagram");
   const [slideIndex, setSlideIndex] = useState(0);
@@ -122,6 +153,8 @@ export function ReviewPreviewModal({
     setReviewerNote("");
     setCommentText("");
     setReviewerId("");
+    setLinkName("");
+    setLinkUrl("");
     setMockup(item.platform === "linkedin" ? "linkedin" : "instagram");
   }, [item]);
 
@@ -152,6 +185,80 @@ export function ReviewPreviewModal({
   const canWithdraw = inReview && (isMaker || access.level >= 3);
   const canRevise = access.level >= 2 && canEditStage;
   const revising = reviseJobId !== null;
+  const canAttach = access.level >= 2 && ["draft", "ready", "in_review", "rejected"].includes(status);
+
+  function canRemoveAttachment(a: ReviewAttachment) {
+    return access.level >= 3 || (access.level >= 2 && a.uploadedBy === me);
+  }
+
+  function handleAddLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!item) return;
+    const url = linkUrl.trim();
+    if (!/^https:\/\/\S+$/i.test(url)) {
+      notify("A link must start with https://", "error");
+      return;
+    }
+    startTransition(async () => {
+      const res = await addAttachmentAction({ itemId: item.id, name: linkName.trim() || url.replace(/^https:\/\//i, "").slice(0, 80), link: url });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        setLinkName("");
+        setLinkUrl("");
+        notify("Link attached", "success");
+        onChanged();
+      }
+    });
+  }
+
+  function handleRemoveAttachment(a: ReviewAttachment) {
+    startTransition(async () => {
+      const res = await removeAttachmentAction({ attachmentId: a.id });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        notify("Attachment removed", "success");
+        onChanged();
+      }
+    });
+  }
+
+  // Upload straight to storage with a short-lived URL from our server, then ask the server to confirm and check the
+  // file, then attach it. Images and PDFs only, 25 MB at most.
+  async function handleFile(file: File) {
+    if (!item) return;
+    const isPdf = file.type === "application/pdf";
+    const isImage = ["image/png", "image/jpeg", "image/webp"].includes(file.type);
+    if (!isPdf && !isImage) return notify("Attach a PDF, PNG, JPG or WebP file.", "error");
+    if (file.size > ATTACHMENT_MAX_BYTES) return notify("That file is over 25 MB. Please choose a smaller one.", "error");
+    setUploading(true);
+    try {
+      const pre = await fetch("/api/uploads/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: isPdf ? "pdf" : "reference-image", contentType: file.type, size: file.size, brandId: item.brand_id ?? undefined }),
+      });
+      const preJson = (await pre.json()) as { data?: { key: string; url: string; headers: Record<string, string> }; error?: { message: string } };
+      if (!pre.ok || !preJson.data) throw new Error(preJson.error?.message ?? "Could not start the upload.");
+      const put = await fetch(preJson.data.url, { method: "PUT", headers: preJson.data.headers, body: file });
+      if (!put.ok) throw new Error("The upload did not finish. Please try again.");
+      const conf = await fetch("/api/uploads/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: preJson.data.key }),
+      });
+      const confJson = (await conf.json()) as { data?: { key: string }; error?: { message: string } };
+      if (!conf.ok || !confJson.data) throw new Error(confJson.error?.message ?? "The file did not pass our checks.");
+      const res = await addAttachmentAction({ itemId: item.id, name: file.name.slice(0, 200), path: confJson.data.key });
+      if (!res.ok) throw new Error(res.error.message);
+      notify("File attached", "success");
+      onChanged();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Upload failed.", "error");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
 
   function done(message: string) {
     notify(message, "success");
@@ -471,6 +578,93 @@ export function ReviewPreviewModal({
                 </div>
               </div>
             )}
+
+            <div className="space-y-3 border-t border-border/60 pt-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Attachments ({attachments.length})
+              </h3>
+              {attachments.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {canAttach ? "Add a brief, a reference image or a link so the reviewer has the context." : "Nothing attached."}
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {attachments.map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background px-3 py-2 text-xs">
+                      <span className="flex min-w-0 items-center gap-2">
+                        {a.kind === "link" ? <LinkIcon className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Paperclip className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                        {a.url ? (
+                          <a href={a.url} target="_blank" rel="noopener noreferrer" className="truncate font-semibold text-foreground hover:text-primary">
+                            {a.name}
+                          </a>
+                        ) : (
+                          <span className="truncate font-semibold text-foreground">{a.name}</span>
+                        )}
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                          {a.kind === "file" && a.sizeBytes ? `${formatBytes(a.sizeBytes)} · ` : ""}
+                          {a.addedBy}
+                        </span>
+                      </span>
+                      {canRemoveAttachment(a) && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAttachment(a)}
+                          disabled={isPending}
+                          aria-label={`Remove ${a.name}`}
+                          className="shrink-0 rounded-lg p-1.5 text-muted-foreground hover:bg-fill-tertiary hover:text-destructive disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canAttach && (
+                <div className="space-y-2">
+                  <form onSubmit={handleAddLink} className="flex flex-wrap gap-2">
+                    <label htmlFor="attach-link-name" className="sr-only">Link name</label>
+                    <input
+                      id="attach-link-name"
+                      type="text"
+                      value={linkName}
+                      onChange={(e) => setLinkName(e.target.value)}
+                      placeholder="Name (optional)"
+                      maxLength={200}
+                      className="min-h-[40px] w-32 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <label htmlFor="attach-link-url" className="sr-only">Link address</label>
+                    <input
+                      id="attach-link-url"
+                      type="url"
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      placeholder="https://"
+                      maxLength={500}
+                      className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <Button type="submit" variant="ghost" disabled={isPending || uploading || !linkUrl.trim()} className="min-h-[40px]">
+                      <LinkIcon className="mr-1.5 h-4 w-4" />
+                      Add link
+                    </Button>
+                  </form>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" variant="ghost" loading={uploading} disabled={isPending} onClick={() => fileRef.current?.click()} className="min-h-[40px]">
+                      <Paperclip className="mr-1.5 h-4 w-4" />
+                      Upload a file
+                    </Button>
+                    <span className="text-[11px] text-muted-foreground">PDF, PNG, JPG or WebP, up to 25 MB. Uploading needs Edit access to Studio; links work for everyone who can send for review.</span>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="application/pdf,image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => e.target.files?.[0] && void handleFile(e.target.files[0])}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="space-y-3 border-t border-border/60 pt-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

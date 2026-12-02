@@ -16,6 +16,7 @@ const note = z.string().trim().max(1000).optional();
 /** The database raises plain-language messages for rule breaks; pass those through and hide anything else. */
 function dbFailure(ctx: OrgContext, what: string, error: { code?: string; message: string }): AppError {
   if (error.code === "42501") return new AppError("FORBIDDEN", error.message, 403);
+  if (error.code === "P0002") return new AppError("NOT_FOUND", error.message, 404);
   if (error.code === "22023" || error.code === "P0001" || error.code === "23514") return new AppError("VALIDATION_ERROR", error.message, 400);
   ctx.log.error(what, { error: error.message, code: error.code });
   return new AppError("INTERNAL_ERROR", "Something went wrong. Please try again.", 500);
@@ -72,6 +73,45 @@ export const addCommentAction = withOrgAction(
     if (error) throw dbFailure(ctx, "add comment failed", error);
     revalidatePath("/review");
     return { commentId: data };
+  },
+);
+
+/**
+ * Attach a reference to a post: a file that was already uploaded and confirmed (it must exist in this workspace's
+ * media records) or an https link. The database checks the person's level, the item's status, the 25-per-item
+ * limit and the 25 MB size; size and type of a file come from the upload record, never from the browser.
+ */
+export const addAttachmentAction = withOrgAction(
+  {
+    feature: FEATURE,
+    level: "view",
+    input: z
+      .object({
+        itemId: uuid,
+        name: z.string().trim().min(1, "Give the attachment a name.").max(200),
+        path: z.string().min(1).max(500).optional(),
+        link: z.string().trim().max(500).optional(),
+      })
+      .strict()
+      .refine((v) => Boolean(v.path) !== Boolean(v.link), { message: "Attach a file or a link, not both." }),
+  },
+  async (ctx, i) => {
+    // A file path must live inside this workspace; the database checks the upload record as well.
+    if (i.path && !i.path.startsWith(`org/${ctx.orgId}/`)) throw new AppError("FORBIDDEN", "That file does not belong to this workspace.", 403);
+    const { data, error } = await ctx.supabase.rpc("add_attachment", { p_item: i.itemId, p_name: i.name, p_path: i.path ?? null, p_link: i.link ?? null });
+    if (error) throw dbFailure(ctx, "add attachment failed", error);
+    revalidatePath("/review");
+    return { attachmentId: data };
+  },
+);
+
+export const removeAttachmentAction = withOrgAction(
+  { feature: FEATURE, level: "view", input: z.object({ attachmentId: uuid }).strict() },
+  async (ctx, i) => {
+    const { error } = await ctx.supabase.rpc("remove_attachment", { p_attachment: i.attachmentId });
+    if (error) throw dbFailure(ctx, "remove attachment failed", error);
+    revalidatePath("/review");
+    return {};
   },
 );
 

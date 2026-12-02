@@ -21,6 +21,7 @@ import { decideReviewAction } from "@/app/review/actions";
 import {
   ReviewPreviewModal,
   type ReviewAccess,
+  type ReviewAttachment,
   type ReviewCommentItem,
   type ReviewContentItem,
   type Reviewer,
@@ -36,6 +37,9 @@ interface ReviewViewProps {
   access: ReviewAccess;
   reviewers: Reviewer[];
   commentsByItem: Record<string, ReviewCommentItem[]>;
+  attachmentsByItem: Record<string, ReviewAttachment[]>;
+  /** Items with a review request addressed to this person that is still waiting. */
+  sentToMe: string[];
 }
 
 const PLATFORMS = ["all", "instagram", "linkedin", "facebook", "x", "youtube"] as const;
@@ -71,6 +75,8 @@ export function ReviewView({
   access,
   reviewers,
   commentsByItem,
+  attachmentsByItem,
+  sentToMe,
 }: ReviewViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -82,6 +88,7 @@ export function ReviewView({
   const [platformFilter, setPlatformFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [onlyMine, setOnlyMine] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
   // Always the latest copy of the item, so the preview shows its new status after a refresh.
@@ -97,9 +104,10 @@ export function ReviewView({
         return false;
       if (typeFilter !== "all" && item.type !== typeFilter) return false;
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (onlyMine && !sentToMe.includes(item.id)) return false;
       return true;
     });
-  }, [items, selectedBrandId, platformFilter, typeFilter, statusFilter]);
+  }, [items, selectedBrandId, platformFilter, typeFilter, statusFilter, onlyMine, sentToMe]);
 
   if (brands.length === 0) {
     return (
@@ -227,6 +235,17 @@ export function ReviewView({
             </select>
           </div>
         </div>
+
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
+          <input
+            type="checkbox"
+            checked={onlyMine}
+            onChange={(e) => setOnlyMine(e.target.checked)}
+            className="h-4 w-4 accent-primary"
+          />
+          Sent to me
+          <span className="font-normal text-muted-foreground">({sentToMe.length} waiting)</span>
+        </label>
 
         {selectedIds.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5">
@@ -373,6 +392,7 @@ export function ReviewView({
         brandName={brandName}
         signedUrls={signedUrls}
         comments={previewItem ? commentsByItem[previewItem.id] ?? [] : []}
+        attachments={previewItem ? attachmentsByItem[previewItem.id] ?? [] : []}
         me={me}
         access={access}
         reviewers={reviewers}
