@@ -345,9 +345,9 @@ declare
   v_v_a uuid; v_v_b uuid;
 begin
   insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots)
-    values (v_org_a, v_brand_a, 'draft_ready', 'clips', 'problem-fix', 'Org A secret video', 'instagram', 'veo-3.1-lite', '720p', '[]') returning id into v_v_a;
+    values (v_org_a, v_brand_a, 'draft_ready', 'clips', 'problem-fix', 'Org A secret video', 'instagram', 'gemini-omni-1.2-flash', '720p', '[]') returning id into v_v_a;
   insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots)
-    values (v_org_b, v_brand_b, 'draft_ready', 'clips', 'problem-fix', 'Org B secret video', 'instagram', 'veo-3.1-lite', '720p', '[]') returning id into v_v_b;
+    values (v_org_b, v_brand_b, 'draft_ready', 'clips', 'problem-fix', 'Org B secret video', 'instagram', 'gemini-omni-1.2-flash', '720p', '[]') returning id into v_v_b;
   insert into isolation_test.ids values ('video_a', v_v_a), ('video_b', v_v_b);
 end;
 $$;
@@ -1640,7 +1640,7 @@ declare
   res record; v_job uuid; v_row uuid; v_job2 uuid; v_n int; v_n2 int; v_before int; v_status text; v_item uuid; v_item2 uuid; v_m uuid; v_s uuid; v_x uuid; v_y uuid; v_c uuid; v_done uuid;
   v_mode text; v_ratio text; v_cost numeric;
   v_shots jsonb := '[{"idx":0,"seconds":4,"scene":"s","status":"pending"},{"idx":1,"seconds":4,"scene":"s","status":"pending"}]';
-  v_story jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'video_type', 'problem-fix', 'aspect_ratio', '9:16', 'engine', 'veo-3.1-lite', 'resolution', '720p', 'estimate_usd', 0.6);
+  v_story jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'video_type', 'problem-fix', 'aspect_ratio', '9:16', 'engine', 'gemini-omni-1.2-flash', 'resolution', '720p', 'estimate_usd', 0.6);
   v_outline jsonb := '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]';
 begin
   insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, outline) values (v_b, v_brand_b, 'draft_ready', 'B car', 'instagram', '4:5', v_outline) returning id into v_car_b;
@@ -1681,7 +1681,7 @@ begin
   perform isolation_test.record('video', 'start_video_job', 'postgres', 'generate claims the row and records the run''s price', v_status = 'generating', coalesce(v_status, 'no row'));
   select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_row, 'estimate_usd', 0.4)::text));
   perform isolation_test.record('video', 'start_video_job', 'postgres', 'a second generation of the same video is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
-  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots) values (v_a, v_brand_a, 'draft_ready', 'clips', 'problem-fix', 'third', 'instagram', 'veo-3.1-lite', '720p', v_shots) returning id into v_c;
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots) values (v_a, v_brand_a, 'draft_ready', 'clips', 'problem-fix', 'third', 'instagram', 'gemini-omni-1.2-flash', '720p', v_shots) returning id into v_c;
   select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_c, 'estimate_usd', 0.4)::text));
   perform isolation_test.record('video', 'start_video_job', 'postgres', 'a third video at once in one workspace is refused', res.state is not null and res.msg like '%Two videos%', coalesce(res.msg, 'ACCEPTED'));
   select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', isolation_test.id('video_b'), 'estimate_usd', 0.4)::text));
@@ -1696,8 +1696,8 @@ begin
   perform isolation_test.record('video', 'rescue_stuck_jobs', 'postgres', 'a video still waiting is left alone', v_status = 'generating', coalesce(v_status, '-'));
 
   -- THE CEILING on a running total: what the video already cost counts
-  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, cost_usd) values (v_a, v_brand_a, 'failed', 'clips', 'problem-fix', 'x', 'instagram', 'veo-3.1-lite', '720p', v_shots, 4.9) returning id into v_x;
-  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, cost_usd) values (v_a, v_brand_a, 'failed', 'clips', 'problem-fix', 'y', 'instagram', 'veo-3.1-lite', '720p', v_shots, 4.5) returning id into v_y;
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, cost_usd) values (v_a, v_brand_a, 'failed', 'clips', 'problem-fix', 'x', 'instagram', 'gemini-omni-1.2-flash', '720p', v_shots, 4.9) returning id into v_x;
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, cost_usd) values (v_a, v_brand_a, 'failed', 'clips', 'problem-fix', 'y', 'instagram', 'gemini-omni-1.2-flash', '720p', v_shots, 4.5) returning id into v_y;
   select count(*) into v_before from public.jobs where org_id = v_a;
   select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_x, 'estimate_usd', 0.2)::text));
   perform isolation_test.record('video', 'start_video_job', 'postgres', 'THE CEILING: 4.90 already spent plus 0.20 is refused', res.state is not null and res.msg like '%USD 5 limit%', coalesce(res.msg, 'ACCEPTED'));
@@ -1711,7 +1711,7 @@ begin
 
   -- Save to content
   insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, copy, outputs)
-    values (v_a, v_brand_a, 'done', 'clips', 'problem-fix', 'Org A finished video', 'instagram', 'veo-3.1-lite', '720p', v_shots, '{"title":"Better coffee","body":"Post text","hashtags":["#a"]}',
+    values (v_a, v_brand_a, 'done', 'clips', 'problem-fix', 'Org A finished video', 'instagram', 'gemini-omni-1.2-flash', '720p', v_shots, '{"title":"Better coffee","body":"Post text","hashtags":["#a"]}',
       jsonb_build_object('video_path', 'org/' || v_a || '/v/final.mp4', 'thumb_path', 'org/' || v_a || '/v/thumb.jpg', 'seconds', 12, 'width', 720, 'height', 1280)) returning id into v_done;
   select * into res from isolation_test.try('a_viewer', format('select public.save_video_to_content(%L)', v_done));
   perform isolation_test.record('video', 'save_video_to_content', 'a_viewer', 'viewer cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));

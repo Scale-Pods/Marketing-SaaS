@@ -20,34 +20,34 @@ import {
 
 // ---- prices and the estimate shown before spending --------------------------------------------------------------
 assert.equal(VIDEO_CEILING_USD, 5, "one video can never cost more than USD 5");
-assert.equal(ratePerSecond("veo-3.1-lite", "720p"), 0.05);
-assert.equal(ratePerSecond("veo-3.1-lite", "4k"), null, "Lite has no 4K");
-assert.equal(videoCostModel("veo-3.1-fast", "1080p"), "veo-3.1-fast@1080p");
+assert.equal(ratePerSecond("gemini-omni-1.2-flash", "720p"), 0.07);
+assert.equal(ratePerSecond("gemini-omni-1.2-flash", "4k"), 0.21);
+assert.equal(videoCostModel("gemini-omni-1.2-flash", "1080p"), "gemini-omni-1.2-flash@1080p");
 {
   const shots = [4, 4, 4].map((seconds) => ({ seconds, status: "pending" }));
-  const e = estimateVideo({ engine: "veo-3.1-lite", resolution: "720p", shots, voiceover: false, music: false });
+  const e = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots, voiceover: false, music: false });
   assert.equal(e.secondsToMake, 12);
-  assert.equal(e.clipsUsd, 0.6, "3 shots of 4 s on the cheapest engine");
-  assert.equal(e.totalUsd, 0.6);
-  assert.equal(e.credits, 60);
+  assert.equal(e.clipsUsd, 0.84, "3 shots of 4 s at 720p");
+  assert.equal(e.totalUsd, 0.84);
+  assert.equal(e.credits, 84);
   assert.equal(e.overCeiling, false);
-  const withAudio = estimateVideo({ engine: "veo-3.1-lite", resolution: "720p", shots, voiceover: true, music: true });
+  const withAudio = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots, voiceover: true, music: true });
   assert.equal(withAudio.audioUsd, MUSIC_COST_USD + 0.01);
   assert.ok(withAudio.totalUsd > e.totalUsd);
 
   // finished shots are free
-  const partly = estimateVideo({ engine: "veo-3.1-lite", resolution: "720p", shots: [{ seconds: 4, status: "done" }, { seconds: 4, status: "done" }, { seconds: 4, status: "failed" }], voiceover: false, music: false });
+  const partly = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots: [{ seconds: 4, status: "done" }, { seconds: 4, status: "done" }, { seconds: 4, status: "failed" }], voiceover: false, music: false });
   assert.equal(partly.secondsToMake, 4);
-  assert.equal(partly.totalUsd, 0.2, "only the shot that is missing is charged");
+  assert.equal(partly.totalUsd, 0.28, "only the shot that is missing is charged");
 
   // the ceiling counts what the video has already cost
-  const big = estimateVideo({ engine: "veo-3.1-standard", resolution: "1080p", shots: [8, 8, 8, 8].map((seconds) => ({ seconds })), voiceover: false, music: false });
-  assert.equal(big.totalUsd, 12.8);
-  assert.equal(big.overCeiling, true, "32 s on Standard is far over the limit");
-  const nearly = estimateVideo({ engine: "veo-3.1-fast", resolution: "720p", shots: [{ seconds: 8 }], voiceover: false, music: false, alreadySpentUsd: 4.5 });
-  assert.equal(nearly.totalUsd, 0.8);
-  assert.equal(nearly.overCeiling, true, "0.8 more on top of 4.5 already spent crosses 5");
-  assert.equal(estimateVideo({ engine: "veo-3.1-fast", resolution: "720p", shots: [{ seconds: 8 }], voiceover: false, music: false, alreadySpentUsd: 4.2 }).overCeiling, false);
+  const big = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "4k", shots: [8, 8, 8, 8, 8, 8].map((seconds) => ({ seconds })), voiceover: false, music: false });
+  assert.equal(big.totalUsd, 10.08);
+  assert.equal(big.overCeiling, true, "48 s at 4K is far over the limit");
+  const nearly = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots: [{ seconds: 8 }], voiceover: false, music: false, alreadySpentUsd: 4.5 });
+  assert.equal(nearly.totalUsd, 0.56);
+  assert.equal(nearly.overCeiling, true, "0.56 more on top of 4.5 already spent crosses 5");
+  assert.equal(estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots: [{ seconds: 8 }], voiceover: false, music: false, alreadySpentUsd: 4.2 }).overCeiling, false);
 }
 
 // ---- voices -----------------------------------------------------------------------------------------------------

@@ -28,7 +28,7 @@ try {
   const texts = ["Fresh beans every morning", "Roasted in small batches", ""];
   const shots = [];
   for (const text of texts) {
-    const op = await provider.start({ engine: "veo-3.1-lite", resolution: "720p", prompt: "x", negative: "", aspectRatio: "9:16", seconds: 4 });
+    const op = await provider.start({ engine: "gemini-omni-1.2-flash", resolution: "720p", prompt: "x", negative: "", aspectRatio: "9:16", seconds: 4 });
     let uri: string | undefined;
     for (let i = 0; i < 4 && !uri; i++) uri = (await provider.poll(op)).uri;
     shots.push({ clip: Buffer.from(await provider.download(uri!)), seconds: 4, overlay: await overlayPng(pool, theme, size, text) });

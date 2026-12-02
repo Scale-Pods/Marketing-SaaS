@@ -3,6 +3,7 @@ import { AppError, buildBrandContext, getVideoType, type ShotSeconds } from "@gr
 import {
   buildStoryboardPrompt,
   generateClip,
+  googleVideoProvider,
   runVideo,
   validateStoryboard,
   type ClipRequest,
@@ -55,7 +56,7 @@ const scene = "Medium shot of a barista leaning over a busy counter, hands tampi
 }
 
 // ---- fakes for the video run ------------------------------------------------------------------------------------------------
-const prices: Record<string, number> = { "veo-3.1-lite@720p": 0.05, "veo-3.1-fast@720p": 0.1, "veo-3.1-standard@1080p": 0.4, "gemini-2.5-flash-preview-tts": 0.01, "lyria-3-clip-preview": 0.04 };
+const prices: Record<string, number> = { "gemini-omni-1.2-flash@720p": 0.05, "gemini-2.5-flash-preview-tts": 0.01, "lyria-3-clip-preview": 0.04 };
 const costs: CostSource = { get: async (model) => ({ model, unit: "x", usdPerUnit: prices[model] ?? (() => { throw new Error(`no price for ${model}`); })() }) };
 
 function ledger() {
@@ -109,7 +110,7 @@ function deps(script: { polls?: number; fail?: string; speechFail?: boolean } = 
   const d: VideoDeps = { ledger: lg.l, usage: { record: async (u) => void usage.push(u) }, costs, videoProviderFor: () => video, speechProviderFor: () => speech, musicProviderFor: () => music, sleep: async () => {} };
   return { d, lg, usage, calls };
 }
-const req = (engine: "veo-3.1-lite" | "veo-3.1-fast" = "veo-3.1-lite", seconds: ShotSeconds = 4): ClipRequest => ({ engine, resolution: "720p", prompt: scene, negative: "text", aspectRatio: "9:16", seconds });
+const req = (engine: "gemini-omni-1.2-flash" = "gemini-omni-1.2-flash", seconds: ShotSeconds = 4): ClipRequest => ({ engine, resolution: "720p", prompt: scene, negative: "text", aspectRatio: "9:16", seconds });
 const run = { orgId: "o", userId: "u", jobId: "job-1" };
 
 async function main() {
@@ -143,7 +144,7 @@ async function main() {
     assert.equal(r.value, 0.4, "2 clips of 4 s at 0.05 a second");
     assert.deepEqual(lg.log, ["reserve:60", "settle:40"], "reserved the estimate, settled at what was spent");
     assert.equal(usage.length, 1);
-    assert.equal(usage[0]!.model, "veo-3.1-lite@720p");
+    assert.equal(usage[0]!.model, "gemini-omni-1.2-flash@720p");
     assert.equal(usage[0]!.units, 8, "8 seconds of video");
     assert.equal(usage[0]!.credits, 40);
   }
@@ -198,7 +199,7 @@ async function main() {
     // an under-estimated run still cannot overspend: the clip is refused before the provider is called
     const { d, calls, lg } = deps();
     const r = await runVideo(d, { ...run, estimateUsd: 0.1, alreadySpentUsd: 4.9 }, async (s) => {
-      await s.clip(req("veo-3.1-lite", 4)); // 0.20 -> would make 5.10
+      await s.clip(req("gemini-omni-1.2-flash", 4)); // 0.20 -> would make 5.10
       return "unreachable";
     }).catch((e: unknown) => e);
     assert.ok(r instanceof AppError && /over the USD 5 limit/.test(r.message), "the shot is refused");
@@ -209,7 +210,7 @@ async function main() {
     // exactly at the limit is allowed
     const { d } = deps();
     const r = await runVideo(d, { ...run, estimateUsd: 0.2, alreadySpentUsd: 4.8 }, async (s) => {
-      await s.clip(req("veo-3.1-lite", 4));
+      await s.clip(req("gemini-omni-1.2-flash", 4));
       return "ok";
     });
     assert.equal(r.value, "ok");
@@ -233,4 +234,65 @@ async function main() {
   }
 }
 
-main().then(() => process.stdout.write("✓ video AI tests PASSED\n"));
+/** The Gemini Omni provider against a fake service: inline video, a file to fetch, and every way it can say no. */
+async function omni() {
+  const bytes = Buffer.alloc(4096, 7);
+  const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const clip = (over: Partial<ClipRequest> = {}): ClipRequest => ({ ...req(), ...over });
+  const run = async (fetchImpl: typeof fetch, over: Partial<ClipRequest> = {}) => generateClip(googleVideoProvider("KEY", fetchImpl), clip(over), { sleep: () => new Promise<void>((r) => setImmediate(r)), pollMs: 1 });
+
+  // inline base64 video; the request asks for the right shape and keeps the key in a header
+  {
+    let seen: { url: string; headers: Record<string, string>; body: Record<string, unknown> } | undefined;
+    const f: typeof fetch = async (url, init) => {
+      seen = { url: String(url), headers: init?.headers as Record<string, string>, body: JSON.parse(String(init?.body)) };
+      return ok({ id: "v1_x", status: "completed", steps: [{ type: "user_input" }, { type: "model_output", content: [{ type: "video", mime_type: "video/mp4", data: bytes.toString("base64") }] }] });
+    };
+    const out = await run(f, { seconds: 6, aspectRatio: "9:16", resolution: "720p" });
+    assert.equal(out.length, 4096);
+    assert.ok(seen!.url.endsWith("/v1beta/interactions") && !seen!.url.includes("KEY"), "the key is not in the address");
+    assert.equal(seen!.headers["x-goog-api-key"], "KEY");
+    assert.equal(seen!.body.model, "gemini-omni-1.2-flash");
+    assert.deepEqual(seen!.body.response_format, { type: "video", aspect_ratio: "9:16", resolution: "720p", duration: "6s", delivery: "uri" });
+    assert.match(String(seen!.body.input), /Do not include: text/);
+  }
+  // a file to fetch: wait until it is ACTIVE, then download it
+  {
+    const states = ["PROCESSING", "ACTIVE"];
+    const calls: string[] = [];
+    const f: typeof fetch = async (url) => {
+      const u = String(url);
+      calls.push(u.replace(/^https:\/\/generativelanguage\.googleapis\.com\/v1beta/, ""));
+      if (u.endsWith("/interactions")) return ok({ status: "completed", steps: [{ type: "model_output", content: [{ type: "video", mime_type: "video/mp4", uri: "https://generativelanguage.googleapis.com/v1beta/files/abc123:download?alt=media" }] }] });
+      if (u.endsWith("/files/abc123")) return ok({ state: states.shift() ?? "ACTIVE" });
+      if (u.includes("abc123:download")) return new Response(bytes);
+      return new Response("?", { status: 404 });
+    };
+    const origSetTimeout = globalThis.setTimeout;
+    (globalThis as { setTimeout: unknown }).setTimeout = ((fn: () => void) => origSetTimeout(fn, 0)) as unknown; // do not really wait 3 s
+    try {
+      const out = await run(f);
+      assert.equal(out.length, 4096);
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
+    assert.equal(calls.filter((c) => c === "/files/abc123").length, 2, "checked the file twice (processing, then ready)");
+    assert.equal(calls.at(-1), "/files/abc123:download?alt=media");
+  }
+  // no video in the answer: not charged (the caller settles only what was made), and the real reason is kept for the logs
+  {
+    const f: typeof fetch = async () => ok({ status: "failed", errors: [{ code: "type.googleapis.com/x", message: "blocked by safety policy" }], steps: [] });
+    await assert.rejects(run(f), (e: unknown) => e instanceof AppError && e.code === "VALIDATION_ERROR" && /safety/i.test(String(e.details)));
+  }
+  // out of quota, a wrong key, and a model that no longer exists each get their own message
+  {
+    await assert.rejects(run(async () => new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "quota" } }), { status: 429 })), (e: unknown) => e instanceof AppError && /out of credit/.test(e.message));
+    await assert.rejects(run(async () => new Response("{}", { status: 403 })), (e: unknown) => e instanceof AppError && /rejected our access/.test(e.message));
+    await assert.rejects(run(async () => new Response(JSON.stringify({ error: { message: "model not found" } }), { status: 404 })), (e: unknown) => e instanceof AppError && /did not return/.test(e.message) && /404/.test(String(e.details)));
+    await assert.rejects(run(async () => ok({ status: "completed", steps: [] })), (e: unknown) => e instanceof AppError && /did not return/.test(e.message));
+  }
+  // an unreadable answer is an error, not a crash
+  await assert.rejects(run(async () => new Response("<html>", { status: 200 })), (e: unknown) => e instanceof AppError);
+}
+
+main().then(omni).then(() => process.stdout.write("✓ video AI tests PASSED\n"));

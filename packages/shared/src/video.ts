@@ -3,16 +3,16 @@
  *
  * Two ways to make a video:
  *  - motion graphics: the carousel slides, animated and joined into one video (no AI, no cost)
- *  - AI clips: Veo makes each shot (paid, metered, with a hard per-video ceiling)
+ *  - AI clips: Google's Gemini Omni video model makes each shot (paid, metered, with a hard per-video ceiling)
  *
- * Veo is good at cinematic footage and bad at lettering, logos and numbers. So the model never draws words:
+ * The video model is good at cinematic footage and bad at lettering, logos and numbers. So the model never draws words:
  * on-screen text and the logo are burned in afterwards by ffmpeg, where they are exact.
  */
 import { COST_CAPS, CREDIT_DEFAULTS } from "./constants";
 
 // ---- engines, resolutions, prices -----------------------------------------------------------------------------
 
-export const VIDEO_ENGINES = ["veo-3.1-lite", "veo-3.1-fast", "veo-3.1-standard"] as const;
+export const VIDEO_ENGINES = ["gemini-omni-1.2-flash"] as const;
 export type VideoEngine = (typeof VIDEO_ENGINES)[number];
 export const VIDEO_RESOLUTIONS = ["720p", "1080p", "4k"] as const;
 export type VideoResolution = (typeof VIDEO_RESOLUTIONS)[number];
@@ -21,29 +21,23 @@ export type VideoRatio = (typeof VIDEO_RATIOS)[number];
 export const SHOT_SECONDS = [4, 6, 8] as const;
 export type ShotSeconds = (typeof SHOT_SECONDS)[number];
 export const MAX_SHOTS = 6;
-export const DEFAULT_ENGINE: VideoEngine = "veo-3.1-lite";
+export const DEFAULT_ENGINE: VideoEngine = "gemini-omni-1.2-flash";
 export const DEFAULT_RESOLUTION: VideoResolution = "720p";
 
 export const ENGINE_LABEL: Record<VideoEngine, string> = {
-  "veo-3.1-lite": "Veo 3.1 Lite",
-  "veo-3.1-fast": "Veo 3.1 Fast",
-  "veo-3.1-standard": "Veo 3.1 Standard",
+  "gemini-omni-1.2-flash": "Gemini Omni Flash",
 };
 export const ENGINE_BLURB: Record<VideoEngine, string> = {
-  "veo-3.1-lite": "Cheapest. Good for abstract, macro and texture work.",
-  "veo-3.1-fast": "Best balance: the sensible default for most posts.",
-  "veo-3.1-standard": "Highest quality, about 4 times the price of Fast at 720p. Short single shots only.",
+  "gemini-omni-1.2-flash": "Google's current video model: cinematic footage with its own sound. 1080p and 4K are upscaled from 720p.",
 };
 
 /**
- * USD per second of video by engine and resolution. A placeholder to be checked against Google's price page; the
- * same numbers are seeded into `ai_cost_table` (as "<engine>@<resolution>"), which is what the worker bills from.
- * `null` = that engine does not offer that resolution.
+ * USD per second of video by engine and resolution, from Google's price page (billed by output tokens: about 5,792
+ * tokens per second of 720p video at USD 12 per million). The same numbers are seeded into `ai_cost_table` (as
+ * "<engine>@<resolution>"), which is what the worker bills from. `null` = not offered.
  */
 export const VIDEO_PRICE_PER_SECOND: Record<VideoEngine, Record<VideoResolution, number | null>> = {
-  "veo-3.1-lite": { "720p": 0.05, "1080p": 0.08, "4k": null },
-  "veo-3.1-fast": { "720p": 0.1, "1080p": 0.12, "4k": 0.3 },
-  "veo-3.1-standard": { "720p": 0.4, "1080p": 0.4, "4k": 0.6 },
+  "gemini-omni-1.2-flash": { "720p": 0.07, "1080p": 0.105, "4k": 0.21 },
 };
 
 /** The cost-table id for an engine at a resolution. */
@@ -116,7 +110,7 @@ export function estimateVideo(a: {
     credits: usdToVideoCredits(totalUsd),
     inr: Math.round(totalUsd * USD_TO_INR * 100) / 100,
     overCeiling: round((a.alreadySpentUsd ?? 0) + totalUsd) > VIDEO_CEILING_USD,
-    minutes: Math.max(1, Math.ceil((todo.length * (a.engine === "veo-3.1-standard" ? 210 : a.engine === "veo-3.1-fast" ? 120 : 90) + 45) / 60)),
+    minutes: Math.max(1, Math.ceil((todo.length * 90 + 45) / 60)),
   };
 }
 
@@ -230,7 +224,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: handheld with subtle instability in the problem shots, locked-off on a slow push-in for the resolution shot. Composition: medium and close shots, subject off-centre. Lens: 35mm, shallow depth of field. Ambiance: harsh overhead light in the problem beats, soft directional window light in the resolution beat.",
     avoid: `${NO_TEXT}, stock-photo smiling, thumbs up, handshakes, cartoon, 3D render, lens flares`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 6,
     wantsVoiceover: true,
@@ -243,7 +237,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: slow dolly and gentle tracking moves, never static. Composition: wide establishing, then medium, then close on hands and surfaces. Lens: 35mm and 50mm, shallow depth of field. Ambiance: real daylight, mixed practical lighting. Documentary realism, unposed.",
     avoid: `${NO_TEXT}, posed corporate stock footage, forced smiles, boardroom applause, cartoon, 3D render`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 4,
     wantsVoiceover: true,
@@ -256,7 +250,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: slow continuous camera drift and gentle orbit. Composition: full-frame abstraction with real depth layers. Lens: macro and wide-angle, heavy foreground bokeh. Subject matter: light trails, particulate motion, fine geometric line-work, luminous nodes connecting through dark space. Ambiance: dark field, controlled bloom, one dominant light source.",
     avoid: `${NO_TEXT}, people, hands, faces, recognisable products, cartoon, cheesy hologram interfaces, rainbow neon, glitch effects`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 4,
     wantsVoiceover: true,
@@ -269,7 +263,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: point-of-view and over-the-shoulder framing, subtle handheld movement, camera at eye level. Composition: hands and forearms in frame, the environment beyond them soft. Lens: 28mm wide, shallow depth of field. Ambiance: early-morning or late-evening directional light, warm lamp against cool ambient. Faces are out of frame or turned away throughout.",
     avoid: `${NO_TEXT}, direct-to-camera faces, identifiable portraits, stock-photo posing, cartoon, 3D render`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 4,
     wantsVoiceover: true,
@@ -282,7 +276,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: very slow push-in and lateral drift, almost still. Composition: extreme macro filling the frame, razor-thin plane of focus. Lens: macro, dramatic raking light across the surface. Ambiance: dark surround, single hard light source, visible dust motes.",
     avoid: `${NO_TEXT}, whole objects, wide shots, people, faces, cartoon, 3D render, plastic-looking CGI`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 4,
     wantsVoiceover: false,
@@ -295,7 +289,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: locked-off tripod framing with time-lapse motion inside the frame, subtle parallax only. Composition: consistent wide-to-medium framing across shots so the space is recognisably the same. Lens: 35mm, deep focus. Ambiance: light shifting across the scene as time passes, from cold overhead to warm low-angle.",
     avoid: `${NO_TEXT}, wild camera moves, location changes between shots, people looking at camera, cartoon, 3D render`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 6,
     wantsVoiceover: true,
@@ -308,7 +302,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: bold decisive camera move: a fast push-in, a sharp crane rise, or a hard tracking move. Composition: strong central or rule-of-thirds framing with real negative space. Lens: anamorphic feel, shallow depth of field. Ambiance: high contrast, one strong light source.",
     avoid: `${NO_TEXT}, rapid strobing cuts, shaky cam, cartoon, 3D render, cheap action-trailer clichés, lens flares`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 2,
     defaultSeconds: 4,
     wantsVoiceover: false,
@@ -321,7 +315,7 @@ export const VIDEO_TYPES: readonly VideoType[] = [
     direction:
       "Cinematography: slow dolly-in past foreground objects toward the product. Composition: the screen or label is present but never the focal plane, deliberately defocused. Lens: 50mm, very shallow depth of field, its glow as a practical light source on nearby surfaces.",
     avoid: `${NO_TEXT}, sharp readable interfaces, fake dashboards, charts, app screenshots, cartoon, 3D render, floating holograms`,
-    defaultEngine: "veo-3.1-lite",
+    defaultEngine: "gemini-omni-1.2-flash",
     defaultShots: 3,
     defaultSeconds: 4,
     wantsVoiceover: true,

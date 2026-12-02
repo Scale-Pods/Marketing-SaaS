@@ -19,6 +19,7 @@
     "soak:render": "tsx scripts/soak-render.mts",
     "sample:video": "tsx scripts/sample-video.mts",
     "smoke:video": "tsx --env-file-if-exists=.env.local scripts/smoke-video.mts",
+    "smoke:video:real": "tsx --env-file-if-exists=.env.local scripts/smoke-video-real.mts",
     "smoke:carousel": "tsx --env-file-if-exists=.env.local scripts/smoke-carousel.mts"
   },
   "dependencies": {

@@ -5,6 +5,7 @@ import {
   buildShotPrompt,
   carouselOutlineSchema,
   estimateVideo,
+  videoCostModel,
   getVideoType,
   isVoice,
   DEFAULT_VOICE,
@@ -157,7 +158,9 @@ export function videoGenerateHandler(d: MediaDeps): Handler {
     try {
       const voiceNeeded = v.voiceover && Boolean(v.voice_script) && !audio.voice_path;
       const musicNeeded = v.music && !audio.music_path;
-      const est = estimateVideo({ engine, resolution, shots: shots.map((s) => ({ seconds: s.seconds, status: s.status })), voiceover: voiceNeeded, music: musicNeeded, alreadySpentUsd: v.cost_usd });
+      // The price comes from the database's cost table (the same one the screen and the billing use), not a constant.
+      const rateOverride = (await d.video.costs.get(videoCostModel(engine, resolution))).usdPerUnit;
+      const est = estimateVideo({ engine, resolution, shots: shots.map((s) => ({ seconds: s.seconds, status: s.status })), voiceover: voiceNeeded, music: musicNeeded, alreadySpentUsd: v.cost_usd, rateOverride });
       const done = () => shots.filter((s) => s.status === "done").length;
       const report = async (stage: string) => {
         await d.store.progress(v.id, job.org_id, { done: done(), total, stage });
@@ -295,7 +298,7 @@ export function videoMotionHandler(d: MediaDeps & { renderer: CarouselRenderer }
       let paid = { usd: 0, credits: 0 };
       if (v.voiceover || v.music) {
         const script = v.voice_script || scriptFromOutline(slides);
-        const est = estimateVideo({ engine: "veo-3.1-lite", resolution: "720p", shots: [], voiceover: v.voiceover, music: v.music, alreadySpentUsd: v.cost_usd });
+        const est = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots: [], voiceover: v.voiceover, music: v.music, alreadySpentUsd: v.cost_usd });
         try {
           paid = await runVideo(d.video, { orgId: job.org_id, userId: job.created_by, jobId: job.id, estimateUsd: est.totalUsd, alreadySpentUsd: v.cost_usd }, async (spend) => {
             spendRef = spend;

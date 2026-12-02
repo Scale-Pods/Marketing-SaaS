@@ -127,7 +127,7 @@ export async function runJob(d: RunnerDeps, args: RunArgs, handler: Handler): Pr
       code = "PROVIDER_ERROR";
       message = "The service we depend on did not respond after several tries. Nothing was charged. Please try again later.";
     }
-    log.error("job failed", { ...ctxLog, code, error: e instanceof Error ? e.message : String(e) });
+    log.error("job failed", { ...ctxLog, code, error: e instanceof Error ? e.message : String(e), ...(e instanceof AppError && typeof e.details === "string" ? { detail: e.details } : {}) });
     await store.markFailed(job.id, code, message);
     await store.releaseCredits(job.org_id, job.id);
     return "failed";

@@ -27,7 +27,7 @@ create table public.video_jobs (
   topic text not null check (length(topic) between 1 and 1000),
   platform text not null check (platform in ('instagram', 'linkedin', 'facebook', 'x', 'youtube')),
   aspect_ratio text not null default '9:16' check (aspect_ratio in ('9:16', '16:9', '4:5', '1:1')),
-  engine text check (engine is null or engine in ('veo-3.1-lite', 'veo-3.1-fast', 'veo-3.1-standard')),
+  engine text check (engine is null or engine in ('gemini-omni-1.2-flash')),
   resolution text check (resolution is null or resolution in ('720p', '1080p', '4k')),
   -- motion mode: the carousel whose slides become the video
   carousel_job_id uuid references public.carousel_jobs(id) on delete set null,
@@ -290,19 +290,14 @@ grant execute on function public.start_video_job(text, uuid, uuid, uuid, jsonb) 
 grant execute on function public.save_video_to_content(uuid) to authenticated;
 
 -- ------------------------------------------------------------------------------
--- Prices (placeholders: check against Google's price page before launch).
+-- Prices (video from Google's price page, Dec 2026: output tokens at USD 12 per million, about 5,792 tokens per second of 720p).
 -- Video: USD per second, one row per engine at each resolution it offers ("<engine>@<resolution>").
 -- Audio: the voiceover is priced per 1k tokens (a fraction of a cent for a short script); music is a flat price per clip.
 -- ------------------------------------------------------------------------------
 insert into public.ai_cost_table (model, provider, capability, unit, usd_per_unit) values
-  ('veo-3.1-lite@720p', 'google', 'video', 'per_second', 0.05),
-  ('veo-3.1-lite@1080p', 'google', 'video', 'per_second', 0.08),
-  ('veo-3.1-fast@720p', 'google', 'video', 'per_second', 0.10),
-  ('veo-3.1-fast@1080p', 'google', 'video', 'per_second', 0.12),
-  ('veo-3.1-fast@4k', 'google', 'video', 'per_second', 0.30),
-  ('veo-3.1-standard@720p', 'google', 'video', 'per_second', 0.40),
-  ('veo-3.1-standard@1080p', 'google', 'video', 'per_second', 0.40),
-  ('veo-3.1-standard@4k', 'google', 'video', 'per_second', 0.60),
+  ('gemini-omni-1.2-flash@720p', 'google', 'video', 'per_second', 0.07),
+  ('gemini-omni-1.2-flash@1080p', 'google', 'video', 'per_second', 0.105),
+  ('gemini-omni-1.2-flash@4k', 'google', 'video', 'per_second', 0.21),
   ('gemini-2.5-flash-preview-tts', 'google', 'speech', 'per_1k_tokens', 0.01),
   ('lyria-3-clip-preview', 'google', 'music', 'per_clip', 0.04)
 on conflict (model) do nothing;

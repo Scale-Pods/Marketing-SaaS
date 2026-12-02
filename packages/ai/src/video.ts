@@ -45,14 +45,16 @@ const MAX_WAIT_MS = 10 * 60_000;
 /** Turn a provider error into a message a customer can act on (out of credit is a different fix from try again). */
 export function describeVideoFailure(e: unknown): AppError {
   const msg = e instanceof Error ? e.message : String(e);
+  // The real reason goes in `details` (logged by the worker, never shown to the customer).
+  const why = msg.replace(/\s+/g, " ").slice(0, 300);
   if (/QUOTA_EXCEEDED|RESOURCE_EXHAUSTED|billing|insufficient/i.test(msg))
-    return new AppError("PROVIDER_ERROR", "The video service is out of credit. Nothing more was charged to you. Please tell your workspace owner.", 502);
+    return new AppError("PROVIDER_ERROR", "The video service is out of credit. Nothing more was charged to you. Please tell your workspace owner.", 502, why);
   if (/AUTH_FAILED|API_KEY_INVALID|PERMISSION_DENIED/i.test(msg))
-    return new AppError("PROVIDER_ERROR", "The video service rejected our access. Nothing more was charged to you. We have been told.", 502);
+    return new AppError("PROVIDER_ERROR", "The video service rejected our access. Nothing more was charged to you. We have been told.", 502, why);
   if (/SAFETY|blocked|policy|PROHIBITED/i.test(msg))
-    return new AppError("VALIDATION_ERROR", "The video service refused this shot under its safety rules. Change the scene and try again.", 422);
-  if (/TIMEOUT/i.test(msg)) return new AppError("PROVIDER_ERROR", "This shot took too long and was stopped. You were not charged for it. Please try again.", 504);
-  return new AppError("PROVIDER_ERROR", "The video service did not return this shot. You were not charged for it. Please try again.", 502);
+    return new AppError("VALIDATION_ERROR", "The video service refused this shot under its safety rules. Change the scene and try again.", 422, why);
+  if (/TIMEOUT/i.test(msg)) return new AppError("PROVIDER_ERROR", "This shot took too long and was stopped. You were not charged for it. Please try again.", 504, why);
+  return new AppError("PROVIDER_ERROR", "The video service did not return this shot. You were not charged for it. Please try again.", 502, why);
 }
 
 /** Make one clip: start, poll (up to 10 minutes), download. Throws a customer-readable AppError. */

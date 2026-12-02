@@ -28,7 +28,7 @@ export interface VideoRow {
   topic: string;
   platform: string;
   aspect_ratio: "9:16" | "16:9" | "4:5" | "1:1";
-  engine: "veo-3.1-lite" | "veo-3.1-fast" | "veo-3.1-standard" | null;
+  engine: "gemini-omni-1.2-flash" | null;
   resolution: "720p" | "1080p" | "4k" | null;
   carousel_job_id: string | null;
   shots: VideoShotRow[];

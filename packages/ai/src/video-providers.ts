@@ -2,12 +2,8 @@ import type { ClipRequest, MusicProvider, SpeechProvider, VideoProvider } from "
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
 
-/** The API's model names for each engine (preview builds). */
-const VEO_MODEL: Record<string, string> = {
-  "veo-3.1-standard": "veo-3.1-generate-preview",
-  "veo-3.1-fast": "veo-3.1-fast-generate-preview",
-  "veo-3.1-lite": "veo-3.1-lite-generate-preview",
-};
+/** Video engines this provider knows (Gemini Omni; the Veo preview models were shut down on 2026-10-22). */
+const OMNI_MODELS = new Set<string>(["gemini-omni-1.2-flash"]);
 const TTS_MODEL = "gemini-2.5-flash-preview-tts";
 const MUSIC_MODEL = "lyria-3-clip-preview";
 const PCM = { rate: 24_000, channels: 1, bits: 16 };
@@ -21,44 +17,123 @@ function classify(status: number, body: string): string {
   return `${status}: ${b}`;
 }
 
-/** Veo through the Gemini API. The key travels in a header only, never in a URL or a log. */
+/**
+ * Gemini Omni video through the Interactions API (Veo 3.1's preview models were shut down on 2026-10-22).
+ * The request is one call that returns the finished video (inline, or a file to fetch), not a start-then-poll operation. To keep
+ * the same start / poll / download shape as every other provider, `start` launches the call in the background and `poll` reports
+ * when it settled. The key travels in a header only, never in a URL or a log.
+ */
+type Settled = { state: "pending" } | { state: "ok"; bytes: Uint8Array } | { state: "error"; message: string };
+
+interface VideoPart {
+  data?: string;
+  uri?: string;
+}
+
+/** Find the first video part in an interaction (`steps[].content[]`, with a defensive deep search for other layouts). */
+function findVideoPart(body: unknown): VideoPart | undefined {
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [body];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node !== "object" || seen.has(node)) continue;
+    seen.add(node);
+    const o = node as Record<string, unknown>;
+    const mime = typeof o.mime_type === "string" ? o.mime_type : typeof o.mimeType === "string" ? o.mimeType : "";
+    if (o.type === "video" || mime.startsWith("video/")) {
+      const data = typeof o.data === "string" && o.data.length > 1024 ? o.data : undefined;
+      const uri = typeof o.uri === "string" ? o.uri : undefined;
+      if (data || uri) return { data, uri };
+    }
+    for (const v of Object.values(o)) if (v && typeof v === "object") stack.push(v);
+  }
+  return undefined;
+}
+
+/** What the service said when it made no video: its error list, or the status. Never the key, never user text. */
+function describeNoVideo(body: unknown): string {
+  const b = body as { status?: string; errors?: { code?: string; message?: string }[]; error?: { message?: string } };
+  const errs = (b.errors ?? []).map((e) => `${e.code ?? ""} ${e.message ?? ""}`.trim()).filter(Boolean);
+  if (b.error?.message) errs.push(b.error.message);
+  return classify(200, `status=${b.status ?? "unknown"} ${errs.join("; ")}`.slice(0, 300));
+}
+
 export function googleVideoProvider(apiKey: string, fetchImpl: typeof fetch = fetch): VideoProvider {
-  const headers = { "x-goog-api-key": apiKey, "Content-Type": "application/json" };
+  const jobs = new Map<string, Settled>();
+  let n = 0;
+
+  async function fetchFile(uri: string, signal: AbortSignal): Promise<Uint8Array> {
+    // A file is ready when its state is ACTIVE; the download link is only good after that.
+    const id = /files\/([A-Za-z0-9_-]+)/.exec(uri)?.[1];
+    if (id) {
+      for (let i = 0; i < 60; i++) {
+        const r = await fetchImpl(`${API}/files/${id}`, { headers: { "x-goog-api-key": apiKey }, signal });
+        if (!r.ok) throw new Error(classify(r.status, await r.text()));
+        const state = ((await r.json()) as { state?: string }).state;
+        if (!state || state === "ACTIVE") break;
+        if (state === "FAILED") throw new Error("the video file could not be prepared");
+        await new Promise((res) => setTimeout(res, 3000));
+      }
+    }
+    const res = await fetchImpl(uri.includes("alt=media") ? uri : `${uri}${uri.includes("?") ? "&" : "?"}alt=media`, { headers: { "x-goog-api-key": apiKey }, redirect: "follow", signal });
+    if (!res.ok) throw new Error(`download failed (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async function run(req: ClipRequest): Promise<Uint8Array> {
+    const signal = AbortSignal.timeout(8 * 60_000);
+    if (!OMNI_MODELS.has(req.engine)) throw new Error(`Unknown engine ${req.engine}`);
+    const prompt = req.negative ? `${req.prompt}\n\nDo not include: ${req.negative}.` : req.prompt;
+    const res = await fetchImpl(`${API}/interactions`, {
+      method: "POST",
+      headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: req.engine,
+        input: prompt,
+        response_format: { type: "video", aspect_ratio: req.aspectRatio, resolution: req.resolution, duration: `${req.seconds}s`, delivery: "uri" },
+      }),
+      signal,
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(classify(res.status, text));
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new Error("the video service sent something we could not read");
+    }
+    const part = findVideoPart(body);
+    if (!part) throw new Error(describeNoVideo(body));
+    if (part.data) return new Uint8Array(Buffer.from(part.data, "base64"));
+    return fetchFile(part.uri!, signal);
+  }
+
   return {
-    async start(req: ClipRequest, signal) {
-      const model = VEO_MODEL[req.engine];
-      if (!model) throw new Error(`Unknown engine ${req.engine}`);
-      const prompt = req.negative ? `${req.prompt}\n\nDo not include: ${req.negative}.` : req.prompt;
-      const res = await fetchImpl(`${API}/models/${model}:predictLongRunning`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: { aspectRatio: req.aspectRatio, resolution: req.resolution, durationSeconds: Number(req.seconds), personGeneration: "allow_all" },
-        }),
-        signal,
-      });
-      if (!res.ok) throw new Error(classify(res.status, await res.text()));
-      const body = (await res.json()) as { name?: string };
-      if (!body.name) throw new Error("the video service returned no operation");
-      return body.name;
+    async start(req) {
+      const id = `omni-${++n}-${Date.now()}`;
+      jobs.set(id, { state: "pending" });
+      run(req).then(
+        (bytes) => jobs.set(id, { state: "ok", bytes }),
+        (e) => jobs.set(id, { state: "error", message: e instanceof Error ? e.message : String(e) }),
+      );
+      return id;
     },
-    async poll(operation, signal) {
-      const res = await fetchImpl(`${API}/${operation}`, { headers: { "x-goog-api-key": apiKey }, signal });
-      if (!res.ok) throw new Error(classify(res.status, await res.text()));
-      const b = (await res.json()) as {
-        done?: boolean;
-        error?: { code?: number; message?: string };
-        response?: { generateVideoResponse?: { generatedSamples?: { video?: { uri?: string } }[] } };
-      };
-      if (b.error) return { done: true, error: classify(b.error.code ?? 500, b.error.message ?? "failed") };
-      if (!b.done) return { done: false };
-      return { done: true, uri: b.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri };
+    async poll(operation) {
+      const j = jobs.get(operation);
+      if (!j) return { done: true, error: "the video request was lost (the worker restarted)" };
+      if (j.state === "pending") return { done: false };
+      if (j.state === "error") {
+        jobs.delete(operation);
+        return { done: true, error: j.message };
+      }
+      return { done: true, uri: `memory:${operation}` };
     },
-    async download(uri, signal) {
-      const res = await fetchImpl(uri, { headers: { "x-goog-api-key": apiKey }, redirect: "follow", signal });
-      if (!res.ok) throw new Error(`download failed (${res.status})`);
-      return new Uint8Array(await res.arrayBuffer());
+    async download(uri) {
+      const id = uri.replace(/^memory:/, "");
+      const j = jobs.get(id);
+      jobs.delete(id);
+      if (!j || j.state !== "ok") throw new Error("the finished video is no longer available");
+      return j.bytes;
     },
   };
 }

@@ -59,10 +59,8 @@ export const MODELS: readonly ModelInfo[] = [
     acceptsReferenceImage: true,
   },
   // Video: prices are per second and depend on the resolution, so the cost table holds "<id>@<resolution>" rows
-  // (see videoCostModel in @growth-os/shared). The Veo ids here are the engines customers choose between.
-  { id: "veo-3.1-lite", provider: "google", capability: "video", label: "Veo 3.1 Lite", maxSeconds: 8, aspectRatios: ["9:16", "16:9"] },
-  { id: "veo-3.1-fast", provider: "google", capability: "video", label: "Veo 3.1 Fast", maxSeconds: 8, aspectRatios: ["9:16", "16:9"] },
-  { id: "veo-3.1-standard", provider: "google", capability: "video", label: "Veo 3.1 Standard", maxSeconds: 8, aspectRatios: ["9:16", "16:9"] },
+  // (see videoCostModel in @growth-os/shared). Veo 3.1 preview models were shut down by Google on 2026-10-22.
+  { id: "gemini-omni-1.2-flash", provider: "google", capability: "video", label: "Gemini Omni Flash", maxSeconds: 15, aspectRatios: ["9:16", "16:9"] },
 ];
 
 /** The default image model: the cheapest one. */

@@ -97,7 +97,7 @@ async function getObject(k: string) {
 try {
   // 1. Storyboard
   const bal0 = await balance();
-  const sb = await start("video.storyboard", { topic: "Why fresh roasted coffee tastes better", platform: "instagram", video_type: "problem-fix", aspect_ratio: "9:16", engine: "veo-3.1-lite", resolution: "720p", shot_count: 3, seconds: 4, voiceover: true, voice_id: "Charon", music: true, estimate_usd: 0.65 });
+  const sb = await start("video.storyboard", { topic: "Why fresh roasted coffee tastes better", platform: "instagram", video_type: "problem-fix", aspect_ratio: "9:16", engine: "gemini-omni-1.2-flash", resolution: "720p", shot_count: 3, seconds: 4, voiceover: true, voice_id: "Charon", music: true, estimate_usd: 0.65 });
   const js = await waitJob(sb.job_id);
   const v1 = await video(sb.row_id);
   check("storyboard finishes and is ready for review", js?.status === "done" && v1.status === "draft_ready", js?.error_message ?? v1.error_message ?? "timed out: is the worker running with VIDEO_PROVIDER=fake?");

@@ -47,7 +47,7 @@ const shotRow = (idx: number, over: Partial<VideoShotRow> = {}): VideoShotRow =>
 function videoRow(over: Partial<VideoRow> = {}): VideoRow {
   return {
     id: "video-1", org_id: ORG, brand_id: BRAND, job_id: "job-1", status: "generating", mode: "clips", video_type: "problem-fix", topic: "Better coffee", platform: "instagram",
-    aspect_ratio: "9:16", engine: "veo-3.1-lite", resolution: "720p", carousel_job_id: null, shots: [0, 1, 2].map((i) => shotRow(i)), voiceover: false, voice_id: null, voice_script: null,
+    aspect_ratio: "9:16", engine: "gemini-omni-1.2-flash", resolution: "720p", carousel_job_id: null, shots: [0, 1, 2].map((i) => shotRow(i)), voiceover: false, voice_id: null, voice_script: null,
     music: false, music_prompt: null, audio: {}, outputs: {}, estimated_usd: 0.6, cost_usd: 0, cost_credits: 0, created_by: "u", ...over,
   };
 }
@@ -104,7 +104,7 @@ function memObjects(): ObjectStore & { files: Map<string, Buffer> } {
   return { files, get: async (k) => files.get(k) ?? Promise.reject(new AppError("NOT_FOUND", "missing", 404)), put: async (k, b) => void files.set(k, b), signedGet: async (k) => k };
 }
 
-const prices: Record<string, number> = { "veo-3.1-lite@720p": 0.05, "gemini-2.5-flash-preview-tts": 0.01, "lyria-3-clip-preview": 0.04 };
+const prices: Record<string, number> = { "gemini-omni-1.2-flash@720p": 0.05, "gemini-2.5-flash-preview-tts": 0.01, "lyria-3-clip-preview": 0.04 };
 function videoDeps(opts: { failOnCall?: number[] } = {}) {
   const log: string[] = [];
   const usage: UsageRecord[] = [];
@@ -193,7 +193,7 @@ async function main() {
       assert.deepEqual(size, { width: 720, height: 1280 });
       const clips: Buffer[] = [];
       for (const seconds of [4, 4, 4] as const) {
-        const op = await provider.start({ engine: "veo-3.1-lite", resolution: "720p", prompt: scene, negative: "", aspectRatio: "9:16", seconds });
+        const op = await provider.start({ engine: "gemini-omni-1.2-flash", resolution: "720p", prompt: scene, negative: "", aspectRatio: "9:16", seconds });
         let uri: string | undefined;
         for (let i = 0; i < 4 && !uri; i++) uri = (await provider.poll(op)).uri;
         clips.push(Buffer.from(await provider.download(uri!)));
@@ -312,7 +312,7 @@ async function main() {
         async render(a) {
           const slides = [];
           for (const _s of a.outline) {
-            const op = await provider.start({ engine: "veo-3.1-lite", resolution: "720p", prompt: scene, negative: "", aspectRatio: "16:9", seconds: 4 });
+            const op = await provider.start({ engine: "gemini-omni-1.2-flash", resolution: "720p", prompt: scene, negative: "", aspectRatio: "16:9", seconds: 4 });
             let uri: string | undefined;
             for (let i = 0; i < 4 && !uri; i++) uri = (await provider.poll(op)).uri;
             slides.push({ png: Buffer.from("x"), mp4: Buffer.from(await provider.download(uri!)) });
