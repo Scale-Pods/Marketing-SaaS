@@ -3,13 +3,15 @@
 import { useState, useTransition } from "react";
 import { Bell, Mail, Save } from "lucide-react";
 import { Card } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import {
-  saveNotificationPrefs,
-  type NotificationPref,
-} from "./pending-actions";
+import { saveNotificationPrefsAction } from "@/app/notifications/actions";
+
+export interface NotificationPref {
+  type: string;
+  inApp: boolean;
+  email: boolean;
+}
 
 const NOTIFICATION_TYPES: {
   type: string;
@@ -19,7 +21,7 @@ const NOTIFICATION_TYPES: {
   {
     type: "assigned_for_review",
     label: "Assigned for review",
-    description: "When a teammate assigns a post to you for approval.",
+    description: "When a teammate sends a post for your approval.",
   },
   {
     type: "approved",
@@ -35,6 +37,11 @@ const NOTIFICATION_TYPES: {
     type: "mentioned",
     label: "Mentioned",
     description: "When someone mentions you in a review comment.",
+  },
+  {
+    type: "comment",
+    label: "New comment",
+    description: "When someone comments on a post you sent for review.",
   },
   {
     type: "post_published",
@@ -63,27 +70,31 @@ const NOTIFICATION_TYPES: {
   },
 ];
 
-export function NotificationSettingsView() {
+interface NotificationSettingsViewProps {
+  /** What the person has saved so far. Anything not saved is on (in the app and by email). */
+  initialPrefs: NotificationPref[];
+  /** Whether email is switched off for the whole account (Settings > profile). */
+  emailOffForAccount?: boolean;
+}
+
+export function NotificationSettingsView({ initialPrefs, emailOffForAccount = false }: NotificationSettingsViewProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
   const [prefs, setPrefs] = useState<NotificationPref[]>(() =>
-    NOTIFICATION_TYPES.map((t) => ({
-      type: t.type,
-      inApp: true,
-      email: false,
-    })),
+    NOTIFICATION_TYPES.map((t) => {
+      const saved = initialPrefs.find((p) => p.type === t.type);
+      return { type: t.type, inApp: saved?.inApp ?? true, email: saved?.email ?? true };
+    }),
   );
 
-  function toggleInApp(type: string) {
-    setPrefs((prev) =>
-      prev.map((p) => (p.type === type ? { ...p, inApp: !p.inApp } : p)),
-    );
+  function toggle(type: string, key: "inApp" | "email") {
+    setPrefs((prev) => prev.map((p) => (p.type === type ? { ...p, [key]: !p[key] } : p)));
   }
 
   function handleSave() {
     startTransition(async () => {
-      const res = await saveNotificationPrefs(prefs);
+      const res = await saveNotificationPrefsAction({ prefs });
       if (!res.ok) notify(res.error.message, "error");
       else notify("Preferences saved", "success");
     });
@@ -97,7 +108,7 @@ export function NotificationSettingsView() {
             Notification preferences
           </h2>
           <p className="text-xs text-muted-foreground">
-            Choose which events notify you inside the app.
+            Choose which events notify you in the app and which also reach you by email.
           </p>
         </div>
 
@@ -112,10 +123,17 @@ export function NotificationSettingsView() {
         </Button>
       </div>
 
+      {emailOffForAccount && (
+        <p role="note" className="rounded-xl border border-glass-border bg-panel/60 p-3 text-xs text-muted-foreground">
+          Email notifications are switched off for your whole account, so no emails are sent whatever you choose below.
+        </p>
+      )}
+
       <div className="space-y-2">
         {NOTIFICATION_TYPES.map((item) => {
           const pref = prefs.find((p) => p.type === item.type);
           const inApp = pref?.inApp ?? true;
+          const email = pref?.email ?? true;
 
           return (
             <div
@@ -137,7 +155,7 @@ export function NotificationSettingsView() {
                   role="switch"
                   aria-checked={inApp}
                   aria-label={`In-app notifications for ${item.label}`}
-                  onClick={() => toggleInApp(item.type)}
+                  onClick={() => toggle(item.type, "inApp")}
                   className={`inline-flex min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     inApp
                       ? "border-primary/40 bg-primary/15 text-primary"
@@ -151,14 +169,17 @@ export function NotificationSettingsView() {
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={false}
-                  disabled
-                  aria-label={`Email notifications for ${item.label} (coming soon)`}
-                  className="inline-flex min-h-[36px] cursor-not-allowed items-center gap-2 rounded-xl border border-glass-border bg-background/40 px-3 py-1.5 text-xs text-muted-foreground opacity-60"
+                  aria-checked={email}
+                  aria-label={`Email notifications for ${item.label}`}
+                  onClick={() => toggle(item.type, "email")}
+                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    email
+                      ? "border-primary/40 bg-primary/15 text-primary"
+                      : "border-glass-border bg-background/60 text-muted-foreground"
+                  }`}
                 >
                   <Mail className="h-3.5 w-3.5" />
-                  <span>Email</span>
-                  <Badge tone="grey">Coming soon</Badge>
+                  Email: {email ? "On" : "Off"}
                 </button>
               </div>
             </div>

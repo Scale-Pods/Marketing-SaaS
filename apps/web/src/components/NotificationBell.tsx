@@ -7,7 +7,7 @@ import { formatDistanceToNow } from "date-fns";
 import type { NotificationRow } from "@growth-os/db";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/Toast";
-import { markAllRead } from "@/components/notifications/pending-actions";
+import { markAllNotificationsReadAction } from "@/app/notifications/actions";
 
 export interface NotificationItem {
   id: string;
@@ -97,7 +97,7 @@ export function NotificationBell({
   function handleMarkAll() {
     onMarkAllRead?.();
     startTransition(async () => {
-      const res = await markAllRead();
+      const res = await markAllNotificationsReadAction();
       if (!res.ok) notify(res.error.message, "error");
       else notify("Marked all as read", "success");
     });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import {
   CheckCircle2,
@@ -16,10 +17,13 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { approveContent, sendBackContent } from "./pending-actions";
+import { decideReviewAction } from "@/app/review/actions";
 import {
   ReviewPreviewModal,
+  type ReviewAccess,
+  type ReviewCommentItem,
   type ReviewContentItem,
+  type Reviewer,
 } from "./ReviewPreviewModal";
 
 interface ReviewViewProps {
@@ -27,6 +31,11 @@ interface ReviewViewProps {
   defaultBrandId: string | null;
   items: ReviewContentItem[];
   signedUrls: Record<string, string>;
+  /** The signed-in person, what they may do here, and who can be asked to review. */
+  me: string;
+  access: ReviewAccess;
+  reviewers: Reviewer[];
+  commentsByItem: Record<string, ReviewCommentItem[]>;
 }
 
 const PLATFORMS = ["all", "instagram", "linkedin", "facebook", "x", "youtube"] as const;
@@ -58,7 +67,12 @@ export function ReviewView({
   defaultBrandId,
   items,
   signedUrls,
+  me,
+  access,
+  reviewers,
+  commentsByItem,
 }: ReviewViewProps) {
+  const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
@@ -69,7 +83,9 @@ export function ReviewView({
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [previewItem, setPreviewItem] = useState<ReviewContentItem | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  // Always the latest copy of the item, so the preview shows its new status after a refresh.
+  const previewItem = items.find((i) => i.id === previewId) ?? null;
 
   const brandName =
     brands.find((b) => b.id === selectedBrandId)?.name ?? "Brand";
@@ -101,26 +117,35 @@ export function ReviewView({
     );
   }
 
-  function handleBulkApprove() {
+  // Only items that are waiting for review can be decided; the database checks everything else again.
+  const inReviewIds = selectedIds.filter((id) => items.find((i) => i.id === id)?.status === "in_review");
+  const canDecide = access.level >= 3;
+
+  function decide(decision: "approve" | "send_back") {
     startTransition(async () => {
-      const res = await approveContent(selectedIds);
-      if (!res.ok) notify(res.error.message, "error");
-      else {
-        setSelectedIds([]);
-        notify("Approved selected posts", "success");
+      const res = await decideReviewAction({ itemIds: inReviewIds, decision });
+      if (!res.ok) {
+        notify(res.error.message, "error");
+        return;
       }
+      const verb = decision === "approve" ? "Approved" : "Sent back";
+      if (res.data.failedCount > 0) {
+        const why = res.data.results.find((r) => !r.ok)?.error ?? "";
+        notify(`${verb} ${res.data.done}. ${res.data.failedCount} could not be changed: ${why}`, "error");
+      } else {
+        notify(`${verb} ${res.data.done} ${res.data.done === 1 ? "post" : "posts"}`, "success");
+      }
+      setSelectedIds([]);
+      router.refresh();
     });
   }
 
+  function handleBulkApprove() {
+    decide("approve");
+  }
+
   function handleBulkSendBack() {
-    startTransition(async () => {
-      const res = await sendBackContent(selectedIds);
-      if (!res.ok) notify(res.error.message, "error");
-      else {
-        setSelectedIds([]);
-        notify("Sent back selected posts", "success");
-      }
-    });
+    decide("send_back");
   }
 
   return (
@@ -207,12 +232,18 @@ export function ReviewView({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5">
             <span className="text-xs font-semibold text-foreground">
               {selectedIds.length} selected
+              {inReviewIds.length !== selectedIds.length && (
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  ({inReviewIds.length} waiting for review)
+                </span>
+              )}
             </span>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 onClick={handleBulkApprove}
                 loading={isPending}
+                disabled={!canDecide || inReviewIds.length === 0}
                 className="min-h-[40px]"
               >
                 <CheckCircle2 className="mr-1.5 h-4 w-4" />
@@ -222,7 +253,7 @@ export function ReviewView({
                 type="button"
                 variant="ghost"
                 onClick={handleBulkSendBack}
-                disabled={isPending}
+                disabled={isPending || !canDecide || inReviewIds.length === 0}
                 className="min-h-[40px]"
               >
                 <RotateCcw className="mr-1.5 h-4 w-4" />
@@ -270,7 +301,7 @@ export function ReviewView({
 
                   <button
                     type="button"
-                    onClick={() => setPreviewItem(item)}
+                    onClick={() => setPreviewId(item.id)}
                     className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     {item.type === "caption" ? (
@@ -305,7 +336,7 @@ export function ReviewView({
 
                 <button
                   type="button"
-                  onClick={() => setPreviewItem(item)}
+                  onClick={() => setPreviewId(item.id)}
                   className="space-y-2.5 p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -341,7 +372,12 @@ export function ReviewView({
         item={previewItem}
         brandName={brandName}
         signedUrls={signedUrls}
-        onClose={() => setPreviewItem(null)}
+        comments={previewItem ? commentsByItem[previewItem.id] ?? [] : []}
+        me={me}
+        access={access}
+        reviewers={reviewers}
+        onChanged={() => router.refresh()}
+        onClose={() => setPreviewId(null)}
       />
     </div>
   );

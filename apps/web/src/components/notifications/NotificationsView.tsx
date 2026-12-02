@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { markAllRead, markRead } from "./pending-actions";
+import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/notifications/actions";
 
 interface NotificationsViewProps {
   notifications: NotificationRow[];
@@ -45,7 +45,7 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
 
   function handleMarkAll() {
     startTransition(async () => {
-      const res = await markAllRead();
+      const res = await markAllNotificationsReadAction();
       if (!res.ok) notify(res.error.message, "error");
       else notify("Marked all as read", "success");
     });
@@ -53,7 +53,7 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
 
   function handleMarkOne(id: string) {
     startTransition(async () => {
-      const res = await markRead(id);
+      const res = await markNotificationReadAction({ id });
       if (!res.ok) notify(res.error.message, "error");
       else notify("Marked as read", "success");
     });

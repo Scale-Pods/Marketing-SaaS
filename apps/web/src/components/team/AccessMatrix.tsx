@@ -6,11 +6,9 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import {
-  setFeatureLevel,
-  setMemberCreditCap,
-  type FeatureLevelOption,
-} from "./pending-actions";
+import { setFeatureLevelAction, setMemberCreditCapAction } from "@/app/settings/team/matrix-actions";
+
+type FeatureLevelOption = "none" | "view" | "edit" | "full";
 
 interface MatrixMember {
   userId: string;
@@ -24,6 +22,10 @@ interface AccessMatrixProps {
   members: MatrixMember[];
   features: { feature: string; level: string }[];
   canManage: boolean;
+  /** What each member really has right now: userId, then feature, then level. */
+  levels?: Record<string, Record<string, string>>;
+  /** Monthly credit cap per member (a missing entry means unlimited). */
+  initialCaps?: Record<string, number>;
 }
 
 const LEVELS: { value: FeatureLevelOption; label: string; hint: string }[] = [
@@ -56,10 +58,14 @@ export function AccessMatrix({
   members,
   features,
   canManage,
+  levels,
+  initialCaps,
 }: AccessMatrixProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [caps, setCaps] = useState<Record<string, string>>({});
+  const [caps, setCaps] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(initialCaps ?? {}).map(([id, n]) => [id, String(n)])),
+  );
 
   if (members.length === 0 || features.length === 0) {
     return (
@@ -77,7 +83,7 @@ export function AccessMatrix({
     level: FeatureLevelOption,
   ) {
     startTransition(async () => {
-      const res = await setFeatureLevel(userId, feature, level);
+      const res = await setFeatureLevelAction({ userId, feature: feature as never, level });
       if (!res.ok) notify(res.error.message, "error");
       else notify("Permission updated", "success");
     });
@@ -91,7 +97,7 @@ export function AccessMatrix({
       return;
     }
     startTransition(async () => {
-      const res = await setMemberCreditCap(userId, parsed);
+      const res = await setMemberCreditCapAction({ userId, monthlyCap: parsed });
       if (!res.ok) notify(res.error.message, "error");
       else notify("Credit cap updated", "success");
     });
@@ -179,9 +185,9 @@ export function AccessMatrix({
                       }))
                     }
                     onBlur={() => {
-                      if ((caps[m.userId] ?? "") !== "") {
-                        handleCapSave(m.userId);
-                      }
+                      const was = initialCaps?.[m.userId];
+                      const now = (caps[m.userId] ?? "").trim();
+                      if (now !== (was === undefined ? "" : String(was))) handleCapSave(m.userId);
                     }}
                     placeholder="Unlimited"
                     aria-label={`Monthly credit cap for ${m.name || m.email}`}
@@ -208,9 +214,14 @@ export function AccessMatrix({
               </span>
 
               {members.map((m) => {
-                const currentVal = m.isYou
-                  ? (f.level as FeatureLevelOption)
-                  : defaultLevelForRole(m.role, f.level);
+                const stored = levels?.[m.userId]?.[f.feature];
+                const currentVal = (
+                  stored === "none" || stored === "view" || stored === "edit" || stored === "full"
+                    ? stored
+                    : m.isYou
+                      ? (f.level as FeatureLevelOption)
+                      : defaultLevelForRole(m.role, f.level)
+                ) as FeatureLevelOption;
                 return (
                   <div key={m.userId}>
                     {canManage ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { formatDistanceToNow } from "date-fns";
 import {
   CheckCircle2,
@@ -18,19 +18,33 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
+import { useJob } from "@/lib/use-job";
 import {
-  addComment,
-  approveContent,
-  reviseWithAi,
-  sendBackContent,
-} from "./pending-actions";
+  addCommentAction,
+  cancelReviewAction,
+  decideReviewAction,
+  reviseWithAiAction,
+  submitForReviewAction,
+} from "@/app/review/actions";
 
 export interface ReviewCommentItem {
   id: string;
   author: string;
-  kind: "comment" | "approved" | "sent_back";
+  kind: "comment" | "submitted" | "approved" | "sent_back" | "cancelled" | "revised" | "attached";
   body: string;
   createdAt: string;
+}
+
+/** What the signed-in person may do here (from the database): 1 read and comment, 2 send for review, 3 approve. */
+export interface ReviewAccess {
+  level: number;
+  makerChecker: boolean;
+}
+
+export interface Reviewer {
+  userId: string;
+  name: string;
+  role: string;
 }
 
 export interface ReviewContentItem extends ContentItem {
@@ -42,6 +56,11 @@ interface ReviewPreviewModalProps {
   brandName: string;
   signedUrls: Record<string, string>;
   comments?: ReviewCommentItem[];
+  me: string;
+  access: ReviewAccess;
+  reviewers: Reviewer[];
+  /** Called after something changed on the server, so the list can reload. */
+  onChanged: () => void;
   onClose: () => void;
 }
 
@@ -64,6 +83,10 @@ export function ReviewPreviewModal({
   brandName,
   signedUrls,
   comments = [],
+  me,
+  access,
+  reviewers,
+  onChanged,
   onClose,
 }: ReviewPreviewModalProps) {
   const { notify } = useToast();
@@ -73,12 +96,32 @@ export function ReviewPreviewModal({
   const [slideIndex, setSlideIndex] = useState(0);
   const [reviewerNote, setReviewerNote] = useState("");
   const [commentText, setCommentText] = useState("");
+  const [reviewerId, setReviewerId] = useState("");
+  const [reviseJobId, setReviseJobId] = useState<string | null>(null);
+  const { job: reviseJob } = useJob(reviseJobId);
+  const reviseSeen = useRef<string | null>(null);
+
+  // The AI revision runs in the background: tell the person how it ended, once.
+  useEffect(() => {
+    if (!reviseJob || reviseSeen.current === reviseJob.id) return;
+    if (reviseJob.status === "done") {
+      reviseSeen.current = reviseJob.id;
+      setReviseJobId(null);
+      notify("The AI revision is ready. Check it and send it for review again.", "success");
+      onChanged();
+    } else if (reviseJob.status === "failed" || reviseJob.status === "canceled") {
+      reviseSeen.current = reviseJob.id;
+      setReviseJobId(null);
+      notify(reviseJob.error_message ?? "The AI revision did not work. Nothing was charged.", "error");
+    }
+  }, [reviseJob, notify, onChanged]);
 
   useEffect(() => {
     if (!item) return;
     setSlideIndex(0);
     setReviewerNote("");
     setCommentText("");
+    setReviewerId("");
     setMockup(item.platform === "linkedin" ? "linkedin" : "instagram");
   }, [item]);
 
@@ -98,30 +141,65 @@ export function ReviewPreviewModal({
     .filter(Boolean)
     .join("\n\n");
 
-  function handleApprove() {
+  const statusMeta = STATUS_META[item.status];
+  const status = item.status;
+  const canEditStage = ["draft", "ready", "rejected"].includes(status);
+  const inReview = status === "in_review";
+  const isMaker = item.submitted_by === me;
+  const makerBlocked = inReview && access.makerChecker && isMaker;
+  const canSubmit = access.level >= 2 && canEditStage;
+  const canDecideThis = access.level >= 3 && inReview && !makerBlocked;
+  const canWithdraw = inReview && (isMaker || access.level >= 3);
+  const canRevise = access.level >= 2 && canEditStage;
+  const revising = reviseJobId !== null;
+
+  function done(message: string) {
+    notify(message, "success");
+    setReviewerNote("");
+    onChanged();
+  }
+
+  function handleSubmit() {
     if (!item) return;
     startTransition(async () => {
-      const res = await approveContent([item.id]);
+      const res = await submitForReviewAction({ itemId: item.id, reviewerId: reviewerId || undefined, note: reviewerNote.trim() || undefined });
       if (!res.ok) notify(res.error.message, "error");
-      else notify("Approved", "success");
+      else done("Sent for review");
     });
   }
 
-  function handleSendBack() {
+  function handleDecision(decision: "approve" | "send_back") {
     if (!item) return;
     startTransition(async () => {
-      const res = await sendBackContent([item.id], reviewerNote.trim() || undefined);
+      const res = await decideReviewAction({ itemIds: [item.id], decision, note: reviewerNote.trim() || undefined });
       if (!res.ok) notify(res.error.message, "error");
-      else notify("Sent back for edits", "success");
+      else done(decision === "approve" ? "Approved" : "Sent back for edits");
+    });
+  }
+
+  function handleWithdraw() {
+    if (!item) return;
+    startTransition(async () => {
+      const res = await cancelReviewAction({ itemId: item.id });
+      if (!res.ok) notify(res.error.message, "error");
+      else done("Taken out of review");
     });
   }
 
   function handleReviseWithAi() {
     if (!item) return;
+    if (!reviewerNote.trim()) {
+      notify("Say what should change in the notes box first.", "error");
+      return;
+    }
     startTransition(async () => {
-      const res = await reviseWithAi(item.id, reviewerNote.trim());
+      const res = await reviseWithAiAction({ itemId: item.id, note: reviewerNote.trim() });
       if (!res.ok) notify(res.error.message, "error");
-      else notify("AI revision started", "success");
+      else {
+        reviseSeen.current = null;
+        setReviseJobId(res.data.jobId);
+        notify("AI revision started. This takes about 15 seconds.", "success");
+      }
     });
   }
 
@@ -129,16 +207,15 @@ export function ReviewPreviewModal({
     e.preventDefault();
     if (!item || !commentText.trim()) return;
     startTransition(async () => {
-      const res = await addComment(item.id, commentText.trim());
+      const res = await addCommentAction({ itemId: item.id, body: commentText.trim() });
       if (!res.ok) notify(res.error.message, "error");
       else {
         setCommentText("");
         notify("Comment added", "success");
+        onChanged();
       }
     });
   }
-
-  const statusMeta = STATUS_META[item.status];
 
   return (
     <Modal
@@ -288,56 +365,112 @@ export function ReviewPreviewModal({
                 htmlFor="review-note"
                 className="text-xs font-semibold text-foreground"
               >
-                Reviewer notes
+                {inReview ? "Reviewer notes" : "Notes"}
               </label>
               <textarea
                 id="review-note"
                 rows={3}
                 value={reviewerNote}
                 onChange={(e) => setReviewerNote(e.target.value)}
-                placeholder="Add feedback for edits or instructions for AI revision…"
+                placeholder={
+                  inReview
+                    ? "Add feedback for edits (sent to the person who submitted it)…"
+                    : "A note for the reviewer, or what the AI should change…"
+                }
                 className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-fill-tertiary/50 p-3">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-                <Coins className="h-3.5 w-3.5" />
-                About 1 credit
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                loading={isPending}
-                onClick={handleReviseWithAi}
-                className="min-h-[40px]"
-              >
-                <Sparkles className="mr-1.5 h-4 w-4" />
-                Revise with AI
-              </Button>
-            </div>
+            {canRevise && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-fill-tertiary/50 p-3">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                  <Coins className="h-3.5 w-3.5" />
+                  About 1 credit
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  loading={revising}
+                  disabled={isPending}
+                  onClick={handleReviseWithAi}
+                  className="min-h-[40px]"
+                >
+                  <Sparkles className="mr-1.5 h-4 w-4" />
+                  Revise with AI
+                </Button>
+              </div>
+            )}
 
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                onClick={handleApprove}
-                loading={isPending}
-                className="min-h-[40px] flex-1"
-              >
-                <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                Approve
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={handleSendBack}
-                disabled={isPending}
-                className="min-h-[40px] flex-1"
-              >
-                <RotateCcw className="mr-1.5 h-4 w-4" />
-                Send back
-              </Button>
-            </div>
+            {canSubmit && (
+              <div className="space-y-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="review-reviewer" className="text-xs font-semibold text-foreground">
+                    Who should review it?
+                  </label>
+                  <select
+                    id="review-reviewer"
+                    value={reviewerId}
+                    onChange={(e) => setReviewerId(e.target.value)}
+                    className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <option value="">Anyone who can approve</option>
+                    {reviewers
+                      .filter((r) => !(access.makerChecker && r.userId === me))
+                      .map((r) => (
+                        <option key={r.userId} value={r.userId}>
+                          {r.name} ({r.role})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <Button type="button" onClick={handleSubmit} loading={isPending} className="min-h-[40px] w-full">
+                  <Send className="mr-1.5 h-4 w-4" />
+                  Send for review
+                </Button>
+              </div>
+            )}
+
+            {inReview && (
+              <div className="space-y-2">
+                {makerBlocked && (
+                  <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                    You sent this for review, so someone else has to approve it.
+                  </p>
+                )}
+                {!makerBlocked && access.level < 3 && (
+                  <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                    Waiting for a reviewer. You can comment below.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => handleDecision("approve")}
+                    loading={isPending}
+                    disabled={!canDecideThis}
+                    className="min-h-[40px] flex-1"
+                  >
+                    <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                    Approve
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => handleDecision("send_back")}
+                    disabled={isPending || access.level < 3}
+                    className="min-h-[40px] flex-1"
+                  >
+                    <RotateCcw className="mr-1.5 h-4 w-4" />
+                    Send back
+                  </Button>
+                  {canWithdraw && (
+                    <Button type="button" variant="ghost" onClick={handleWithdraw} disabled={isPending} className="min-h-[40px]">
+                      Withdraw
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-3 border-t border-border/60 pt-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

@@ -86,12 +86,18 @@ export const changeMemberRoleAction = withOrgAction(
     }
     if (!data?.length) throw new AppError("FORBIDDEN", "You are not allowed to change that member's role.", 403);
 
-    // Re-base the member's explicit feature levels on the new role.
+    // Re-base the member's explicit feature levels on the new role. A reviewer gets Full on Creative Review
+    // (approve and send back) and View elsewhere, the same as accept_invitation in the database.
     const level = ROLE_LEVEL[input.role] ?? "view";
     const { error: faErr } = await ctx.supabase
       .from("feature_access")
       .upsert(
-        TEAM_FEATURES.map((feature) => ({ org_id: ctx.orgId, user_id: input.userId, feature, level })),
+        TEAM_FEATURES.map((feature) => ({
+          org_id: ctx.orgId,
+          user_id: input.userId,
+          feature,
+          level: input.role === "reviewer" && feature === "review" ? "full" : level,
+        })),
         { onConflict: "org_id,user_id,feature" },
       );
     if (faErr) throw new AppError("INTERNAL_ERROR", "Role changed but feature access could not be updated.", 500, faErr.message);

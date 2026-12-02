@@ -48,6 +48,14 @@ export default async function TeamPage() {
 
   const canManage = ctx.role === "owner" || ctx.role === "admin";
 
+  // What each member really has (members of the org can read this) and each member's monthly credit cap.
+  const { data: access } = await supabase.from("feature_access").select("user_id, feature, level").eq("org_id", org.id);
+  const levels: Record<string, Record<string, string>> = {};
+  for (const a of access ?? []) (levels[a.user_id] ??= {})[a.feature] = a.level;
+  const { data: capRows } = await supabase.from("memberships").select("user_id, monthly_credit_cap").eq("org_id", org.id);
+  const initialCaps: Record<string, number> = {};
+  for (const c of capRows ?? []) if (c.monthly_credit_cap !== null) initialCaps[c.user_id] = c.monthly_credit_cap;
+
   return (
     <AppShell
       currentOrg={org}
@@ -65,7 +73,7 @@ export default async function TeamPage() {
         subtitle="Invite teammates and control what each person can do in this workspace."
       />
       <TeamClient members={members} invites={invites} canManage={canManage} isOwner={ctx.role === "owner"} />
-      <AccessMatrix members={members} features={ctx.features} canManage={canManage} />
+      <AccessMatrix members={members} features={ctx.features} canManage={canManage} levels={levels} initialCaps={initialCaps} />
     </AppShell>
   );
 }
