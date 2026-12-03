@@ -1,7 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { PublishingConsole, type PublishingPostItem } from "@/components/publishing/PublishingConsole";
+import { PublishingConsole, type PublishingPostItem, type ReadyItem } from "@/components/publishing/PublishingConsole";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +22,18 @@ export default async function PublishingPage() {
 
   const { data: postsData } = await postsQuery.order("created_at", { ascending: false });
   const rawPosts = (postsData ?? []) as ScheduledPost[];
+
+  // Content that may be published and is not on the schedule yet. The database decides the plan rule.
+  const accessRes = await supabase.rpc("my_review_access", { p_org: org.id });
+  const approvalRequired = accessRes.data?.[0]?.maker_checker ?? false;
+  let readyQuery = supabase
+    .from("content_items")
+    .select("id, title, type, status, post_caption")
+    .eq("org_id", org.id)
+    .in("status", approvalRequired ? ["approved"] : ["ready", "approved"]);
+  if (brand) readyQuery = readyQuery.eq("brand_id", brand.id);
+  const { data: readyData } = await readyQuery.order("updated_at", { ascending: false }).limit(12);
+  const ready: ReadyItem[] = (readyData ?? []).map((r) => ({ id: r.id, title: r.title ?? "Untitled post", type: r.type, status: r.status, caption: r.post_caption ?? "" }));
 
   // 2. Load social accounts
   let accountsQuery = supabase
@@ -79,7 +91,7 @@ export default async function PublishingPage() {
         serifWord="engine"
         subtitle="Distribution queue, live publication statuses, and retry controls across all channels."
       />
-      <PublishingConsole posts={posts} />
+      <PublishingConsole posts={posts} ready={ready} approvalRequired={approvalRequired} />
     </AppShell>
   );
 }

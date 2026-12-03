@@ -272,6 +272,8 @@ export type PostStatus = "draft" | "scheduled" | "publishing" | "published" | "f
 export type ScheduledPost = {
   id: string;
   org_id: string;
+  /** Set when the post was made from content: its text and files are copied from there by the database. */
+  content_item_id: string | null;
   brand_id: string;
   social_account_id: string;
   caption: string;
@@ -590,6 +592,12 @@ export type ContentItem = {
   edited_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Set when approved; cleared by any change or by going back into drafting or review. */
+  approved_at: string | null;
+  /** Studio posts keep their opening line in `title`; elsewhere the title is only a label. */
+  title_in_caption: boolean;
+  /** Computed by the database, present only when selected: the exact text Publishing sends. */
+  post_caption?: string | null;
 };
 
 export type ContentItemMedia = {
@@ -1215,6 +1223,7 @@ export type Database = {
           org_id: string;
           brand_id: string;
           social_account_id: string;
+          content_item_id?: string | null;
           caption?: string;
           media?: Json[];
           platform_options?: Record<string, Json | undefined>;
@@ -1490,6 +1499,11 @@ export type Database = {
       };
       cancel_review: { Args: { p_item: string }; Returns: undefined };
       my_review_access: { Args: { p_org: string }; Returns: { level: number; maker_checker: boolean }[] };
+      can_self_approve: { Args: { p_org: string }; Returns: boolean };
+      create_manual_content: {
+        Args: { p_brand: string; p_body: string; p_hashtags?: string[]; p_platform?: string | null; p_assets?: string[] };
+        Returns: string;
+      };
       add_comment: { Args: { p_item: string; p_body: string; p_parent?: string | null; p_mentions?: string[] }; Returns: string };
       reviewer_options: { Args: { p_org: string }; Returns: { user_id: string; full_name: string | null; role: string }[] };
       add_attachment: { Args: { p_item: string; p_name: string; p_path?: string | null; p_link?: string | null }; Returns: string };

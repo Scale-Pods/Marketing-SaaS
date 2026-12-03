@@ -16,7 +16,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 
   const { data: itemsData } = await supabase
     .from("content_items")
-    .select("*")
+    .select("*, post_caption")
     .eq("org_id", org.id)
     .order("created_at", { ascending: false })
     .limit(100);
@@ -27,7 +27,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const { item: itemParam } = await searchParams;
   const linkedId = typeof itemParam === "string" ? itemParam : null;
   if (linkedId && UUID.test(linkedId) && !rawItems.some((i) => i.id === linkedId)) {
-    const { data: linked } = await supabase.from("content_items").select("*").eq("org_id", org.id).eq("id", linkedId).maybeSingle();
+    const { data: linked } = await supabase.from("content_items").select("*, post_caption").eq("org_id", org.id).eq("id", linkedId).maybeSingle();
     if (linked) rawItems.push(linked as ContentItem);
   }
   const itemIds = rawItems.map((i) => i.id);
@@ -71,13 +71,17 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const signedUrls = await signMediaPaths(org.id, pathsToSign);
 
   // What this person may do (decided by the database), who can be asked to review, and the talk around each item.
-  const [accessRes, reviewersRes, commentsRes, activityRes] = await Promise.all([
+  const [accessRes, selfRes, reviewersRes, commentsRes, activityRes] = await Promise.all([
     supabase.rpc("my_review_access", { p_org: org.id }),
+    supabase.rpc("can_self_approve", { p_org: org.id }),
     supabase.rpc("reviewer_options", { p_org: org.id }),
     itemIds.length ? supabase.from("content_comments").select("*").eq("org_id", org.id).in("content_item_id", itemIds).order("created_at", { ascending: true }).limit(500) : Promise.resolve({ data: [] as ContentComment[] }),
     itemIds.length ? supabase.from("content_activity").select("*").eq("org_id", org.id).in("content_item_id", itemIds).neq("kind", "comment").order("created_at", { ascending: true }).limit(500) : Promise.resolve({ data: [] as ContentActivity[] }),
   ]);
-  const access = { level: accessRes.data?.[0]?.level ?? 0, makerChecker: accessRes.data?.[0]?.maker_checker ?? false };
+  const approvalRequired = accessRes.data?.[0]?.maker_checker ?? false;
+  const selfApprove = selfRes.data === true;
+  // `makerChecker` here means "someone else has to approve my work": not true while I am the only approver.
+  const access = { level: accessRes.data?.[0]?.level ?? 0, makerChecker: approvalRequired && !selfApprove, approvalRequired, selfApprove };
   const reviewers = (reviewersRes.data ?? []).map((r) => ({ userId: r.user_id, name: r.full_name?.trim() || "Teammate", role: r.role }));
 
   const comments = (commentsRes.data ?? []) as ContentComment[];

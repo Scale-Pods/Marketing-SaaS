@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import {
   CheckCircle2,
@@ -22,6 +23,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { useJob } from "@/lib/use-job";
+import { canOfferPublishing } from "@/lib/publish-rules";
 import {
   addAttachmentAction,
   addCommentAction,
@@ -63,7 +65,12 @@ export interface ReviewAttachment {
 /** What the signed-in person may do here (from the database): 1 read and comment, 2 send for review, 3 approve. */
 export interface ReviewAccess {
   level: number;
+  /** "Someone else has to approve my work" (the plan asks for two people and there is a second approver). */
   makerChecker: boolean;
+  /** The plan requires approval before publishing. */
+  approvalRequired: boolean;
+  /** Two-person plan, but nobody else can approve, so this person may approve their own. */
+  selfApprove: boolean;
 }
 
 export interface Reviewer {
@@ -167,12 +174,8 @@ export function ReviewPreviewModal({
       (currentMedia.thumb_path ? signedUrls[currentMedia.thumb_path] : undefined)
     : undefined;
 
-  const fullCaption = [
-    item.body ?? "",
-    item.hashtags?.length ? item.hashtags.join(" ") : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  // Computed by the database: exactly what Publishing will send, so the reviewer approves what goes out.
+  const fullCaption = item.post_caption ?? "";
 
   const statusMeta = STATUS_META[item.status];
   const status = item.status;
@@ -187,6 +190,7 @@ export function ReviewPreviewModal({
   const canRevise = access.level >= 2 && canEditStage;
   const revising = reviseJobId !== null;
   const canAttach = access.level >= 2 && ["draft", "ready", "in_review", "rejected"].includes(status);
+  const canPublish = canOfferPublishing(status, item.approved_at, access.approvalRequired);
 
   function canRemoveAttachment(a: ReviewAttachment) {
     return access.level >= 3 || (access.level >= 2 && a.uploadedBy === me);
@@ -509,6 +513,16 @@ export function ReviewPreviewModal({
               </div>
             )}
 
+            {canPublish && (
+              <Link
+                href={`/publishing/new?item=${item.id}`}
+                className="btn-primary inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl text-sm"
+              >
+                <Send className="h-4 w-4" />
+                Schedule or post
+              </Link>
+            )}
+
             {canSubmit && (
               <div className="space-y-2">
                 <div className="space-y-1.5">
@@ -543,6 +557,11 @@ export function ReviewPreviewModal({
                 {makerBlocked && (
                   <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
                     {isMaker ? "You sent this for review" : "You wrote or last changed this post"}, so someone else has to approve it.
+                  </p>
+                )}
+                {access.selfApprove && (isMaker || wroteIt) && (
+                  <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                    Nobody else in this workspace can approve, so you may approve your own post. The history will say so.
                   </p>
                 )}
                 {!makerBlocked && access.level < 3 && (

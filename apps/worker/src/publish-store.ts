@@ -16,7 +16,7 @@ export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): 
     async loadPost(postId) {
       const { data: post, error } = await db
         .from("scheduled_posts")
-        .select("id, org_id, brand_id, social_account_id, caption, media, platform_options, status, attempts, provider_post_id")
+        .select("id, org_id, brand_id, social_account_id, content_item_id, caption, media, platform_options, status, attempts, provider_post_id")
         .eq("id", postId)
         .maybeSingle();
       must(error, "load post");
@@ -36,16 +36,36 @@ export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): 
     },
 
     async mediaFor(post) {
-      const refs = (post.media ?? []).map((m) => (typeof m === "string" ? m : (m as { asset_id?: string }).asset_id)).filter((x): x is string => !!x);
-      if (refs.length === 0) return [];
-      const { data, error } = await db.from("media_assets").select("id, path, kind").in("id", refs).eq("org_id", post.org_id);
-      must(error, "load media");
-      const byId = new Map((data ?? []).map((a) => [a.id as string, a]));
+      // Two shapes: { asset_id } is a composer upload; { path, kind } is a file the database copied from
+      // approved content. Anything else stops the post: it must never go out without its pictures.
+      const entries = (post.media ?? []) as unknown[];
+      if (entries.length === 0) return [];
+      const unreadable = () => socialError("MEDIA_INVALID", "One of the files for this post could not be found. Re-attach it and try again.");
+      const refs = entries.map((entry): { assetId: string } | { path: string; type: MediaItem["type"] } => {
+        const e = (typeof entry === "string" ? { asset_id: entry } : (entry ?? {})) as { asset_id?: unknown; path?: unknown; kind?: unknown };
+        if (typeof e.asset_id === "string") return { assetId: e.asset_id };
+        const own = typeof e.path === "string" && e.path.startsWith(`org/${post.org_id}/`) && !e.path.includes("..");
+        if (!post.content_item_id || !own) throw unreadable();
+        return { path: e.path as string, type: e.kind === "pdf" ? "pdf" : e.kind === "video" ? "video" : "image" };
+      });
+
+      const ids = refs.flatMap((r) => ("assetId" in r ? [r.assetId] : []));
+      const byId = new Map<string, { path: string; kind: string }>();
+      if (ids.length > 0) {
+        const { data, error } = await db.from("media_assets").select("id, path, kind").in("id", ids).eq("org_id", post.org_id);
+        must(error, "load media");
+        for (const a of data ?? []) byId.set(a.id as string, { path: a.path as string, kind: a.kind as string });
+      }
+
       const items: MediaItem[] = [];
-      for (const id of refs) {
-        const a = byId.get(id);
-        if (!a) throw socialError("MEDIA_INVALID", "One of the files for this post could not be found. Re-attach it and try again.");
-        items.push({ url: await objects.signedGet(a.path as string, 3600), type: mediaType(a.kind as string) });
+      for (const r of refs) {
+        if ("assetId" in r) {
+          const a = byId.get(r.assetId);
+          if (!a) throw unreadable();
+          items.push({ url: await objects.signedGet(a.path, 3600), type: mediaType(a.kind) });
+        } else {
+          items.push({ url: await objects.signedGet(r.path, 3600), type: r.type });
+        }
       }
       return items;
     },

@@ -7,6 +7,8 @@ export interface PostRecord {
   org_id: string;
   brand_id: string;
   social_account_id: string;
+  /** Set when the post was made from approved content; its media then lists files, not uploads. */
+  content_item_id: string | null;
   caption: string;
   media: unknown[];
   platform_options: Record<string, unknown>;

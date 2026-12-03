@@ -1,27 +1,65 @@
+import Link from "next/link";
 import { getAppContext } from "@/lib/app-context";
+import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { blockedReason } from "@/lib/publish-rules";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { PostComposer } from "@/components/composer/PostComposer";
-import type { SocialAccount } from "@growth-os/db";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PostComposer, type ComposerItem } from "@/components/composer/PostComposer";
+import type { ContentItemMedia, SocialAccount } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewPostPage() {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function NewPostPage({ searchParams }: { searchParams: Promise<{ item?: string | string[] }> }) {
   const ctx = await getAppContext();
   const { supabase, org, brand } = ctx;
+  const { item: itemParam } = await searchParams;
+  const itemId = typeof itemParam === "string" && UUID.test(itemParam) ? itemParam : null;
 
-  // Load social accounts for this brand/org
-  let accountsQuery = supabase
-    .from("social_accounts")
-    .select("*")
-    .eq("org_id", org.id);
+  // What this person may do, decided by the database.
+  const [accessRes, selfRes] = await Promise.all([supabase.rpc("my_review_access", { p_org: org.id }), supabase.rpc("can_self_approve", { p_org: org.id })]);
+  const approvalRequired = accessRes.data?.[0]?.maker_checker ?? false;
+  const reviewLevel = accessRes.data?.[0]?.level ?? 0;
 
-  if (brand) {
-    accountsQuery = accountsQuery.eq("brand_id", brand.id);
+  let item: ComposerItem | null = null;
+  let brandId = brand?.id ?? "";
+  let brandName = brand?.name ?? org.name;
+  let missing = false;
+
+  if (itemParam !== undefined) {
+    const { data: row } = itemId
+      ? await supabase.from("content_items").select("*, post_caption").eq("org_id", org.id).eq("id", itemId).maybeSingle()
+      : { data: null };
+    if (!row) {
+      missing = true;
+    } else {
+      const { data: mediaData } = await supabase
+        .from("content_item_media")
+        .select("*")
+        .eq("org_id", org.id)
+        .eq("content_item_id", row.id)
+        .order("position", { ascending: true });
+      const files = (mediaData ?? []) as ContentItemMedia[];
+      const urls = await signMediaPaths(org.id, files.map((m) => m.path));
+      item = {
+        id: row.id,
+        title: row.title,
+        caption: row.post_caption ?? "",
+        blockedReason: blockedReason(row.status, row.approved_at, approvalRequired),
+        media: files.map((m) => ({ kind: m.kind === "pdf" ? "pdf" : m.kind === "video" ? "video" : "image", url: urls[m.path] ?? null })),
+      };
+      brandId = row.brand_id;
+      brandName = ctx.brands.find((b) => b.id === row.brand_id)?.name ?? org.name;
+    }
   }
 
-  const { data: accountsData } = await accountsQuery.order("created_at", { ascending: true });
-  const accounts = (accountsData ?? []) as SocialAccount[];
+  let accounts: SocialAccount[] = [];
+  if (brandId) {
+    const { data } = await supabase.from("social_accounts").select("*").eq("org_id", org.id).eq("brand_id", brandId).order("created_at", { ascending: true });
+    accounts = (data ?? []) as SocialAccount[];
+  }
 
   return (
     <AppShell
@@ -37,13 +75,30 @@ export default async function NewPostPage() {
       <PageHeader
         title="Compose &"
         serifWord="schedule"
-        subtitle="Craft multi-channel social releases, check character limits per platform, and preview formats."
+        subtitle={item ? `Publish “${item.title ?? "this post"}” to your channels.` : "Write a post, check it against each channel, and send it on its way."}
       />
-      <PostComposer
-        accounts={accounts}
-        brandId={brand?.id || ""}
-        brandName={brand?.name || org.name}
-      />
+      {missing || !brandId ? (
+        <EmptyState
+          title={missing ? "That content was not found" : "Add a brand first"}
+          hint={missing ? "It may have been deleted, or it belongs to another workspace." : "Posts belong to a brand."}
+          action={
+            <Link href={missing ? "/publishing" : "/settings"} className="btn-primary inline-flex min-h-[40px] items-center rounded-xl px-4 text-xs">
+              {missing ? "Back to Publishing" : "Go to settings"}
+            </Link>
+          }
+        />
+      ) : (
+        <PostComposer
+          key={item?.id ?? brandId}
+          accounts={accounts}
+          brandId={brandId}
+          brandName={brandName}
+          item={item}
+          approvalRequired={approvalRequired}
+          canSubmitForReview={reviewLevel >= 2}
+          canSelfApprove={selfRes.data === true}
+        />
+      )}
     </AppShell>
   );
 }

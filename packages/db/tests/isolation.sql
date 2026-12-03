@@ -968,6 +968,9 @@ declare
   v_owner uuid := isolation_test.id('a_owner');
   res record; v_n int; v_id uuid; v_id2 uuid; v_id3 uuid; v_status text; v_msg text; v_pid text; v_state text; v_attempts int; i int;
 begin
+  -- This section tests the publishing state machine; approval before publishing is C19.
+  update public.plan_limits set value = 0 where plan_id = 'trial' and key = 'maker_checker';
+
   -- Channel plan limit (trial = 15). The fixture already holds 1 active account.
   for i in 2..15 loop
     insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
@@ -1112,6 +1115,7 @@ begin
   perform isolation_test.record('posts', 'scheduled_posts', 'b_owner', 'cannot read org A captions', v_n = 0, 'rows=' || v_n);
   v_n := isolation_test.count_as('a_viewer', 'select count(*) from public.scheduled_posts where caption = ''Org A secret caption''');
   perform isolation_test.record('posts', 'scheduled_posts', 'a_viewer', 'member can read org captions', v_n = 1, 'rows=' || v_n);
+  update public.plan_limits set value = 1 where plan_id = 'trial' and key = 'maker_checker';
 end;
 $$;
 
@@ -2366,6 +2370,219 @@ begin
   select status into v_status from public.content_items where id = i3;
   perform isolation_test.record('approval', 'content_items', 'postgres', 'on Starter a changed post needs approval again', v_status = 'ready', 'status=' || v_status);
   update public.organizations set plan_id = 'trial' where id = v_a;
+end;
+$$;
+
+-- C19. Only approved posts reach Publishing -------------------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a');
+  v_acct uuid := isolation_test.id('acct_a');
+  v_owner uuid := isolation_test.id('a_owner');
+  v_admin uuid := isolation_test.id('a_admin');
+  v_editor uuid := isolation_test.id('c_user');
+  v_path text := 'org/' || isolation_test.id('org_a')::text || '/c19/';
+  v_at text := 'now() + interval ''1 hour''';
+  res record; v_n int; v_status text; v_caption text; v_media jsonb; v_opts jsonb; v_code text; v_msg text; v_item_status text; v_appr timestamptz;
+  i1 uuid; i2 uuid; i3 uuid; i4 uuid; i_b uuid; v_acct2 uuid; v_typed uuid; v_post uuid; v_post2 uuid; v_manual uuid; v_asset uuid; v_asset_b uuid;
+  v_org2 uuid; v_brand2 uuid; v_acct_solo uuid; v_solo uuid;
+  -- insert a post for org A: content item (or null), status, time expression, caption
+  v_ins text;
+begin
+  v_ins := 'insert into public.scheduled_posts (org_id, brand_id, social_account_id, content_item_id, status, scheduled_for, caption, created_by) values ('
+    || quote_literal(v_a) || ',' || quote_literal(v_brand) || ',' || quote_literal(v_acct) || ',%s,%L,%s,%L,' || quote_literal(v_admin) || ')';
+
+  -- a post typed straight into Publishing (two-person plan) ----------------------------------------------------
+  select * into res from isolation_test.try('a_admin', format(v_ins, 'null', 'scheduled', v_at, 'c19 typed'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'a typed post cannot be scheduled without approval', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format(v_ins, 'null', 'draft', 'null', 'c19 typed draft'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'positive control: it can be kept as a draft', res.state is null, coalesce(res.msg, ''));
+  select id into v_typed from public.scheduled_posts where org_id = v_a and caption = 'c19 typed draft';
+  select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set status = ''scheduled'', scheduled_for = %s where id = %L', v_at, v_typed));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'nor can the draft be scheduled later', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('update public.scheduled_posts set status = ''scheduled'', scheduled_for = now() where id = %L', v_typed));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'postgres', '"post now" by server code is held to the same rule', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set media = %L::jsonb where id = %L', jsonb_build_array(jsonb_build_object('path', 'org/' || v_b || '/x.jpg', 'kind', 'image')), v_typed));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'a file path cannot be written into a post by hand', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- a post made from content ------------------------------------------------------------------------------------
+  insert into public.content_items (org_id, brand_id, type, status, title, body, hashtags, cta, created_by)
+    values (v_a, v_brand, 'image', 'ready', 'C19 label', 'approved words', array['#one', '#two'], 'Book a call', v_editor) returning id into i1;
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_a, i1, 0, 'image', v_path || 'one.jpg');
+
+  select * into res from isolation_test.try('a_admin', format(v_ins, quote_literal(i1), 'scheduled', v_at, 'x'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'an item nobody approved cannot be scheduled', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  select * into res from isolation_test.try('a_admin', format(v_ins, quote_literal(i1), 'scheduled', v_at, 'x'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'nor while it waits for review', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  select approved_at into v_appr from public.content_items where id = i1;
+  perform isolation_test.record('publish_approval', 'content_items', 'postgres', 'approval is recorded on the item', v_appr is not null);
+
+  select * into res from isolation_test.try('a_admin', format(v_ins, quote_literal(i1), 'scheduled', v_at, 'something else entirely'));
+  select id, caption, media into v_post, v_caption, v_media from public.scheduled_posts where content_item_id = i1;
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'positive control: the approved item can be scheduled', res.state is null and v_post is not null, coalesce(res.msg, ''));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'the text posted is the approved text, not what the browser sent',
+    v_caption = E'approved words\n\nBook a call\n\n#one #two', coalesce(v_caption, '-'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'the pictures posted are the approved pictures',
+    v_media = jsonb_build_array(jsonb_build_object('path', v_path || 'one.jpg', 'kind', 'image')), coalesce(v_media::text, '-'));
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set caption = ''edited after approval'', platform_options = ''{"first_comment":"unreviewed"}'' where id = %L', v_post));
+  select caption, platform_options into v_caption, v_opts from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'a scheduled post cannot be reworded or given extra text',
+    v_caption like 'approved words%' and v_opts = '{}'::jsonb, coalesce(v_caption, '-') || ' ' || coalesce(v_opts::text, '-'));
+  select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set content_item_id = null where id = %L', v_post));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'nor detached from what was approved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select status into v_item_status from public.content_items where id = i1;
+  perform isolation_test.record('publish_approval', 'content_items', 'postgres', 'the item shows as scheduled', v_item_status = 'scheduled', 'status=' || v_item_status);
+
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set status = ''canceled'', scheduled_for = null where id = %L', v_post));
+  select status, approved_at into v_item_status, v_appr from public.content_items where id = i1;
+  perform isolation_test.record('publish_approval', 'content_items', 'postgres', 'cancelling leaves the item approved', v_item_status = 'approved' and v_appr is not null, 'status=' || v_item_status);
+
+  -- a change takes it off the schedule
+  select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set status = ''scheduled'', scheduled_for = %s where id = %L', v_at, v_post));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'positive control: it can be scheduled again', res.state is null, coalesce(res.msg, ''));
+  update public.content_items set body = 'changed words' where id = i1;
+  select status, last_error_code into v_status, v_code from public.scheduled_posts where id = v_post;
+  select status, approved_at into v_item_status, v_appr from public.content_items where id = i1;
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'postgres', 'changing the item takes its post off the schedule, with the reason',
+    v_status = 'draft' and v_code = 'CONTENT_CHANGED', 'status=' || v_status || ' code=' || coalesce(v_code, '-'));
+  perform isolation_test.record('publish_approval', 'content_items', 'postgres', 'and the approval is gone', v_item_status = 'ready' and v_appr is null, 'status=' || v_item_status);
+  select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set status = ''scheduled'', scheduled_for = %s where id = %L', v_at, v_post));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'it cannot go back on until approved again', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set status = ''scheduled'', scheduled_for = %s where id = %L', v_at, v_post));
+  select caption into v_caption from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'after a new approval it posts the new text', res.state is null and v_caption like 'changed words%', coalesce(res.msg, v_caption));
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_a, i1, 1, 'image', v_path || 'two.jpg');
+  select status into v_status from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish_approval', 'content_item_media', 'postgres', 'adding a picture also takes the post off the schedule', v_status = 'draft', 'status=' || v_status);
+
+  -- publishing keeps the item in step
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set status = ''scheduled'', scheduled_for = %s where id = %L', v_at, v_post));
+  update public.scheduled_posts set scheduled_for = now() - interval '1 minute' where id = v_post;
+  perform public.claim_due_posts(100);
+  select status into v_status from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish_approval', 'claim_due_posts', 'postgres', 'positive control: an approved post is picked up', v_status = 'publishing', 'status=' || v_status);
+  update public.scheduled_posts set status = 'published', provider_post_id = 'c19-1', published_at = now() where id = v_post;
+  select status into v_item_status from public.content_items where id = i1;
+  perform isolation_test.record('publish_approval', 'content_items', 'postgres', 'the item shows as published', v_item_status = 'published', 'status=' || v_item_status);
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name, status)
+    values (v_a, v_brand, 'fake', 'c19-second', 'linkedin', 'C19 second', 'disconnected') returning id into v_acct2;
+  select * into res from isolation_test.try('a_admin', format(
+    'insert into public.scheduled_posts (org_id, brand_id, social_account_id, content_item_id, status, scheduled_for) values (%L, %L, %L, %L, ''scheduled'', %s)',
+    v_a, v_brand, v_acct2, i1, v_at));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'an approved, published item can also go to another channel', res.state is null, coalesce(res.msg, ''));
+
+  -- the engine refuses anything unapproved that is already on the schedule
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for)
+    values (v_a, v_brand, v_acct, 'c19 from starter', 'scheduled', now() - interval '1 minute') returning id into v_post2;
+  update public.organizations set plan_id = 'trial' where id = v_a;
+  perform public.claim_due_posts(100);
+  select status, last_error_code, last_error_message into v_status, v_code, v_msg from public.scheduled_posts where id = v_post2;
+  perform isolation_test.record('publish_approval', 'claim_due_posts', 'postgres', 'an unapproved post is not sent and says why',
+    v_status = 'failed' and v_code = 'NOT_APPROVED' and length(coalesce(v_msg, '')) > 10, 'status=' || v_status || ' code=' || coalesce(v_code, '-'));
+
+  -- other workspaces
+  insert into public.content_items (org_id, brand_id, type, status, body) values (v_b, isolation_test.id('brand_b'), 'caption', 'ready', 'org b secret') returning id into i_b;
+  select * into res from isolation_test.try('a_admin', format(v_ins, quote_literal(i_b), 'draft', 'null', 'x'));
+  select count(*) into v_n from public.scheduled_posts where org_id = v_a and (content_item_id = i_b or caption like '%org b secret%');
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'another workspace''s content cannot be pulled into a post', res.state is not null and v_n = 0, coalesce(res.msg, 'ACCEPTED'));
+
+  -- deleting the content cancels what was waiting
+  insert into public.content_items (org_id, brand_id, type, status, body, created_by) values (v_a, v_brand, 'caption', 'ready', 'to be deleted', v_editor) returning id into i2;
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i2));
+  perform isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i2));
+  perform isolation_test.try('a_admin', format(v_ins, quote_literal(i2), 'scheduled', v_at, 'x'));
+  select id into v_post2 from public.scheduled_posts where content_item_id = i2;
+  select * into res from isolation_test.try('a_owner', format('delete from public.content_items where id = %L', i2));
+  select status into v_status from public.scheduled_posts where id = v_post2;
+  perform isolation_test.record('publish_approval', 'content_items', 'a_owner', 'deleting the content cancels its scheduled post', res.state is null and v_status = 'canceled', coalesce(res.msg, 'status=' || coalesce(v_status, '-')));
+
+  -- Starter: no approval needed, but a sent-back post stays held
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  select * into res from isolation_test.try('a_admin', format(v_ins, 'null', 'scheduled', v_at, 'c19 starter typed'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'Starter: a typed post can be scheduled directly', res.state is null, coalesce(res.msg, ''));
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand, 'caption', 'ready', 'S', 'starter words', v_editor) returning id into i3;
+  select * into res from isolation_test.try('a_admin', format(v_ins, quote_literal(i3), 'scheduled', v_at, 'x'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'Starter: ready content can be scheduled directly', res.state is null, coalesce(res.msg, ''));
+  insert into public.content_items (org_id, brand_id, type, status, body, created_by) values (v_a, v_brand, 'caption', 'rejected', 'sent back', v_editor) returning id into i4;
+  select * into res from isolation_test.try('a_admin', format(v_ins, quote_literal(i4), 'scheduled', v_at, 'x'));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'a sent-back post cannot be scheduled on any plan', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.organizations set plan_id = 'trial' where id = v_a;
+
+  -- typing a post into the composer makes content that goes to review ------------------------------------------
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes) values
+    (v_a, v_brand, v_path || 'upload.jpg', 'post-image', 'image/jpeg', 10) returning id into v_asset;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes) values
+    (v_b, isolation_test.id('brand_b'), 'org/' || v_b || '/c19/b.jpg', 'post-image', 'image/jpeg', 10) returning id into v_asset_b;
+  select * into res from isolation_test.try('a_admin', format('select public.create_manual_content(%L, ''Typed words'', array[''#t''], ''instagram'', array[%L]::uuid[])', v_brand, v_asset));
+  select id into v_manual from public.content_items where org_id = v_a and body = 'Typed words';
+  select count(*) into v_n from public.content_items c where c.id = v_manual and c.status = 'ready' and c.created_by = v_admin and c.type = 'image' and public.post_caption(c) = E'Typed words\n\n#t';
+  perform isolation_test.record('publish_approval', 'create_manual_content', 'a_admin', 'positive control: typed text and upload become ready content', res.state is null and v_n = 1, coalesce(res.msg, 'rows=' || v_n));
+  select count(*) into v_n from public.content_item_media where content_item_id = v_manual and path = v_path || 'upload.jpg' and kind = 'image';
+  perform isolation_test.record('publish_approval', 'content_item_media', 'postgres', 'with the uploaded picture on it', v_n = 1, 'rows=' || v_n);
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_manual));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', v_manual));
+  perform isolation_test.record('publish_approval', 'decide_review', 'a_admin', 'the person who typed it cannot approve it while others can', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  v_n := isolation_test.count_as('a_admin', format('select public.can_self_approve(%L)::int', v_a));
+  perform isolation_test.record('publish_approval', 'can_self_approve', 'a_admin', 'no self-approval where a second approver exists', v_n = 0, 'value=' || v_n);
+  select * into res from isolation_test.try('a_viewer', format('select public.create_manual_content(%L, ''viewer words'')', v_brand));
+  perform isolation_test.record('publish_approval', 'create_manual_content', 'a_viewer', 'a viewer cannot create content', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.create_manual_content(%L, ''intruder'')', v_brand));
+  perform isolation_test.record('publish_approval', 'create_manual_content', 'b_owner', 'another workspace cannot create content here', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('select public.create_manual_content(%L, ''stolen picture'', ''{}'', null, array[%L]::uuid[])', v_brand, v_asset_b));
+  select count(*) into v_n from public.content_items where org_id = v_a and body = 'stolen picture';
+  perform isolation_test.record('publish_approval', 'create_manual_content', 'a_admin', 'another workspace''s file cannot be attached', res.state is not null and v_n = 0, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('select public.create_manual_content(%L, ''   '')', v_brand));
+  perform isolation_test.record('publish_approval', 'create_manual_content', 'a_admin', 'an empty post is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('publish_approval', 'create_manual_content', 'anon', 'cannot execute signed out',
+    not has_function_privilege('anon', 'public.create_manual_content(uuid, text, text[], text, uuid[])', 'execute'));
+  insert into public.content_items (org_id, brand_id, type, status, title, body, title_in_caption)
+    values (v_a, v_brand, 'caption', 'ready', 'The hook', 'The body', true);
+  select count(*) into v_n from public.content_items c where c.org_id = v_a and c.title = 'The hook' and public.post_caption(c) = E'The hook\n\nThe body';
+  perform isolation_test.record('publish_approval', 'post_caption', 'postgres', 'a Studio post keeps its opening line in the text', v_n = 1, 'rows=' || v_n);
+
+  -- one-person workspace: self-approval only while nobody else can approve --------------------------------------
+  insert into public.organizations (name, slug, created_by) values ('C19 solo', 'iso-c19', v_owner) returning id into v_org2;
+  insert into public.memberships (org_id, user_id, role) values (v_org2, v_owner, 'owner'), (v_org2, v_editor, 'editor');
+  insert into public.brands (org_id, name) values (v_org2, 'C19 brand') returning id into v_brand2;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_org2, v_brand2, 'fake', 'c19-solo', 'linkedin', 'Solo') returning id into v_acct_solo;
+  v_n := isolation_test.count_as('a_owner', format('select public.can_self_approve(%L)::int', v_org2));
+  perform isolation_test.record('publish_approval', 'can_self_approve', 'a_owner', 'the only approver may approve their own post', v_n = 1, 'value=' || v_n);
+  v_n := isolation_test.count_as('c_user', format('select public.can_self_approve(%L)::int', v_org2));
+  perform isolation_test.record('publish_approval', 'can_self_approve', 'c_user', 'someone who cannot approve at all still cannot', v_n = 0, 'value=' || v_n);
+  v_n := isolation_test.count_as('b_owner', format('select public.can_self_approve(%L)::int', v_org2));
+  perform isolation_test.record('publish_approval', 'can_self_approve', 'b_owner', 'an outsider gets no', v_n = 0, 'value=' || v_n);
+  perform isolation_test.try('a_owner', format('select public.create_manual_content(%L, ''solo words'')', v_brand2));
+  select id into v_solo from public.content_items where org_id = v_org2;
+  perform isolation_test.try('a_owner', format('select public.submit_for_review(%L, %L)', v_solo, v_owner));
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''approve'')', v_solo));
+  select status into v_status from public.content_items where id = v_solo;
+  perform isolation_test.record('publish_approval', 'decide_review', 'a_owner', 'a one-person workspace can approve and move on', res.state is null and v_status = 'approved', coalesce(res.msg, 'status=' || coalesce(v_status, '-')));
+  select count(*) into v_n from public.content_activity where content_item_id = v_solo and kind = 'approved' and note like '%own post%';
+  perform isolation_test.record('publish_approval', 'content_activity', 'postgres', 'and the history says they approved their own post', v_n = 1, 'entries=' || v_n);
+  select * into res from isolation_test.try('a_owner', format(
+    'insert into public.scheduled_posts (org_id, brand_id, social_account_id, content_item_id, status, scheduled_for) values (%L, %L, %L, %L, ''scheduled'', %s)',
+    v_org2, v_brand2, v_acct_solo, v_solo, v_at));
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_owner', 'and can then schedule it', res.state is null, coalesce(res.msg, ''));
+  insert into public.memberships (org_id, user_id, role) values (v_org2, v_admin, 'admin');
+  perform isolation_test.try('a_owner', format('select public.create_manual_content(%L, ''second solo words'')', v_brand2));
+  select id into v_solo from public.content_items where org_id = v_org2 and body = 'second solo words';
+  perform isolation_test.try('a_owner', format('select public.submit_for_review(%L)', v_solo));
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''approve'')', v_solo));
+  perform isolation_test.record('publish_approval', 'decide_review', 'a_owner', 'once a second approver joins, self-approval ends', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('publish_approval', 'private.publish_block_reason', 'authenticated', 'cannot execute',
+    not has_function_privilege('authenticated', 'private.publish_block_reason(uuid, uuid, uuid)', 'execute'));
+  select * into res from isolation_test.try('postgres', format('delete from public.organizations where id = %L', v_org2));
+  perform isolation_test.record('publish_approval', 'organizations', 'postgres', 'closing an account with scheduled posts still works', res.state is null, coalesce(res.msg, ''));
 end;
 $$;
 

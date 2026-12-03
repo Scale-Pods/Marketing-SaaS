@@ -67,6 +67,8 @@ const at = (offsetDays, hour) => {
   return d.toISOString();
 };
 const base = { org_id: org.id, brand_id: brand.id, created_by: dev.id };
+// Sample posts have no approved content behind them, so they are written while the workspace needs no approval.
+must(await db.from("organizations").update({ plan_id: "starter" }).eq("id", org.id), "plan");
 must(
   await db.from("scheduled_posts").insert([
     { ...base, social_account_id: ig, caption: "Draft: 3 mistakes that sink B2B launch posts", status: "draft" },
@@ -78,5 +80,6 @@ must(
   ], { defaultToNull: false }),
   "posts",
 );
+must(await db.from("organizations").update({ plan_id: "trial" }).eq("id", org.id), "plan");
 
 process.stdout.write(`Dev seed ready.\n  Login: ${DEV_EMAIL}  /  ${PASSWORD}\n  Workspace: Dev Workspace (editor role, no two-factor)\n  Sample data: 1 brand, 2 fake channels, 6 posts, 500 credits\n`);

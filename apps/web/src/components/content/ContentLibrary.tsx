@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
-import { Factory, Image as ImageIcon, Layers, FileText } from "lucide-react";
+import { Factory, Image as ImageIcon, Layers, FileText, Send } from "lucide-react";
 import type { ContentItem } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { canOfferPublishing } from "@/lib/publish-rules";
 
 export interface ContentLibraryItem extends ContentItem {
   firstMediaPath: string | null;
@@ -17,6 +18,8 @@ export interface ContentLibraryItem extends ContentItem {
 interface ContentLibraryProps {
   items: ContentLibraryItem[];
   signedUrls: Record<string, string>;
+  /** True on plans where a post must be approved before it can be published. */
+  approvalRequired: boolean;
 }
 
 const STATUS_FILTERS = ["all", "ready", "draft", "in_review", "approved", "scheduled", "published"] as const;
@@ -33,7 +36,7 @@ const STATUS_TONE: Record<ContentItem["status"], BadgeTone> = {
   archived: "grey",
 };
 
-export function ContentLibrary({ items, signedUrls }: ContentLibraryProps) {
+export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentLibraryProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
 
@@ -164,6 +167,16 @@ export function ContentLibrary({ items, signedUrls }: ContentLibraryProps) {
                   <h3 className="line-clamp-2 text-base font-semibold leading-snug text-foreground">
                     {item.title ?? "Untitled post"}
                   </h3>
+
+                  {canOfferPublishing(item.status, item.approved_at, approvalRequired) && (
+                    <Link
+                      href={`/publishing/new?item=${item.id}`}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Schedule
+                    </Link>
+                  )}
                 </div>
               </Card>
             );

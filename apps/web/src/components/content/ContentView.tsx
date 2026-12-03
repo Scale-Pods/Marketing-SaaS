@@ -20,6 +20,7 @@ interface ContentViewProps {
   approvedBrandIds: string[];
   batchJobs: StudioJob[];
   signedUrls: Record<string, string>;
+  approvalRequired: boolean;
   models: ModelInfo[];
   defaultModel: string;
 }
@@ -31,6 +32,7 @@ export function ContentView({
   approvedBrandIds,
   batchJobs,
   signedUrls,
+  approvalRequired,
   models,
   defaultModel,
 }: ContentViewProps) {
@@ -107,7 +109,7 @@ export function ContentView({
         </Card>
       )}
 
-      <ContentLibrary items={brandItems} signedUrls={signedUrls} />
+      <ContentLibrary items={brandItems} signedUrls={signedUrls} approvalRequired={approvalRequired} />
 
       <MakeThisWeekPanel
         brandId={selectedBrandId}

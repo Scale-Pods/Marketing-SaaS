@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ExternalLink,
@@ -13,13 +13,15 @@ import {
   Plus,
   CheckCircle2,
   Image as ImageIcon,
+  Send,
 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { retryPostAction, cancelPostAction, reschedulePostAction } from "@/app/publishing/actions";
+import { retryPostAction, cancelPostAction, reschedulePostAction, postNowAction } from "@/app/publishing/actions";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
 
 export interface PublishingPostItem extends ScheduledPost {
@@ -27,17 +29,33 @@ export interface PublishingPostItem extends ScheduledPost {
   error?: string | null;
 }
 
+/** Content that can be published now and has nothing on the schedule yet. */
+export interface ReadyItem {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  caption: string;
+}
+
 interface PublishingConsoleProps {
   posts: PublishingPostItem[];
+  ready: ReadyItem[];
+  approvalRequired: boolean;
 }
 
 type FilterTab = "all" | "published" | "scheduled" | "failed" | "draft";
 
-export function PublishingConsole({ posts }: PublishingConsoleProps) {
+export function PublishingConsole({ posts, ready, approvalRequired }: PublishingConsoleProps) {
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [selectedPost, setSelectedPost] = useState<PublishingPostItem | null>(null);
   const [actionPending, setActionPending] = useState(false);
+  // The new time picked in the details window, in the browser's own time zone.
+  const [when, setWhen] = useState("");
   const toast = useToast();
+  // Times are written in the browser's own zone and format, which the server cannot know.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Tab counts
   const counts = {
@@ -53,61 +71,65 @@ export function PublishingConsole({ posts }: PublishingConsoleProps) {
     return p.status === activeTab;
   });
 
-  const handleRetry = async (postId: string) => {
+  /** Run one server action, say how it went, and close the details window when it worked. */
+  const run = async (action: () => Promise<{ ok: true } | { ok: false; error: { message: string } }>, success: string) => {
     setActionPending(true);
     try {
-      const res = await retryPostAction({ id: postId });
+      const res = await action();
       if (res.ok) {
-        toast.notify("Post release has been dispatched to the publishing scheduler.", "success");
+        toast.notify(success, "success");
         setSelectedPost(null);
       } else {
         toast.notify(res.error.message, "error");
       }
     } catch {
-      toast.notify("An unexpected error occurred while retrying.", "error");
+      toast.notify("Something went wrong. Please try again.", "error");
     } finally {
       setActionPending(false);
     }
   };
 
-  const handleCancel = async (postId: string) => {
-    setActionPending(true);
-    try {
-      const res = await cancelPostAction({ id: postId });
-      if (res.ok) {
-        toast.notify("The scheduled post has been canceled.", "success");
-        setSelectedPost(null);
-      } else {
-        toast.notify(res.error.message, "error");
-      }
-    } catch {
-      toast.notify("An unexpected error occurred while canceling.", "error");
-    } finally {
-      setActionPending(false);
+  const handleSchedule = (postId: string) => {
+    if (!when || new Date(when).getTime() < Date.now() + 5 * 60 * 1000) {
+      toast.notify("Choose a time at least 5 minutes from now.", "error");
+      return;
     }
-  };
-
-  const handleReschedule = async (postId: string) => {
-    // 24 hours from now default stub for instant reschedule
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    setActionPending(true);
-    try {
-      const res = await reschedulePostAction({ id: postId, scheduledFor: tomorrow });
-      if (res.ok) {
-        toast.notify("Post rescheduled for 24 hours from now.", "success");
-        setSelectedPost(null);
-      } else {
-        toast.notify(res.error.message, "error");
-      }
-    } catch {
-      toast.notify("An unexpected error occurred while rescheduling.", "error");
-    } finally {
-      setActionPending(false);
-    }
+    void run(() => reschedulePostAction({ id: postId, scheduledFor: new Date(when).toISOString() }), "Scheduled.");
   };
 
   return (
     <div className="space-y-6">
+      {/* Content waiting to be put on the schedule */}
+      {ready.length > 0 && (
+        <section aria-labelledby="ready-heading" className="space-y-3">
+          <div>
+            <h2 id="ready-heading" className="text-sm font-bold text-foreground">
+              Ready to publish
+            </h2>
+            <p className="text-xs text-muted-foreground">{approvalRequired ? "Approved posts that are not scheduled yet." : "Finished posts that are not scheduled yet."}</p>
+          </div>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {ready.map((r) => (
+              <li key={r.id} className="card flex flex-col justify-between gap-3 border border-border/60 p-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-foreground">{r.title}</span>
+                    <Badge tone={r.status === "approved" ? "green" : "blue"} className="capitalize">
+                      {r.status}
+                    </Badge>
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted-foreground">{r.caption || r.type}</p>
+                </div>
+                <Link href={`/publishing/new?item=${r.id}`} className="btn-primary inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs">
+                  <Send className="h-3.5 w-3.5" />
+                  Schedule or post
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Filter Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-3">
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-panel border border-border/60 overflow-x-auto max-w-full">
@@ -192,7 +214,10 @@ export function PublishingConsole({ posts }: PublishingConsoleProps) {
             return (
               <div
                 key={post.id}
-                onClick={() => setSelectedPost(post)}
+                onClick={() => {
+                  setWhen("");
+                  setSelectedPost(post);
+                }}
                 className="card p-5 hover:border-primary/40 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between group space-y-4 bg-gradient-to-b from-card to-card/90"
               >
                 <div className="space-y-3.5">
@@ -232,8 +257,10 @@ export function PublishingConsole({ posts }: PublishingConsoleProps) {
                 <div className="pt-2.5 border-t border-border/40 flex items-center justify-between text-[11px] text-muted-foreground font-mono">
                   <div className="flex items-center gap-1.5 font-sans">
                     <Clock className="w-3.5 h-3.5 text-muted-foreground/70" />
-                    <span>{formattedTime}</span>
+                    <span>{mounted ? formattedTime : ""}</span>
                   </div>
+
+                  {post.status === "draft" && post.last_error_message && <span className="font-sans font-semibold text-destructive">Needs attention</span>}
 
                   {post.status === "failed" && (
                     <span className="text-destructive font-semibold flex items-center gap-1 font-sans">
@@ -292,6 +319,14 @@ export function PublishingConsole({ posts }: PublishingConsoleProps) {
               </div>
             )}
 
+            {/* Why a post came off the schedule */}
+            {selectedPost.status !== "failed" && selectedPost.last_error_message && (
+              <p role="note" className="flex items-start gap-1.5 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {selectedPost.last_error_message}
+              </p>
+            )}
+
             {/* Full Caption */}
             <div>
               <div className="text-xs font-semibold text-muted-foreground mb-1.5">
@@ -322,47 +357,79 @@ export function PublishingConsole({ posts }: PublishingConsoleProps) {
             )}
 
             {/* Actions for different states */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-border/40">
+            <div className="space-y-3 border-t border-border/40 pt-4">
               <div className="text-xs text-muted-foreground">
                 {selectedPost.scheduled_for
                   ? `Scheduled: ${new Date(selectedPost.scheduled_for).toLocaleString()}`
                   : `Created: ${new Date(selectedPost.created_at).toLocaleDateString()}`}
+                {selectedPost.content_item_id && (
+                  <>
+                    {" · "}
+                    <Link href={`/review?item=${selectedPost.content_item_id}`} className="font-semibold text-primary hover:underline">
+                      Open the content
+                    </Link>
+                  </>
+                )}
               </div>
 
-              <div className="flex items-center gap-2">
+              {["draft", "scheduled", "canceled"].includes(selectedPost.status) && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    Date and time (your local time)
+                    <input
+                      type="datetime-local"
+                      value={when}
+                      onChange={(e) => setWhen(e.target.value)}
+                      className="min-h-[40px] rounded-xl border border-border bg-panel px-3 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={actionPending || !when}
+                    onClick={() => handleSchedule(selectedPost.id)}
+                    className="btn-ghost inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border px-3.5 text-xs disabled:opacity-50"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-secondary" />
+                    {selectedPost.status === "scheduled" ? "Reschedule" : "Schedule"}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {["draft", "scheduled", "canceled"].includes(selectedPost.status) && (
+                  <button
+                    type="button"
+                    disabled={actionPending}
+                    onClick={() => void run(() => postNowAction({ id: selectedPost.id }), "On its way. This page shows the result.")}
+                    className="btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs shadow-sm"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Post now
+                  </button>
+                )}
+
                 {selectedPost.status === "failed" && (
                   <button
                     type="button"
                     disabled={actionPending}
-                    onClick={() => handleRetry(selectedPost.id)}
-                    className="btn-primary text-xs px-3.5 py-2 inline-flex items-center gap-1.5 rounded-xl shadow-sm"
+                    onClick={() => void run(() => retryPostAction({ id: selectedPost.id }), "Trying again now.")}
+                    className="btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs shadow-sm"
                   >
-                    <RotateCw className={`w-3.5 h-3.5 ${actionPending ? "animate-spin" : ""}`} />
-                    <span>Retry Dispatch</span>
+                    <RotateCw className={`h-3.5 w-3.5 ${actionPending ? "animate-spin" : ""}`} />
+                    Retry
                   </button>
                 )}
 
-                {selectedPost.status === "scheduled" && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={actionPending}
-                      onClick={() => handleReschedule(selectedPost.id)}
-                      className="btn-ghost text-xs px-3.5 py-2 inline-flex items-center gap-1.5 rounded-xl border border-border"
-                    >
-                      <Calendar className="w-3.5 h-3.5 text-secondary" />
-                      <span>Reschedule (+24h)</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionPending}
-                      onClick={() => handleCancel(selectedPost.id)}
-                      className="text-xs px-3.5 py-2 rounded-xl text-destructive hover:bg-destructive/10 inline-flex items-center gap-1.5 border border-destructive/20"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Cancel Post</span>
-                    </button>
-                  </>
+                {["draft", "scheduled"].includes(selectedPost.status) && (
+                  <button
+                    type="button"
+                    disabled={actionPending}
+                    onClick={() => void run(() => cancelPostAction({ id: selectedPost.id }), "The post has been canceled.")}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-destructive/20 px-3.5 text-xs text-destructive hover:bg-destructive/10"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Cancel post
+                  </button>
                 )}
               </div>
             </div>

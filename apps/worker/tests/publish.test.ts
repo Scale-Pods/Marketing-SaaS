@@ -26,6 +26,7 @@ function makeWorld(over: { post?: Partial<PostRecord>; account?: Partial<Account
       org_id: "org-1",
       brand_id: "brand-1",
       social_account_id: "acct-row-1",
+      content_item_id: null,
       caption: "Hello world",
       media: [],
       platform_options: {},

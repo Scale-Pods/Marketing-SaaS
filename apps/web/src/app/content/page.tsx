@@ -17,7 +17,7 @@ export default async function ContentPage() {
   const ctx = await getAppContext();
   const { supabase, org, brand, brands } = ctx;
 
-  const [itemsRes, strategiesRes, batchJobsRes] = await Promise.all([
+  const [itemsRes, strategiesRes, batchJobsRes, accessRes] = await Promise.all([
     supabase
       .from("content_items")
       .select("*")
@@ -36,6 +36,7 @@ export default async function ContentPage() {
       .not("batch_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(50),
+    supabase.rpc("my_review_access", { p_org: org.id }),
   ]);
 
   const rawItems = (itemsRes.data ?? []) as ContentItem[];
@@ -100,6 +101,7 @@ export default async function ContentPage() {
         approvedBrandIds={approvedBrandIds}
         batchJobs={batchJobs}
         signedUrls={signedUrls}
+        approvalRequired={accessRes.data?.[0]?.maker_checker ?? false}
         models={imageModels()}
         defaultModel={DEFAULT_IMAGE_MODEL}
       />

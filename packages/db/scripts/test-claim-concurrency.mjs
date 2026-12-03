@@ -34,7 +34,7 @@ try {
      values ('${userId}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '${slug}@claim.test', '', now(), '{}', '{}', now(), now());`,
   );
   if (r.code !== 0) throw new Error("seed user failed: " + r.err);
-  r = runSync(`insert into public.organizations (name, slug, created_by) values ('Claim test', '${slug}', '${userId}') returning id;`);
+  r = runSync(`insert into public.organizations (name, slug, created_by, plan_id) values ('Claim test', '${slug}', '${userId}', 'starter') returning id;`);
   if (r.code !== 0) throw new Error("seed org failed: " + r.err);
   orgId = r.out.split("\n")[0].trim();
   r = runSync(`insert into public.brands (org_id, name) values ('${orgId}', 'B') returning id;`);

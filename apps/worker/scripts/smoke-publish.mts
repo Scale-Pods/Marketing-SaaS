@@ -19,7 +19,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 const slug = `pub-${randomUUID().slice(0, 8)}`;
 const { data: user, error: ue } = await db.auth.admin.createUser({ email: `${slug}@smoke.test`, password: randomUUID(), email_confirm: true });
 if (ue || !user.user) throw new Error("user: " + ue?.message);
-const org = (await db.from("organizations").insert({ name: "Publish smoke", slug, created_by: user.user.id }).select("id").single()).data!;
+const org = (await db.from("organizations").insert({ name: "Publish smoke", slug, created_by: user.user.id, plan_id: "starter" }).select("id").single()).data!;
 const brand = (await db.from("brands").insert({ org_id: org.id, name: "B" }).select("id").single()).data!;
 const mk = async (platform: string, pid: string) =>
   (
