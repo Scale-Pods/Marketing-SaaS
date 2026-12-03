@@ -1,73 +1,76 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useTransition } from "react";
+import React, { useState, useRef, useEffect, useTransition, useCallback } from "react";
 import Link from "next/link";
 import { Bell, CheckCheck, Info, Settings } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { NotificationRow } from "@growth-os/db";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/Toast";
-import { markAllNotificationsReadAction } from "@/app/notifications/actions";
+import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/notifications/actions";
 
-export interface NotificationItem {
+interface NotificationItem {
   id: string;
   title: string;
   body: string;
-  createdAt: string | Date;
-  readAt?: string | Date | null;
-  href?: string;
+  createdAt: string;
+  readAt: string | null;
+  href: string | null;
 }
 
-export interface NotificationBellProps {
-  notifications?: NotificationItem[];
-  onMarkAllRead?: () => void;
-}
+/** Realtime is the fast path; this slower check keeps the count right if the live connection drops. */
+const POLL_MS = 60_000;
 
-export function NotificationBell({
-  notifications: propNotifications,
-  onMarkAllRead,
-}: NotificationBellProps) {
+/** The signed-in person's notifications in this workspace. Row-level security returns only their own rows. */
+export function NotificationBell({ orgId }: { orgId: string }) {
   const { notify } = useToast();
   const [, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
-  const [fetched, setFetched] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [failed, setFailed] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null);
+
+  const load = useCallback(async () => {
+    const supabase = (supabaseRef.current ??= createClient());
+    const [list, unread] = await Promise.all([
+      supabase.from("notifications").select("*").eq("org_id", orgId).order("created_at", { ascending: false }).limit(15),
+      supabase.from("notifications").select("id", { count: "exact", head: true }).eq("org_id", orgId).is("read_at", null),
+    ]);
+    if (list.error || unread.error) {
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
+    setNotifications(
+      ((list.data ?? []) as NotificationRow[]).map((r) => ({
+        id: r.id,
+        title: r.title,
+        body: r.body ?? "",
+        createdAt: r.created_at,
+        readAt: r.read_at,
+        // only paths inside this app
+        href: r.link?.startsWith("/") && !r.link.startsWith("//") ? r.link : null,
+      })),
+    );
+    setUnreadCount(unread.count ?? 0);
+  }, [orgId]);
 
   useEffect(() => {
-    if (propNotifications && propNotifications.length > 0) return;
-    let cancelled = false;
-    const supabase = createClient();
-    void supabase
-      .from("notifications")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(15)
-      .then(({ data }) => {
-        if (cancelled || !data) return;
-        const rows = data as NotificationRow[];
-        setFetched(
-          rows.map((r) => ({
-            id: r.id,
-            title: r.title,
-            body: r.body ?? "",
-            createdAt: r.created_at,
-            readAt: r.read_at,
-            href: r.link ?? undefined,
-          })),
-        );
-      });
+    const supabase = (supabaseRef.current ??= createClient());
+    const channel = supabase
+      .channel(`notifications:${orgId}:${crypto.randomUUID()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `org_id=eq.${orgId}` }, () => void load())
+      .subscribe();
+    const timer = setInterval(() => void load(), POLL_MS);
+    void load();
     return () => {
-      cancelled = true;
+      clearInterval(timer);
+      void supabase.removeChannel(channel);
     };
-  }, [propNotifications]);
-
-  const notifications =
-    propNotifications && propNotifications.length > 0
-      ? propNotifications
-      : fetched;
-
-  const unreadCount = notifications.filter((n) => !n.readAt).length;
+  }, [orgId, load]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -95,11 +98,24 @@ export function NotificationBell({
   }, [open]);
 
   function handleMarkAll() {
-    onMarkAllRead?.();
     startTransition(async () => {
       const res = await markAllNotificationsReadAction();
       if (!res.ok) notify(res.error.message, "error");
-      else notify("Marked all as read", "success");
+      else {
+        notify("Marked all as read", "success");
+        await load();
+      }
+    });
+  }
+
+  /** Opening a notification reads it. */
+  function handleOpenItem(item: NotificationItem) {
+    setOpen(false);
+    if (item.readAt) return;
+    startTransition(async () => {
+      const res = await markNotificationReadAction({ id: item.id });
+      if (!res.ok) notify(res.error.message, "error");
+      else await load();
     });
   }
 
@@ -109,15 +125,20 @@ export function NotificationBell({
         ref={triggerRef}
         type="button"
         title="Notifications"
-        aria-label="Notifications"
+        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="true"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (!open) void load();
+          setOpen(!open);
+        }}
         className="relative min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center border border-border/80 bg-panel text-muted-foreground hover:text-foreground hover:bg-fill-secondary transition-all focus:outline-none focus:ring-2 focus:ring-primary/40"
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-destructive animate-pulse" />
+          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-[10px] font-bold leading-[18px] text-white text-center">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
         )}
       </button>
 
@@ -137,7 +158,7 @@ export function NotificationBell({
               )}
             </div>
 
-            {notifications.length > 0 && unreadCount > 0 && (
+            {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={handleMarkAll}
@@ -150,7 +171,11 @@ export function NotificationBell({
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-border/20">
-            {notifications.length === 0 ? (
+            {failed ? (
+              <p role="alert" className="py-8 px-4 text-center text-xs text-muted-foreground">
+                Could not load your notifications. Close this and try again.
+              </p>
+            ) : notifications.length === 0 ? (
               <div className="py-8 px-4 text-center flex flex-col items-center justify-center space-y-2">
                 <div className="w-10 h-10 rounded-xl bg-fill-tertiary flex items-center justify-center text-muted-foreground border border-glass-border">
                   <CheckCheck className="w-5 h-5 text-primary" />
@@ -164,11 +189,7 @@ export function NotificationBell({
               </div>
             ) : (
               notifications.map((item) => {
-                const dateObj =
-                  typeof item.createdAt === "string"
-                    ? new Date(item.createdAt)
-                    : item.createdAt;
-                const timeAgo = formatDistanceToNow(dateObj, { addSuffix: true });
+                const timeAgo = formatDistanceToNow(new Date(item.createdAt), { addSuffix: true });
                 const isUnread = !item.readAt;
 
                 const content = (
@@ -200,13 +221,15 @@ export function NotificationBell({
                   <Link
                     key={item.id}
                     href={item.href}
-                    onClick={() => setOpen(false)}
+                    onClick={() => handleOpenItem(item)}
                     className="block focus:outline-none focus:bg-fill-quaternary"
                   >
                     {content}
                   </Link>
                 ) : (
-                  <div key={item.id}>{content}</div>
+                  <button key={item.id} type="button" onClick={() => handleOpenItem(item)} className="block w-full text-left">
+                    {content}
+                  </button>
                 );
               })
             )}

@@ -42,7 +42,7 @@ function formatBytes(n: number): string {
 export interface ReviewCommentItem {
   id: string;
   author: string;
-  kind: "comment" | "submitted" | "approved" | "sent_back" | "cancelled" | "revised" | "attached";
+  kind: "comment" | "submitted" | "approved" | "sent_back" | "cancelled" | "revised" | "attached" | "reopened";
   body: string;
   createdAt: string;
 }
@@ -179,7 +179,8 @@ export function ReviewPreviewModal({
   const canEditStage = ["draft", "ready", "rejected"].includes(status);
   const inReview = status === "in_review";
   const isMaker = item.submitted_by === me;
-  const makerBlocked = inReview && access.makerChecker && isMaker;
+  const wroteIt = item.created_by === me || item.edited_by === me;
+  const makerBlocked = inReview && access.makerChecker && (isMaker || wroteIt);
   const canSubmit = access.level >= 2 && canEditStage;
   const canDecideThis = access.level >= 3 && inReview && !makerBlocked;
   const canWithdraw = inReview && (isMaker || access.level >= 3);
@@ -522,7 +523,7 @@ export function ReviewPreviewModal({
                   >
                     <option value="">Anyone who can approve</option>
                     {reviewers
-                      .filter((r) => !(access.makerChecker && r.userId === me))
+                      .filter((r) => !(access.makerChecker && (r.userId === me || r.userId === item.created_by || r.userId === item.edited_by)))
                       .map((r) => (
                         <option key={r.userId} value={r.userId}>
                           {r.name} ({r.role})
@@ -541,7 +542,7 @@ export function ReviewPreviewModal({
               <div className="space-y-2">
                 {makerBlocked && (
                   <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
-                    You sent this for review, so someone else has to approve it.
+                    {isMaker ? "You sent this for review" : "You wrote or last changed this post"}, so someone else has to approve it.
                   </p>
                 )}
                 {!makerBlocked && access.level < 3 && (

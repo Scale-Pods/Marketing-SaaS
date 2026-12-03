@@ -55,6 +55,8 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/settings") ||
     pathname.startsWith("/invite") ||
+    pathname.startsWith("/review") ||
+    pathname.startsWith("/notifications") ||
     pathname.startsWith("/security");
 
   const isAuthRoute = pathname === "/login" || pathname === "/signup";
@@ -62,7 +64,9 @@ export async function updateSession(request: NextRequest) {
   if (!user && isProtectedRoute) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";
-    redirectUrl.searchParams.set("redirect", pathname);
+    // keep the query too, so an emailed link still opens its post after sign-in
+    redirectUrl.search = "";
+    redirectUrl.searchParams.set("redirect", pathname + request.nextUrl.search);
     return NextResponse.redirect(redirectUrl);
   }
 

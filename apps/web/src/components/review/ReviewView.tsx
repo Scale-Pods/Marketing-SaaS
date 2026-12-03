@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -40,6 +40,8 @@ interface ReviewViewProps {
   attachmentsByItem: Record<string, ReviewAttachment[]>;
   /** Items with a review request addressed to this person that is still waiting. */
   sentToMe: string[];
+  /** The post a notification link points at, to open straight away. */
+  linkedId: string | null;
 }
 
 const PLATFORMS = ["all", "instagram", "linkedin", "facebook", "x", "youtube"] as const;
@@ -77,6 +79,7 @@ export function ReviewView({
   commentsByItem,
   attachmentsByItem,
   sentToMe,
+  linkedId,
 }: ReviewViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -93,6 +96,29 @@ export function ReviewView({
   const [previewId, setPreviewId] = useState<string | null>(null);
   // Always the latest copy of the item, so the preview shows its new status after a refresh.
   const previewItem = items.find((i) => i.id === previewId) ?? null;
+
+  // Open the linked post once per link; closing it clears the link so the same notification can open it again.
+  const openedLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkedId) {
+      openedLink.current = null;
+      return;
+    }
+    if (openedLink.current === linkedId) return;
+    openedLink.current = linkedId;
+    const target = items.find((i) => i.id === linkedId);
+    if (!target) {
+      notify("That post was not found. It may have been deleted, or it belongs to another workspace.", "error");
+      return;
+    }
+    setSelectedBrandId(target.brand_id);
+    setPreviewId(target.id);
+  }, [linkedId, items, notify]);
+
+  function closePreview() {
+    setPreviewId(null);
+    if (linkedId) router.replace("/review", { scroll: false });
+  }
 
   const brandName =
     brands.find((b) => b.id === selectedBrandId)?.name ?? "Brand";
@@ -397,7 +423,7 @@ export function ReviewView({
         access={access}
         reviewers={reviewers}
         onChanged={() => router.refresh()}
-        onClose={() => setPreviewId(null)}
+        onClose={closePreview}
       />
     </div>
   );

@@ -8,7 +8,9 @@ import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, C
 
 export const dynamic = "force-dynamic";
 
-export default async function ReviewPage() {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ item?: string | string[] }> }) {
   const ctx = await getAppContext();
   const { supabase, org, brand, brands } = ctx;
 
@@ -20,6 +22,14 @@ export default async function ReviewPage() {
     .limit(100);
 
   const rawItems = (itemsData ?? []) as ContentItem[];
+
+  // A notification or email links to one post (?item=). Load it even when it is older than the latest 100.
+  const { item: itemParam } = await searchParams;
+  const linkedId = typeof itemParam === "string" ? itemParam : null;
+  if (linkedId && UUID.test(linkedId) && !rawItems.some((i) => i.id === linkedId)) {
+    const { data: linked } = await supabase.from("content_items").select("*").eq("org_id", org.id).eq("id", linkedId).maybeSingle();
+    if (linked) rawItems.push(linked as ContentItem);
+  }
   const itemIds = rawItems.map((i) => i.id);
   const mediaByItem = new Map<string, ContentItemMedia[]>();
   const pathsToSign: (string | null | undefined)[] = [];
@@ -86,6 +96,7 @@ export default async function ReviewPage() {
     comment: "commented",
     revised: "revised this with AI",
     attached: "added an attachment",
+    reopened: "changed this post",
   };
   const commentsByItem: Record<string, ReviewCommentItem[]> = {};
   const push = (itemId: string, entry: ReviewCommentItem) => (commentsByItem[itemId] ??= []).push(entry);
@@ -140,6 +151,7 @@ export default async function ReviewPage() {
         commentsByItem={commentsByItem}
         attachmentsByItem={attachmentsByItem}
         sentToMe={sentToMe}
+        linkedId={linkedId}
       />
     </AppShell>
   );

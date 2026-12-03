@@ -64,7 +64,7 @@ export function TopBar({
         <CreditsPill />
 
         {/* Notifications Bell */}
-        <NotificationBell notifications={[]} onMarkAllRead={() => {}} />
+        <NotificationBell orgId={currentOrg.id} />
 
         {/* Theme Toggle */}
         <ThemeToggle />
