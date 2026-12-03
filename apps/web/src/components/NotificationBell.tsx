@@ -60,15 +60,23 @@ export function NotificationBell({ orgId }: { orgId: string }) {
 
   useEffect(() => {
     const supabase = (supabaseRef.current ??= createClient());
-    const channel = supabase
-      .channel(`notifications:${orgId}:${crypto.randomUUID()}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `org_id=eq.${orgId}` }, () => void load())
-      .subscribe();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+    // Join only once the signed-in token is on the socket: joining earlier is refused and no events ever arrive.
+    void supabase.realtime.setAuth().then(() => {
+      if (cancelled) return;
+      channel = supabase
+        .channel(`notifications:${orgId}:${crypto.randomUUID()}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `org_id=eq.${orgId}` }, () => void load())
+        // catch anything that arrived while connecting
+        .subscribe((status) => status === "SUBSCRIBED" && void load());
+    });
     const timer = setInterval(() => void load(), POLL_MS);
     void load();
     return () => {
+      cancelled = true;
       clearInterval(timer);
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
   }, [orgId, load]);
 
@@ -146,7 +154,7 @@ export function NotificationBell({ orgId }: { orgId: string }) {
         <div
           role="dialog"
           aria-label="Notification list"
-          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-glass-border bg-card/95 backdrop-blur-xl shadow-2xl z-50 overflow-hidden animate-in fade-in-50 zoom-in-95 duration-100"
+          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-glass-border bg-background shadow-2xl z-50 overflow-hidden animate-in fade-in-50 zoom-in-95 duration-100"
         >
           <div className="p-3.5 border-b border-glass-border flex items-center justify-between bg-card">
             <div className="flex items-center gap-2">
