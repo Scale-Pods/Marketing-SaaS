@@ -586,6 +586,8 @@ export type ContentItem = {
   reviewer_id: string | null;
   revision_count: number;
   created_by: string | null;
+  /** The last person to change the post. Under maker-checker neither they nor the creator may approve it. */
+  edited_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -748,7 +750,7 @@ export type ContentActivity = {
   org_id: string;
   content_item_id: string;
   actor_id: string | null;
-  kind: "submitted" | "approved" | "sent_back" | "cancelled" | "comment" | "revised" | "attached";
+  kind: "submitted" | "approved" | "sent_back" | "cancelled" | "comment" | "revised" | "attached" | "reopened";
   note: string | null;
   created_at: string;
 };

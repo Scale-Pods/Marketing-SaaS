@@ -2215,6 +2215,160 @@ begin
 end;
 $$;
 
+-- C18. Approval cannot be bypassed: writers cannot approve their own work; a changed post needs a new review ------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_brand_a uuid := isolation_test.id('brand_a');
+  v_owner uuid := isolation_test.id('a_owner');
+  v_admin uuid := isolation_test.id('a_admin');
+  v_editor uuid := isolation_test.id('c_user');
+  res record; v_n int; v_n2 int; v_status text; v_edited uuid; v_req uuid;
+  i1 uuid; i2 uuid; i3 uuid; i4 uuid; v_studio uuid; v_car uuid; v_video uuid; v_item uuid;
+  v_pub uuid; v_org2 uuid; v_brand2 uuid;
+  v_path text := 'org/' || isolation_test.id('org_a')::text || '/c18/';
+  v_outline jsonb := '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]';
+begin
+  -- Writers cannot approve their own work (maker-checker) -------------------------------------------------------
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'MC1', 'written by the admin', v_admin) returning id into i1;
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L, %L)', i1, v_admin));
+  perform isolation_test.record('approval', 'submit_for_review', 'c_user', 'the writer cannot be chosen as reviewer', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  if res.state is null then perform isolation_test.try('c_user', format('select public.cancel_review(%L)', i1)); end if;
+  delete from public.notifications where org_id = v_a and link = '/review?item=' || i1::text;
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.record('approval', 'submit_for_review', 'c_user', 'positive control: someone else can send it for review', res.state is null, coalesce(res.msg, ''));
+  select count(*) filter (where user_id = v_admin), count(*) filter (where user_id <> v_admin) into v_n, v_n2
+    from public.notifications where org_id = v_a and type = 'assigned_for_review' and link = '/review?item=' || i1::text;
+  perform isolation_test.record('approval', 'notifications', 'postgres', 'the writer is not asked to review; the other approvers are', v_n = 0 and v_n2 >= 1, 'writer=' || v_n || ' others=' || v_n2);
+  select * into res from isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', i1));
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('approval', 'decide_review', 'a_admin', 'the writer cannot approve their own post', res.state is not null and v_status = 'in_review', coalesce(res.msg, 'ACCEPTED status=' || v_status));
+  select * into res from isolation_test.try('a_admin', format('select 1 from public.decide_reviews(array[%L]::uuid[], ''approve'') where ok', i1));
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('approval', 'decide_reviews', 'a_admin', 'nor through bulk approve', coalesce(res.rows_affected, 0) = 0 and v_status = 'in_review', 'approved rows=' || coalesce(res.rows_affected, 0) || ' status=' || v_status);
+  select * into res from isolation_test.try('postgres', format('update public.review_requests set status = ''approved'', decided_by = %L, decided_at = now() where content_item_id = %L and status = ''pending''', v_admin, i1));
+  perform isolation_test.record('approval', 'review_requests', 'postgres', 'the database refuses it even for server code', res.state is not null or coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'ACCEPTED rows=' || res.rows_affected));
+  select * into res from isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('approval', 'decide_review', 'd_user', 'positive control: another reviewer approves it', v_status = 'approved', coalesce(res.msg, 'status=' || v_status));
+
+  -- the last person to change the post cannot approve it either
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'MC2', 'by the editor', v_editor) returning id into i2;
+  select * into res from isolation_test.try('postgres', format('select public.apply_content_revision(%L, %L, ''MC2'', ''rewritten for the owner'', null, null, ''shorter'')', i2, v_owner));
+  select * into res from isolation_test.try('c_user', format('select public.submit_for_review(%L)', i2));
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''approve'')', i2));
+  select status into v_status from public.content_items where id = i2;
+  perform isolation_test.record('approval', 'decide_review', 'a_owner', 'the person who asked for the last AI rewrite cannot approve it', res.state is not null and v_status = 'in_review', coalesce(res.msg, 'ACCEPTED status=' || v_status));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', i2));
+  select status into v_status from public.content_items where id = i2;
+  perform isolation_test.record('approval', 'decide_review', 'a_admin', 'positive control: someone who did not write it approves', res.state is null and v_status = 'approved', coalesce(res.msg, 'status=' || v_status));
+
+  -- A changed post needs a new review: Studio ---------------------------------------------------------------------
+  insert into public.studio_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, style_id, model, image_prompt, copy, outputs)
+    values (v_a, v_brand_a, 'done', 'C18 studio', 'instagram', '4:5', 'editorial-photo', 'gpt-image-1-mini', 'p', '{"hook":"H1","body":"first text"}',
+      jsonb_build_array(jsonb_build_object('path', v_path || 's1.jpg', 'width', 100, 'height', 100))) returning id into v_studio;
+  select * into res from isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_studio));
+  select content_item_id into v_item from public.studio_jobs where id = v_studio;
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_item));
+  perform isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', v_item));
+  select status into v_status from public.content_items where id = v_item;
+  perform isolation_test.record('approval', 'save_studio_to_content', 'a_admin', 'positive control: the saved post is approved', v_status = 'approved', 'status=' || coalesce(v_status, '-'));
+  update public.studio_jobs set copy = '{"hook":"H2","body":"changed after approval"}' where id = v_studio;
+  select * into res from isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_studio));
+  select status into v_status from public.content_items where id = v_item;
+  perform isolation_test.record('approval', 'save_studio_to_content', 'a_owner', 'saving new text over an approved post takes the approval away', res.state is null and v_status = 'ready', coalesce(res.msg, 'status=' || v_status));
+  select count(*) into v_n from public.content_activity where content_item_id = v_item and kind = 'reopened';
+  perform isolation_test.record('approval', 'content_activity', 'postgres', 'and the history says so', v_n = 1, 'entries=' || v_n);
+
+  -- while it waits for review
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_item));
+  update public.studio_jobs set copy = '{"hook":"H3","body":"changed while waiting"}' where id = v_studio;
+  perform isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_studio));
+  select status into v_status from public.content_items where id = v_item;
+  select count(*) into v_n from public.review_requests where content_item_id = v_item and status = 'pending';
+  perform isolation_test.record('approval', 'save_studio_to_content', 'a_owner', 'changing a post that waits for review withdraws the request', v_status = 'ready' and v_n = 0, 'status=' || v_status || ' pending=' || v_n);
+
+  -- only the picture changes
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_item));
+  perform isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', v_item));
+  update public.studio_jobs set outputs = jsonb_build_array(jsonb_build_object('path', v_path || 'swapped.jpg', 'width', 100, 'height', 100)) where id = v_studio;
+  perform isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_studio));
+  select status into v_status from public.content_items where id = v_item;
+  perform isolation_test.record('approval', 'save_studio_to_content', 'a_owner', 'swapping only the picture takes the approval away', v_status = 'ready', 'status=' || v_status);
+
+  -- Carousel Studio and Video Studio saves
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline, copy, outputs)
+    values (v_a, v_brand_a, 'done', 'C18 carousel', 'instagram', v_outline, '{"body":"one"}',
+      jsonb_build_object('slides', jsonb_build_array(jsonb_build_object('idx', 0, 'png_path', v_path || 'c1.png', 'thumb_path', v_path || 'c1t.png')))) returning id into v_car;
+  perform isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_car));
+  select content_item_id into v_item from public.carousel_jobs where id = v_car;
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_item));
+  perform isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', v_item));
+  update public.carousel_jobs set copy = '{"body":"two"}' where id = v_car;
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_car));
+  select status into v_status from public.content_items where id = v_item;
+  perform isolation_test.record('approval', 'save_carousel_to_content', 'a_owner', 'saving over an approved carousel takes the approval away', res.state is null and v_status = 'ready', coalesce(res.msg, 'status=' || coalesce(v_status, '-')));
+
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, copy, outputs)
+    values (v_a, v_brand_a, 'done', 'clips', 'problem-fix', 'C18 video', 'instagram', 'gemini-omni-1.2-flash', '720p', '[]', '{"title":"V","body":"one"}',
+      jsonb_build_object('video_path', v_path || 'v1.mp4', 'width', 720, 'height', 1280)) returning id into v_video;
+  perform isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_video));
+  select content_item_id into v_item from public.video_jobs where id = v_video;
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', v_item));
+  perform isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', v_item));
+  update public.video_jobs set outputs = jsonb_build_object('video_path', v_path || 'v2.mp4', 'width', 720, 'height', 1280) where id = v_video;
+  select * into res from isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_video));
+  select status into v_status from public.content_items where id = v_item;
+  perform isolation_test.record('approval', 'save_video_to_content', 'a_owner', 'saving a new video over an approved one takes the approval away', res.state is null and v_status = 'ready', coalesce(res.msg, 'status=' || coalesce(v_status, '-')));
+
+  -- the rule holds for server code too
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i2));
+  update public.content_items set body = 'server edit' where id = i1;
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('approval', 'content_items', 'postgres', 'a direct server edit of an approved post takes the approval away', v_status = 'ready', 'status=' || v_status);
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  update public.content_items set revision_count = revision_count + 1, reviewer_id = v_owner where id = i1;
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('approval', 'content_items', 'postgres', 'positive control: bookkeeping changes keep the approval', v_status = 'approved', 'status=' || v_status);
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_a, i1, 3, 'image', v_path || 'extra.jpg');
+  select status into v_status from public.content_items where id = i1;
+  perform isolation_test.record('approval', 'content_item_media', 'postgres', 'adding a picture to an approved post takes the approval away', v_status = 'ready', 'status=' || v_status);
+
+  -- Published posts are frozen -------------------------------------------------------------------------------------
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'image', 'ready', 'PUB', 'live text', v_editor) returning id into v_pub;
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_a, v_pub, 0, 'image', v_path || 'live.jpg');
+  update public.content_items set status = 'published' where id = v_pub;
+  select * into res from isolation_test.try('postgres', format('update public.content_items set body = ''rewritten'' where id = %L', v_pub));
+  perform isolation_test.record('approval', 'content_items', 'postgres', 'the text of a published post cannot change', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('delete from public.content_item_media where content_item_id = %L', v_pub));
+  perform isolation_test.record('approval', 'content_item_media', 'postgres', 'nor can its pictures', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('delete from public.content_items where id = %L', v_pub));
+  perform isolation_test.record('approval', 'content_items', 'postgres', 'positive control: a published post can still be deleted with its media', res.state is null and res.rows_affected = 1, coalesce(res.msg, ''));
+
+  insert into public.organizations (name, slug, created_by) values ('C18 disposable', 'iso-c18', v_owner) returning id into v_org2;
+  insert into public.memberships (org_id, user_id, role) values (v_org2, v_owner, 'owner');
+  insert into public.brands (org_id, name) values (v_org2, 'C18 brand') returning id into v_brand2;
+  insert into public.content_items (org_id, brand_id, type, status, title, body) values (v_org2, v_brand2, 'image', 'ready', 'gone', 'x') returning id into v_pub;
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_org2, v_pub, 0, 'image', 'org/' || v_org2 || '/a.jpg');
+  update public.content_items set status = 'published' where id = v_pub;
+  select * into res from isolation_test.try('postgres', format('delete from public.organizations where id = %L', v_org2));
+  perform isolation_test.record('approval', 'organizations', 'postgres', 'closing an account with published posts still works', res.state is null, coalesce(res.msg, ''));
+
+  -- Starter: one person may approve their own work, but a change still needs a new approval -------------------------
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by) values (v_a, v_brand_a, 'caption', 'ready', 'ST', 'mine', v_owner) returning id into i3;
+  perform isolation_test.try('a_owner', format('select public.submit_for_review(%L)', i3));
+  select * into res from isolation_test.try('a_owner', format('select public.decide_review(%L, ''approve'')', i3));
+  select status into v_status from public.content_items where id = i3;
+  perform isolation_test.record('approval', 'decide_review', 'a_owner', 'positive control: on Starter the writer can approve', res.state is null and v_status = 'approved', coalesce(res.msg, 'status=' || v_status));
+  update public.content_items set body = 'changed' where id = i3;
+  select status into v_status from public.content_items where id = i3;
+  perform isolation_test.record('approval', 'content_items', 'postgres', 'on Starter a changed post needs approval again', v_status = 'ready', 'status=' || v_status);
+  update public.organizations set plan_id = 'trial' where id = v_a;
+end;
+$$;
+
 -- C6. Revocation is immediate; suspended orgs are locked ---------------------------
 do $$
 declare
