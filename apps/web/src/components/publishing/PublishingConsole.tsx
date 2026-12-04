@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ExternalLink,
   RotateCw,
@@ -42,11 +43,15 @@ interface PublishingConsoleProps {
   posts: PublishingPostItem[];
   ready: ReadyItem[];
   approvalRequired: boolean;
+  /** The post a notification link points at (?post=), opened straight away. */
+  openPost?: PublishingPostItem | null;
+  /** The link pointed at a post that is gone or not visible to this person. */
+  openPostMissing?: boolean;
 }
 
 type FilterTab = "all" | "published" | "scheduled" | "failed" | "draft";
 
-export function PublishingConsole({ posts, ready, approvalRequired }: PublishingConsoleProps) {
+export function PublishingConsole({ posts, ready, approvalRequired, openPost = null, openPostMissing = false }: PublishingConsoleProps) {
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [selectedPost, setSelectedPost] = useState<PublishingPostItem | null>(null);
   const [actionPending, setActionPending] = useState(false);
@@ -56,6 +61,17 @@ export function PublishingConsole({ posts, ready, approvalRequired }: Publishing
   // Times are written in the browser's own zone and format, which the server cannot know.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const router = useRouter();
+  // Keyed on the id only: a refresh of the same page must not reopen a window the person closed.
+  useEffect(() => {
+    if (openPost) setSelectedPost(openPost);
+  }, [openPost?.id]);
+
+  /** Close the details window, and drop the link's ?post= so opening the same notification works again. */
+  const closeDetails = () => {
+    setSelectedPost(null);
+    if (openPost) router.replace("/publishing", { scroll: false });
+  };
 
   // Tab counts
   const counts = {
@@ -78,7 +94,7 @@ export function PublishingConsole({ posts, ready, approvalRequired }: Publishing
       const res = await action();
       if (res.ok) {
         toast.notify(success, "success");
-        setSelectedPost(null);
+        closeDetails();
       } else {
         toast.notify(res.error.message, "error");
       }
@@ -99,6 +115,12 @@ export function PublishingConsole({ posts, ready, approvalRequired }: Publishing
 
   return (
     <div className="space-y-6">
+      {openPostMissing && (
+        <p role="alert" className="rounded-xl border border-glass-border bg-panel/60 p-3 text-xs text-muted-foreground">
+          That post is no longer here. It may have been deleted, or it belongs to another workspace.
+        </p>
+      )}
+
       {/* Content waiting to be put on the schedule */}
       {ready.length > 0 && (
         <section aria-labelledby="ready-heading" className="space-y-3">
@@ -279,7 +301,7 @@ export function PublishingConsole({ posts, ready, approvalRequired }: Publishing
       {selectedPost && (
         <Modal
           open={!!selectedPost}
-          onClose={() => setSelectedPost(null)}
+          onClose={closeDetails}
           title="Post Details & Controls"
           size="lg"
         >

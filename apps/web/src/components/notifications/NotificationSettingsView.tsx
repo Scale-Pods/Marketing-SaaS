@@ -46,12 +46,12 @@ const NOTIFICATION_TYPES: {
   {
     type: "post_published",
     label: "Post published",
-    description: "When a scheduled post finishes publishing.",
+    description: "When a post you scheduled or sent for review is published.",
   },
   {
     type: "post_failed",
     label: "Post failed",
-    description: "When a scheduled post fails to publish.",
+    description: "When a post you scheduled or sent for review could not be published.",
   },
   {
     type: "channel_needs_reconnect",

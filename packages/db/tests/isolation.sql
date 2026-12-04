@@ -1378,9 +1378,9 @@ begin
   perform isolation_test.record('alerts', 'trend_mentions', 'postgres', 'a link is stored once per watch (seen links are skipped later)', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
 
   -- Notifications: private to the person they are for
-  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.notifications where org_id = %L', v_a));
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.notifications where org_id = %L and type = ''trend_alert''', v_a));
   perform isolation_test.record('alerts', 'notifications', 'a_owner', 'owner sees their own notification', v_n = 1, 'rows=' || v_n);
-  v_n := isolation_test.count_as('a_admin', format('select count(*) from public.notifications where org_id = %L', v_a));
+  v_n := isolation_test.count_as('a_admin', format('select count(*) from public.notifications where org_id = %L and type = ''trend_alert''', v_a));
   perform isolation_test.record('alerts', 'notifications', 'a_admin', 'a teammate does not see someone else''s notification', v_n = 0, 'rows=' || v_n);
   select id into v_notice from public.notifications where org_id = v_a and user_id = v_user limit 1;
   select * into res from isolation_test.try('a_owner', format('update public.notifications set read_at = now() where id = %L', v_notice));
@@ -2583,6 +2583,107 @@ begin
     not has_function_privilege('authenticated', 'private.publish_block_reason(uuid, uuid, uuid)', 'execute'));
   select * into res from isolation_test.try('postgres', format('delete from public.organizations where id = %L', v_org2));
   perform isolation_test.record('publish_approval', 'organizations', 'postgres', 'closing an account with scheduled posts still works', res.state is null, coalesce(res.msg, ''));
+end;
+$$;
+
+-- C20. People hear how their post ended -------------------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a');
+  v_acct uuid := isolation_test.id('acct_a');
+  v_owner uuid := isolation_test.id('a_owner');
+  v_admin uuid := isolation_test.id('a_admin');
+  v_editor uuid := isolation_test.id('c_user');
+  v_reviewer uuid := isolation_test.id('d_user');
+  v_viewer uuid := isolation_test.id('a_viewer');
+  res record; v_n int; v_who text; v_title text; v_body text; v_mail text; v_before_b int;
+  i1 uuid; p uuid; v_link text;
+begin
+  select count(*) into v_before_b from public.notifications where org_id = v_b;
+
+  -- written and sent for review by the editor, scheduled by the admin
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by)
+    values (v_a, v_brand, 'caption', 'ready', 'C20 launch post', 'words', v_editor) returning id into i1;
+  perform isolation_test.try('c_user', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, content_item_id, status, created_by)
+    values (v_a, v_brand, v_acct, i1, 'publishing', v_admin) returning id into p;
+  v_link := '/publishing?post=' || p;
+  select count(*) into v_n from public.notifications where link = v_link;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'nothing is announced while a post is still being sent', v_n = 0, 'rows=' || v_n);
+
+  update public.scheduled_posts set status = 'published', provider_post_id = 'c20-1', published_at = now() where id = p;
+  select string_agg(user_id::text, ',' order by user_id::text) into v_who from public.notifications where link = v_link and type = 'post_published' and org_id = v_a;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'published: the person who scheduled it and the person who sent it for review are told, once each',
+    v_who = (select string_agg(u::text, ',' order by u::text) from unnest(array[v_admin, v_editor]) u), coalesce(v_who, '-'));
+  select title, body, email_state into v_title, v_body, v_mail from public.notifications where link = v_link and user_id = v_admin;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'it names the post and the channel',
+    v_title = 'Published: C20 launch post' and v_body like '%Org A IG%', coalesce(v_title, '-') || ' | ' || coalesce(v_body, '-'));
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'and queues the email', v_mail = 'pending', coalesce(v_mail, '-'));
+  update public.scheduled_posts set post_url = 'https://example.test/p' where id = p;
+  select count(*) into v_n from public.notifications where link = v_link;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'a later change to a published post announces nothing', v_n = 2, 'rows=' || v_n);
+
+  -- a retry is not a failure; the final failure is, with the reason
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, content_item_id, status, created_by)
+    values (v_a, v_brand, v_acct, i1, 'publishing', v_editor) returning id into p;
+  v_link := '/publishing?post=' || p;
+  update public.scheduled_posts set status = 'scheduled', scheduled_for = now() + interval '1 minute', last_error_code = 'RATE_LIMITED', last_error_message = 'Busy' where id = p;
+  select count(*) into v_n from public.notifications where link = v_link;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'a post that will be retried announces nothing', v_n = 0, 'rows=' || v_n);
+  update public.scheduled_posts set status = 'publishing' where id = p;
+  update public.scheduled_posts set status = 'failed', last_error_code = 'PLATFORM_REJECTED', last_error_message = 'The channel refused this text.' where id = p;
+  select count(*), max(title), max(body) into v_n, v_title, v_body from public.notifications where link = v_link and type = 'post_failed' and user_id = v_editor;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'failed: one notice, even when the same person scheduled and submitted it', v_n = 1, 'rows=' || v_n);
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'saying which post and why',
+    v_title = 'Not published: C20 launch post' and v_body like '%The channel refused this text.%', coalesce(v_title, '-') || ' | ' || coalesce(v_body, '-'));
+  select count(*) into v_n from public.notifications where link = v_link and user_id in (v_owner, v_reviewer, v_viewer);
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'people with no part in it are not told', v_n = 0, 'rows=' || v_n);
+
+  -- the engine refusing an unapproved post is a failure too
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for, created_by)
+    values (v_a, v_brand, v_acct, 'C20 typed words that nobody approved', 'scheduled', now() - interval '1 minute', v_admin) returning id into p;
+  update public.organizations set plan_id = 'trial' where id = v_a;
+  perform public.claim_due_posts(100);
+  select count(*), max(title) into v_n, v_title from public.notifications where link = '/publishing?post=' || p and type = 'post_failed' and user_id = v_admin;
+  perform isolation_test.record('post_notices', 'claim_due_posts', 'postgres', 'a post refused when it falls due is announced, named by its text',
+    v_n = 1 and v_title = 'Not published: C20 typed words that nobody approved', 'rows=' || v_n || ' ' || coalesce(v_title, '-'));
+
+  -- the person's choice is honoured
+  insert into public.notification_prefs (org_id, user_id, type, in_app, email) values (v_a, v_admin, 'post_published', false, false);
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, content_item_id, status, created_by)
+    values (v_a, v_brand, v_acct, i1, 'publishing', v_admin) returning id into p;
+  update public.scheduled_posts set status = 'published', provider_post_id = 'c20-2', published_at = now() where id = p;
+  select count(*) filter (where user_id = v_admin), count(*) filter (where user_id <> v_admin) into v_n, v_before_b from public.notifications where link = '/publishing?post=' || p;
+  perform isolation_test.record('post_notices', 'notification_prefs', 'postgres', 'someone who switched it off hears nothing, others still do', v_n = 0 and v_before_b = 1, 'off=' || v_n || ' others=' || v_before_b);
+  delete from public.notification_prefs where org_id = v_a and user_id = v_admin and type = 'post_published';
+
+  -- a failure always reaches someone; a success with nobody to tell is quiet
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, created_by)
+    values (v_a, v_brand, v_acct, 'orphan', 'publishing', null) returning id into p;
+  update public.scheduled_posts set status = 'failed', last_error_code = 'UNKNOWN', last_error_message = 'x' where id = p;
+  select string_agg(user_id::text, ',' order by user_id::text) into v_who from public.notifications where link = '/publishing?post=' || p;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'a failed post with no one behind it goes to owners and admins',
+    v_who = (select string_agg(m.user_id::text, ',' order by m.user_id::text) from public.memberships m where m.org_id = v_a and m.status = 'active' and m.role in ('owner', 'admin')), coalesce(v_who, '-'));
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, created_by)
+    values (v_a, v_brand, v_acct, 'orphan 2', 'publishing', isolation_test.id('b_owner')) returning id into p;
+  update public.scheduled_posts set status = 'published', provider_post_id = 'c20-3', published_at = now() where id = p;
+  select count(*) into v_n from public.notifications where link = '/publishing?post=' || p;
+  perform isolation_test.record('post_notices', 'notifications', 'postgres', 'someone outside the workspace is never told', v_n = 0, 'rows=' || v_n);
+
+  -- other workspaces
+  v_n := isolation_test.count_as('b_owner', format('select count(*) from public.notifications where org_id = %L and type in (''post_published'', ''post_failed'')', v_a));
+  perform isolation_test.record('post_notices', 'notifications', 'b_owner', 'another workspace cannot read these notices', v_n = 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_admin', format('select count(*) from public.notifications where org_id = %L and type = ''post_failed''', v_a));
+  perform isolation_test.record('post_notices', 'notifications', 'a_admin', 'positive control: the person reads their own', v_n >= 1, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_admin', format('select count(*) from public.notifications where org_id = %L and user_id <> %L', v_a, v_admin));
+  perform isolation_test.record('post_notices', 'notifications', 'a_admin', 'and never a teammate''s', v_n = 0, 'rows=' || v_n);
+  select * into res from isolation_test.try('postgres', 'select ''private.notify_post_outcome''::regproc');
+  perform isolation_test.record('post_notices', 'private.notify_post_outcome', 'authenticated', 'exists and cannot be called directly',
+    res.state is null and not has_function_privilege('authenticated', 'private.notify_post_outcome()', 'execute'), coalesce(res.msg, ''));
 end;
 $$;
 

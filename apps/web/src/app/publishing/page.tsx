@@ -6,9 +6,12 @@ import type { ScheduledPost, SocialAccount } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function PublishingPage() {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function PublishingPage({ searchParams }: { searchParams: Promise<{ post?: string | string[] }> }) {
   const ctx = await getAppContext();
   const { supabase, org, brand } = ctx;
+  const { post: postParam } = await searchParams;
 
   // 1. Load posts for org (and brand if selected)
   let postsQuery = supabase
@@ -75,6 +78,20 @@ export default async function PublishingPage() {
     error: errorMessages.get(p.id) || p.last_error_message || null,
   }));
 
+  // 4. A notification link names one post. It may belong to another brand than the one selected.
+  let openPost: PublishingPostItem | null = null;
+  if (typeof postParam === "string" && UUID.test(postParam)) {
+    openPost = posts.find((p) => p.id === postParam) ?? null;
+    if (!openPost) {
+      const { data: row } = await supabase.from("scheduled_posts").select("*").eq("org_id", org.id).eq("id", postParam).maybeSingle();
+      if (row) {
+        const linked = row as ScheduledPost;
+        const { data: account } = await supabase.from("social_accounts").select("*").eq("org_id", org.id).eq("id", linked.social_account_id).maybeSingle();
+        openPost = { ...linked, account: (account as SocialAccount | null) ?? undefined, error: linked.last_error_message };
+      }
+    }
+  }
+
   return (
     <AppShell
       currentOrg={org}
@@ -91,7 +108,7 @@ export default async function PublishingPage() {
         serifWord="engine"
         subtitle="Distribution queue, live publication statuses, and retry controls across all channels."
       />
-      <PublishingConsole posts={posts} ready={ready} approvalRequired={approvalRequired} />
+      <PublishingConsole posts={posts} ready={ready} approvalRequired={approvalRequired} openPost={openPost} openPostMissing={postParam !== undefined && !openPost} />
     </AppShell>
   );
 }
