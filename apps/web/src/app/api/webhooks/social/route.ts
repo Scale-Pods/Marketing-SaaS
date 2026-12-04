@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { AppError, createLogger } from "@growth-os/shared";
+import { AppError, createLogger, ingestComment } from "@growth-os/shared";
+import { supabaseCommentStore } from "@growth-os/db";
 import { receiveWebhook } from "@growth-os/shared/src/webhooks";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { supabaseReceiptStore } from "@/lib/server-only/webhook-store";
@@ -14,6 +15,45 @@ const eventSchema = z.object({
   account_id: z.string().min(1).max(200).optional(),
 });
 
+/** A new comment on a post. The text comes from a stranger: it is only compared and stored. */
+const commentSchema = z.object({
+  id: z.string().min(1).max(300),
+  post_id: z.string().min(1).max(300),
+  from_id: z.string().min(1).max(300),
+  from_username: z.string().max(200),
+  text: z.string().max(5000),
+  created_at: z.string().datetime({ offset: true }),
+  from_self: z.boolean().optional(),
+});
+
+/**
+ * Match the comment against the channel's automations and record a lead. The worker sends the message.
+ * Safe to run again for the same comment: the database claims each comment once.
+ */
+async function recordComment(providerAccountId: string, c: z.infer<typeof commentSchema>) {
+  const db = createAdminClient();
+  const { data: accounts, error } = await db
+    .from("social_accounts")
+    .select("id, org_id, provider_account_id")
+    .eq("provider", socialProvider().name)
+    .eq("provider_account_id", providerAccountId)
+    .neq("status", "disconnected");
+  if (error) throw new Error(`could not find the channel: ${error.message}`);
+  const store = supabaseCommentStore(db);
+  for (const account of accounts ?? []) {
+    const result = await ingestComment(store, account, {
+      commentId: c.id,
+      postId: c.post_id,
+      commenterId: c.from_id,
+      username: c.from_username,
+      text: c.text,
+      commentedAt: c.created_at,
+      fromSelf: c.from_self ?? false,
+    });
+    log.info("comment received", { org_id: account.org_id, account_id: account.id, result });
+  }
+}
+
 /**
  * Inbound events from the social provider (P04 webhook framework): the signature is verified over the RAW body,
  * the timestamp must be fresh, and every event id is stored so a replay is acknowledged but not processed again.
@@ -25,8 +65,11 @@ export async function POST(req: NextRequest) {
   if (rawBody.length > 100_000) return NextResponse.json({ error: "too large" }, { status: 413 });
 
   let event: z.infer<typeof eventSchema>;
+  let comment: z.infer<typeof commentSchema> | null = null;
   try {
-    event = eventSchema.parse(JSON.parse(rawBody));
+    const body: unknown = JSON.parse(rawBody);
+    event = eventSchema.parse(body);
+    if (event.type === "comment.created") comment = commentSchema.parse((body as { comment?: unknown }).comment);
   } catch {
     return NextResponse.json({ error: "invalid event" }, { status: 400 });
   }
@@ -51,8 +94,10 @@ export async function POST(req: NextRequest) {
             .eq("provider_account_id", event.account_id);
           if (error) throw new Error(`could not flag account: ${error.message}`);
           log.warn("channel revoked by provider", { type: event.type });
+        } else if (comment && event.account_id) {
+          await recordComment(event.account_id, comment);
         } else {
-          // Post status and comment events are stored for P09; unknown types are acknowledged and logged.
+          // Unknown types are acknowledged and logged.
           log.info("webhook event acknowledged", { type: event.type });
         }
       },

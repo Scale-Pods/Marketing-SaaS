@@ -1,45 +1,116 @@
+import type { CommentAutomation, Lead } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
+import { postLabels } from "@/lib/server-only/post-labels";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { LeadsView } from "@/components/leads/LeadsView";
-import type { ScheduledPost, SocialAccount } from "@growth-os/db";
+import { LeadsView, type LeadItem } from "@/components/leads/LeadsView";
 
 export const dynamic = "force-dynamic";
 
+/** The database returns at most this many rows in one read. */
+const MAX_ROWS = 1000;
+const REPLY_WINDOW_MS = 7 * 86_400_000;
+
+type Rule = Pick<
+  CommentAutomation,
+  "id" | "scheduled_post_id" | "enabled" | "paused_reason" | "sync_requested_at" | "sync_started_at" | "synced_at" | "sync_error"
+>;
+
+/** The line under a lead that explains its status. */
+function reasonFor(lead: Lead, rule: Rule | undefined): string | null {
+  switch (lead.dm_status) {
+    case "failed":
+      return lead.dm_error;
+    case "expired":
+      return "More than 7 days passed since the comment, so a private message is no longer allowed.";
+    case "pending":
+      if (!rule) return "Waiting: the automation was removed.";
+      if (rule.paused_reason) return `Waiting: ${rule.paused_reason}`;
+      if (!rule.enabled) return "Waiting: the automation is switched off.";
+      return lead.attempts > 0 && lead.dm_error ? `Will try again. ${lead.dm_error}` : null;
+    default:
+      return null;
+  }
+}
+
 export default async function LeadsPage() {
   const ctx = await getAppContext();
-  const { supabase, org, brand, brands } = ctx;
+  const { supabase, org, brand } = ctx;
 
-  const [postsRes, accountsRes] = await Promise.all([
-    supabase
-      .from("scheduled_posts")
-      .select("*")
-      .eq("org_id", org.id)
-      .eq("status", "published")
-      .order("published_at", { ascending: false })
-      .limit(50),
-    supabase
-      .from("social_accounts")
-      .select("brand_id, status")
-      .eq("org_id", org.id)
-      .eq("status", "needs_reconnect"),
-  ]);
+  const noAccess = ctx.features.find((f) => f.feature === "leads")?.level === "none";
 
-  const publishedPosts = (postsRes.data ?? []) as ScheduledPost[];
-  const reconnectBrandIds = Array.from(
-    new Set(
-      ((accountsRes.data ?? []) as Pick<SocialAccount, "brand_id" | "status">[]).map(
-        (a) => a.brand_id,
-      ),
-    ),
-  );
+  let leads: LeadItem[] = [];
+  let truncated = false;
+  let needsReconnect = false;
+  let testData = false;
+  let updating = false;
+  let hasAutomation = false;
+  const syncProblems: string[] = [];
+
+  if (brand && !noAccess) {
+    // Row-level security decides who sees these.
+    const [rows, automations, accounts] = await Promise.all([
+      supabase.from("leads").select("*").eq("org_id", org.id).eq("brand_id", brand.id).order("commented_at", { ascending: false }).limit(MAX_ROWS),
+      supabase
+        .from("comment_automations")
+        .select("id, scheduled_post_id, enabled, paused_reason, sync_requested_at, sync_started_at, synced_at, sync_error")
+        .eq("org_id", org.id)
+        .eq("brand_id", brand.id),
+      supabase.from("social_accounts").select("platform, provider, status").eq("org_id", org.id).eq("brand_id", brand.id),
+    ]);
+    // A failed read shows the error page, never an empty list that looks like "no leads".
+    const failed = rows.error ?? automations.error ?? accounts.error;
+    if (failed) throw new Error(`Could not load leads: ${failed.message}`);
+
+    const found = (rows.data ?? []) as Lead[];
+    const rules = (automations.data ?? []) as Rule[];
+    truncated = found.length === MAX_ROWS;
+    hasAutomation = rules.length > 0;
+
+    const instagram = (accounts.data ?? []).filter((a) => a.platform === "instagram");
+    needsReconnect = instagram.some((a) => a.status === "needs_reconnect");
+    testData = instagram.some((a) => a.provider === "fake");
+
+    const labels = await postLabels(supabase, org.id, found.flatMap((l) => (l.scheduled_post_id ? [l.scheduled_post_id] : [])));
+    const byId = new Map(rules.map((r) => [r.id, r]));
+    const now = Date.now();
+
+    leads = found.map((l) => {
+      const rule = l.automation_id ? byId.get(l.automation_id) : undefined;
+      const status = l.dm_status === "sending" ? "pending" : l.dm_status;
+      return {
+        id: l.id,
+        postId: l.scheduled_post_id,
+        postTitle: (l.scheduled_post_id && labels.get(l.scheduled_post_id)) || "Post without text",
+        username: l.commenter_username,
+        comment: l.comment_text,
+        matchedKeyword: l.matched_keyword,
+        dmStatus: status,
+        reason: reasonFor(l, rule),
+        publicReplyFailed: l.public_reply_status === "failed",
+        canRetry: l.dm_status === "failed" && now - Date.parse(l.commented_at) < REPLY_WINDOW_MS,
+        commentedAt: new Date(l.commented_at).toISOString(),
+      };
+    });
+
+    // Something is on its way: a message about to be sent, or a sync asked for.
+    updating = found.some((l) => {
+      const rule = l.automation_id ? byId.get(l.automation_id) : undefined;
+      return l.dm_status === "sending" || (l.dm_status === "pending" && l.attempts === 0 && !!rule?.enabled && !rule.paused_reason);
+    });
+    for (const r of rules) {
+      const waiting = r.sync_requested_at && (!r.synced_at || r.sync_requested_at > r.synced_at);
+      if (r.sync_started_at || (waiting && r.enabled && !r.paused_reason)) updating = true;
+      if (r.sync_error && !syncProblems.includes(r.sync_error)) syncProblems.push(r.sync_error);
+    }
+  }
 
   return (
     <AppShell
       currentOrg={org}
       organizations={ctx.organizations}
       currentBrand={brand}
-      brands={brands}
+      brands={ctx.brands}
       profile={ctx.profile}
       userEmail={ctx.user.email}
       userRole={ctx.role}
@@ -48,13 +119,20 @@ export default async function LeadsPage() {
       <PageHeader
         title="Captured"
         serifWord="leads"
-        subtitle="Track commenters matched by your automation rules, retry failed DMs, and export leads."
+        subtitle="People whose comments matched an automation, and whether their message was sent."
       />
       <LeadsView
-        brands={brands}
-        defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
-        publishedPosts={publishedPosts}
-        reconnectBrandIds={reconnectBrandIds}
+        key={brand?.id ?? "none"}
+        brands={ctx.brands}
+        brandId={brand?.id ?? null}
+        noAccess={noAccess}
+        leads={leads}
+        truncated={truncated}
+        needsReconnect={needsReconnect}
+        testData={testData}
+        updating={updating}
+        hasAutomation={hasAutomation}
+        syncProblems={syncProblems}
       />
     </AppShell>
   );

@@ -11,5 +11,9 @@ export function supabaseReceiptStore(): WebhookReceiptStore {
       if (error.code === "23505") return false; // already received: the caller answers 200 without reprocessing
       throw new Error(`could not store webhook receipt: ${error.message}`);
     },
+    async remove(provider, eventId) {
+      const { error } = await createAdminClient().from("webhook_receipts").delete().eq("provider", provider).eq("event_id", eventId);
+      if (error) throw new Error(`could not release webhook receipt: ${error.message}`);
+    },
   };
 }

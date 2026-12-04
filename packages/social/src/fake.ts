@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isSocialErrorCode, socialError } from "./errors";
-import { SOCIAL_PLATFORMS, type AccountHealth, type PostMetrics, type ProviderAccount, type PublishRequest, type PublishResult, type SocialPlatform, type SocialProvider } from "./types";
+import { SOCIAL_PLATFORMS, type AccountHealth, type CommentAnswer, type PostMetrics, type ProviderAccount, type ProviderComment, type PublishRequest, type PublishResult, type SocialPlatform, type SocialProvider } from "./types";
 
 /**
  * A pretend provider for tests and local development. It posts nothing anywhere.
@@ -10,7 +10,8 @@ import { SOCIAL_PLATFORMS, type AccountHealth, type PostMetrics, type ProviderAc
  *   [fail:CODE]       always fails with CODE (e.g. AUTH_EXPIRED, RATE_LIMITED, PROVIDER_DOWN, MEDIA_INVALID)
  *   [fail-once:CODE]  fails the first try for that post, then succeeds
  * Account ids starting "expired-" report needs_reconnect, "gone-" report disconnected; "down-" cannot be read.
- * Post numbers are MADE UP: steady for a given post id, so a re-sync does not jump about.
+ * Post numbers and comments are MADE UP: steady for a given post id, so a re-sync does not jump about.
+ * A private message containing [fail:CODE] fails with CODE.
  */
 export class FakeSocialProvider implements SocialProvider {
   readonly name = "fake";
@@ -18,6 +19,9 @@ export class FakeSocialProvider implements SocialProvider {
   sentCount = 0;
   private readonly sent = new Map<string, PublishResult>();
   private readonly failedOnce = new Set<string>();
+  private readonly answered = new Map<string, string>();
+  /** How many private messages were really "sent" (for tests). */
+  dmCount = 0;
 
   async getConnectUrl({ state, platform, redirectUri }: { state: string; platform: SocialPlatform; redirectUri: string }): Promise<string> {
     const u = new URL(redirectUri);
@@ -69,6 +73,49 @@ export class FakeSocialProvider implements SocialProvider {
       videoViews: platform === "youtube" || platform === "tiktok" ? Math.round(impressions * 0.7) : null,
       clicks: Math.round(reach * (h[7]! % 30) / 1000),
     };
+  }
+
+  /** Made-up people, so a test channel can show the whole flow. */
+  async listComments({ providerAccountId, providerPostId }: { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<ProviderComment[]> {
+    if (providerAccountId.startsWith("expired-")) throw socialError("AUTH_EXPIRED");
+    if (providerAccountId.startsWith("down-")) throw socialError("PROVIDER_DOWN");
+    const id = createHash("sha256").update(providerPostId).digest("hex").slice(0, 10);
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    return [
+      ["1", "test_priya", "Can I get the guide?", false],
+      ["2", "test_alex", "link please!", false],
+      ["3", "test_sam", "Love this", false],
+      ["4", "test_our_page", "Thanks all, comment guide for the link", true],
+    ].map(([n, username, text, fromSelf]) => ({
+      commentId: `fake_c_${id}_${n as string}`,
+      commenterId: fromSelf ? providerAccountId : `fake_u_${n as string}`,
+      username: username as string,
+      text: text as string,
+      commentedAt: hourAgo,
+      fromSelf: fromSelf as boolean,
+    }));
+  }
+
+  async sendDm(args: CommentAnswer): Promise<{ messageId: string }> {
+    return { messageId: this.answer("dm", args) };
+  }
+
+  async replyToComment(args: CommentAnswer): Promise<{ replyId: string }> {
+    return { replyId: this.answer("reply", args) };
+  }
+
+  /** The same failure markers as publish, and the same once-per-key promise. */
+  private answer(kind: "dm" | "reply", { idempotencyKey, providerAccountId, message }: CommentAnswer): string {
+    if (providerAccountId.startsWith("expired-")) throw socialError("AUTH_EXPIRED");
+    if (providerAccountId.startsWith("down-")) throw socialError("PROVIDER_DOWN");
+    const marker = /\[fail:([A-Z_]+)\]/.exec(message);
+    if (marker && isSocialErrorCode(marker[1]!)) throw socialError(marker[1]!);
+    const known = this.answered.get(`${kind}:${idempotencyKey}`);
+    if (known) return known;
+    const id = `fake_${kind}_${createHash("sha256").update(idempotencyKey).digest("hex").slice(0, 12)}`;
+    this.answered.set(`${kind}:${idempotencyKey}`, id);
+    if (kind === "dm") this.dmCount++;
+    return id;
   }
 
   async checkAccount(providerAccountId: string): Promise<{ status: AccountHealth }> {

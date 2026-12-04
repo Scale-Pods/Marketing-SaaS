@@ -333,6 +333,58 @@ export type AnalyticsSyncState = {
   updated_at: string;
 };
 
+export type LeadDmStatus = "pending" | "sending" | "sent" | "failed" | "expired";
+
+export type CommentAutomation = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  social_account_id: string;
+  scheduled_post_id: string;
+  provider_post_id: string;
+  keywords: string[];
+  close_matches: boolean;
+  message: string;
+  link_url: string | null;
+  public_reply: string | null;
+  enabled: boolean;
+  paused_reason: string | null;
+  sync_requested_at: string | null;
+  sync_started_at: string | null;
+  synced_at: string | null;
+  sync_error: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Lead = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  social_account_id: string;
+  automation_id: string | null;
+  scheduled_post_id: string | null;
+  provider_post_id: string;
+  provider_comment_id: string;
+  commenter_id: string;
+  commenter_username: string;
+  comment_text: string;
+  matched_keyword: string;
+  commented_at: string;
+  dm_status: LeadDmStatus;
+  dm_error: string | null;
+  dm_sent_at: string | null;
+  dm_message_id: string | null;
+  public_reply_status: "none" | "sent" | "failed";
+  public_reply_id: string | null;
+  attempts: number;
+  next_attempt_at: string;
+  claimed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PublishAttempt = {
   id: string;
   org_id: string;
@@ -1294,6 +1346,29 @@ export type Database = {
         Update: Partial<AnalyticsSyncState>;
         Relationships: [];
       };
+      comment_automations: {
+        Row: CommentAutomation;
+        // The database fills the brand, channel and platform post from the scheduled post.
+        Insert: {
+          org_id: string;
+          scheduled_post_id: string;
+          keywords: string[];
+          close_matches?: boolean;
+          message: string;
+          link_url?: string | null;
+          public_reply?: string | null;
+          enabled?: boolean;
+        };
+        Update: Partial<Pick<CommentAutomation, "keywords" | "close_matches" | "message" | "link_url" | "public_reply" | "enabled">>;
+        Relationships: [];
+      };
+      // Written by the server only.
+      leads: {
+        Row: Lead;
+        Insert: never;
+        Update: Partial<Lead>;
+        Relationships: [];
+      };
       publish_attempts: {
         Row: PublishAttempt;
         Insert: Omit<PublishAttempt, "id" | "created_at" | "started_at" | "finished_at" | "error_code" | "error_message" | "provider_response"> & {
@@ -1595,6 +1670,8 @@ export type Database = {
       claim_due_analytics: { Args: { p_limit?: number }; Returns: { social_account_id: string; org_id: string; brand_id: string }[] };
       finish_analytics_sync: { Args: { p_account: string; p_ok: boolean; p_posts: number; p_error: string | null }; Returns: undefined };
       request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
+      retry_lead: { Args: { p_lead: string }; Returns: undefined };
+      request_comment_sync: { Args: { p_brand: string }; Returns: number };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };
       rescue_stuck_posts: { Args: { p_minutes?: number }; Returns: number };
       consume_connect_state: { Args: { p_hash: string }; Returns: { org_id: string; brand_id: string; user_id: string }[] };

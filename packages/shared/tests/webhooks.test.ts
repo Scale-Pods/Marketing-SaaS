@@ -43,6 +43,9 @@ async function main() {
       seen.add(k);
       return true;
     },
+    async remove(provider, eventId) {
+      seen.delete(`${provider}:${eventId}`);
+    },
   };
   let handled = 0;
   const input = { provider: "demo", eventId: "evt_1", rawBody: raw, signature: sign(now), timestamp: now, secret, nowSec: now, store };
@@ -60,6 +63,9 @@ async function main() {
     async insert() {
       assert.fail("store must not be touched for an unsigned request");
     },
+    async remove() {
+      assert.fail("store must not be touched for an unsigned request");
+    },
   };
   await assert.rejects(
     receiveWebhook({ ...input, signature: "0".repeat(64), store: badStore, eventId: "evt_2" }, async () => {
@@ -69,6 +75,19 @@ async function main() {
   );
   assert.equal(handled, 1);
 
+  // a handler that fails gives the receipt back, so the provider's retry is processed and nothing is lost
+  const retried = { ...input, eventId: "evt_3" };
+  await assert.rejects(
+    receiveWebhook(retried, async () => {
+      throw new Error("database is away");
+    }),
+    /database is away/,
+  );
+  const second = await receiveWebhook(retried, async () => {
+    handled++;
+  });
+  assert.equal(second.status, "processed");
+  assert.equal(handled, 2);
 
   console.log("✓ webhooks tests PASSED");
 }

@@ -84,6 +84,24 @@ async function main() {
   await expectError(fake.getPostMetrics({ ...q, providerAccountId: "expired-1" }), "AUTH_EXPIRED", false);
   await expectError(fake.getPostMetrics({ ...q, providerAccountId: "down-1" }), "PROVIDER_DOWN", true);
 
+  // comments and private messages (made up, nothing leaves the machine)
+  const cq = { providerAccountId: "acct-1", providerPostId: "fake_abc", platform: "instagram" as const };
+  const comments = await fake.listComments(cq);
+  assert.deepEqual(comments.map((c) => c.commentId), (await fake.listComments(cq)).map((c) => c.commentId), "the same comments every time");
+  assert.ok(comments.some((c) => /guide/i.test(c.text) && !c.fromSelf), "a comment an automation can match");
+  assert.ok(comments.some((c) => c.fromSelf), "and one of our own, which must be ignored");
+  assert.ok(comments.every((c) => c.username.startsWith("test_")), "clearly test people");
+  await expectError(fake.listComments({ ...cq, providerAccountId: "expired-1" }), "AUTH_EXPIRED", false);
+
+  const dm = { idempotencyKey: "lead-1", providerAccountId: "acct-1", platform: "instagram" as const, commentId: "c1", message: "Here it is" };
+  const sent = await fake.sendDm(dm);
+  assert.equal((await fake.sendDm(dm)).messageId, sent.messageId);
+  assert.equal(fake.dmCount, 1, "the same key never sends a second message");
+  assert.ok((await fake.replyToComment({ ...dm, idempotencyKey: "lead-1-reply" })).replyId);
+  await expectError(fake.sendDm({ ...dm, idempotencyKey: "lead-2", providerAccountId: "expired-1" }), "AUTH_EXPIRED", false);
+  await expectError(fake.sendDm({ ...dm, idempotencyKey: "lead-3", message: "x [fail:PLATFORM_REJECTED]" }), "PLATFORM_REJECTED", false);
+  await expectError(fake.sendDm({ ...dm, idempotencyKey: "lead-4", providerAccountId: "down-1" }), "PROVIDER_DOWN", true);
+
   const a1 = await fake.accountsFromCallback({ params: { fake_platform: "instagram" }, brandId: "11111111-1111-4111-8111-111111111111" });
   const a2 = await fake.accountsFromCallback({ params: { fake_platform: "instagram" }, brandId: "11111111-1111-4111-8111-111111111111" });
   assert.equal(a1.length, 1);

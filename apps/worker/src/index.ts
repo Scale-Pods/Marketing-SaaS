@@ -6,6 +6,8 @@ import {
   QUEUE_NAMES,
   QUEUE_RETRY,
   accountPayloadSchema,
+  automationPayloadSchema,
+  leadPayloadSchema,
   RESCUE_AFTER_MINUTES,
   createLogger,
   isJobQueue,
@@ -25,6 +27,9 @@ import { supabaseHealthStore, supabasePublishStore } from "./publish-store";
 import { runHealthCheck } from "./health-check";
 import { syncAccountAnalytics } from "./analytics";
 import { supabaseAnalyticsStore } from "./analytics-store";
+import { supabaseCommentStore } from "@growth-os/db";
+import { sendLeadDm, syncAutomationComments } from "./comments";
+import { supabaseCommentsStore } from "./comments-store";
 import { buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
 import { alertsRunHandler } from "./alerts/run";
 import { runDigest } from "./alerts/digest";
@@ -166,6 +171,9 @@ async function main() {
     QUEUE_NAMES.NOTIFY_SEND,
     QUEUE_NAMES.ANALYTICS_SCHEDULER,
     QUEUE_NAMES.ANALYTICS_SYNC,
+    QUEUE_NAMES.COMMENTS_SCHEDULER,
+    QUEUE_NAMES.COMMENTS_DM,
+    QUEUE_NAMES.COMMENTS_SYNC,
   ]) {
     await boss.createQueue(name, QUEUE_RETRY);
   }
@@ -302,6 +310,69 @@ async function main() {
       inFlight++;
       try {
         await syncAccountAnalytics({ store: analyticsStore, provider, now: () => new Date(), log }, parsed.data.accountId);
+      } finally {
+        inFlight--;
+      }
+    }
+  });
+
+  // ---- Comment automations -----------------------------------------------------------------------
+  const commentsStore = supabaseCommentsStore(db);
+  const commentStore = supabaseCommentStore(db);
+
+  // Every minute: claim the private messages waiting to go and the "Sync comments now" requests.
+  await boss.work(QUEUE_NAMES.COMMENTS_SCHEDULER, async () => {
+    const leads = await db.rpc("claim_pending_leads", { p_limit: 20 });
+    if (leads.error) throw new Error(`claim leads failed: ${leads.error.message}`);
+    for (const row of leads.data ?? []) {
+      try {
+        await boss.send(QUEUE_NAMES.COMMENTS_DM, { leadId: row.lead_id }, { ...QUEUE_RETRY });
+      } catch (e) {
+        log.error("could not queue a private message", { lead_id: row.lead_id, org_id: row.org_id, error: describeError(e) });
+        await commentsStore.finishLead(row.lead_id, { outcome: "retry", error: "The message could not be queued. It will be tried again.", retrySeconds: 60 });
+      }
+    }
+    const syncs = await db.rpc("claim_comment_syncs", { p_limit: 10 });
+    if (syncs.error) throw new Error(`claim comment syncs failed: ${syncs.error.message}`);
+    for (const row of syncs.data ?? []) {
+      try {
+        await boss.send(QUEUE_NAMES.COMMENTS_SYNC, { automationId: row.automation_id }, { ...QUEUE_RETRY });
+      } catch (e) {
+        log.error("could not queue a comment sync", { automation_id: row.automation_id, org_id: row.org_id, error: describeError(e) });
+        await commentsStore.finishSync(row.automation_id, "The sync could not be queued. Try again.");
+      }
+    }
+  });
+  await boss.schedule(QUEUE_NAMES.COMMENTS_SCHEDULER, "* * * * *");
+
+  await boss.work<{ leadId?: string }>(QUEUE_NAMES.COMMENTS_DM, { localConcurrency: 2 }, async (jobs) => {
+    for (const j of jobs) {
+      if (shuttingDown) throw new Error("worker is shutting down");
+      const parsed = leadPayloadSchema.safeParse(j.data);
+      if (!parsed.success) {
+        log.error("invalid message payload, dropped", { queue_job_id: j.id });
+        continue;
+      }
+      inFlight++;
+      try {
+        await sendLeadDm({ store: commentsStore, provider, log }, parsed.data.leadId);
+      } finally {
+        inFlight--;
+      }
+    }
+  });
+
+  await boss.work<{ automationId?: string }>(QUEUE_NAMES.COMMENTS_SYNC, async (jobs) => {
+    for (const j of jobs) {
+      if (shuttingDown) throw new Error("worker is shutting down");
+      const parsed = automationPayloadSchema.safeParse(j.data);
+      if (!parsed.success) {
+        log.error("invalid comment sync payload, dropped", { queue_job_id: j.id });
+        continue;
+      }
+      inFlight++;
+      try {
+        await syncAutomationComments({ store: commentsStore, comments: commentStore, provider, log }, parsed.data.automationId);
       } finally {
         inFlight--;
       }

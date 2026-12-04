@@ -40,6 +40,8 @@ export function verifyWebhookSignature(input: VerifyInput): void {
 /** Storage for replay protection. `insert` returns false when (provider, eventId) was already stored. */
 export interface WebhookReceiptStore {
   insert(provider: string, eventId: string): Promise<boolean>;
+  /** Give the receipt back when processing failed, so the provider's retry is not treated as a replay. */
+  remove(provider: string, eventId: string): Promise<void>;
 }
 
 export interface ReceiveInput extends VerifyInput {
@@ -52,13 +54,19 @@ export type ReceiveResult = { status: "processed" } | { status: "duplicate" };
 
 /**
  * The webhook pipeline: verify signature and timestamp, store a receipt, run the handler once.
- * Handlers should only enqueue work and return fast. A replay returns "duplicate" (answer 200).
+ * Handlers should only record work and return fast. A replay returns "duplicate" (answer 200).
+ * A handler must be safe to run again: if it fails, the retry is processed from the start.
  */
 export async function receiveWebhook(input: ReceiveInput, handler: () => Promise<void>): Promise<ReceiveResult> {
   verifyWebhookSignature(input);
   const isNew = await input.store.insert(input.provider, input.eventId);
   if (!isNew) return { status: "duplicate" };
-  await handler();
+  try {
+    await handler();
+  } catch (e) {
+    await input.store.remove(input.provider, input.eventId);
+    throw e;
+  }
   return { status: "processed" };
 }
 

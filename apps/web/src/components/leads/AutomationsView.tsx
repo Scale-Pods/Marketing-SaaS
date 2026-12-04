@@ -1,72 +1,88 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, Plus, X, Zap } from "lucide-react";
-import type { Brand, ScheduledPost } from "@growth-os/db";
+import { DM_MAX_LENGTH, composeDm, matchKeyword } from "@growth-os/shared";
+import type { Brand } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { saveAutomation, toggleAutomation } from "./pending-actions";
+import { useCan } from "@/components/Permissions";
+import { saveAutomationAction, toggleAutomationAction } from "@/app/automations/actions";
+
+export interface AutomationPost {
+  id: string;
+  label: string;
+}
 
 export interface AutomationRuleItem {
   id: string;
-  brandId: string;
-  postTitle: string;
+  postId: string;
+  postLabel: string;
   keywords: string[];
   closeMatches: boolean;
-  dmMessage: string;
-  followGate: boolean;
-  publicReply?: string;
+  message: string;
+  linkUrl: string | null;
+  publicReply: string | null;
   enabled: boolean;
+  pausedReason: string | null;
+  syncError: string | null;
 }
 
 interface AutomationsViewProps {
   brands: Brand[];
-  defaultBrandId: string | null;
-  publishedPosts: ScheduledPost[];
-  rules?: AutomationRuleItem[];
-  reconnectBrandIds?: string[];
+  brandId: string | null;
+  noAccess: boolean;
+  posts: AutomationPost[];
+  rules: AutomationRuleItem[];
+  needsReconnect: boolean;
+  /** Channels connected through the pretend provider: no real message is sent. */
+  testData: boolean;
 }
 
 const INPUT_CLASS =
   "min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+const MAX_KEYWORDS = 20;
 
-export function AutomationsView({
-  brands,
-  defaultBrandId,
-  publishedPosts,
-  rules = [],
-  reconnectBrandIds = [],
-}: AutomationsViewProps) {
+/** Add what was typed (commas separate) without repeating a word. */
+function withKeywords(current: string[], typed: string): string[] {
+  const next = [...current];
+  for (const part of typed.split(",")) {
+    const word = part.trim();
+    if (word && !next.some((k) => k.toLowerCase() === word.toLowerCase())) next.push(word);
+  }
+  return next;
+}
+
+export function AutomationsView({ brands, brandId, noAccess, posts, rules, needsReconnect, testData }: AutomationsViewProps) {
+  const router = useRouter();
   const { notify } = useToast();
+  const edit = useCan("leads", "edit");
   const [isPending, startTransition] = useTransition();
 
-  const [selectedBrandId, setSelectedBrandId] = useState(
-    defaultBrandId ?? brands[0]?.id ?? "",
-  );
   const [postId, setPostId] = useState("");
   const [keywordDraft, setKeywordDraft] = useState("");
   const [keywords, setKeywords] = useState<string[]>([]);
   const [closeMatches, setCloseMatches] = useState(true);
-  const [dmMessage, setDmMessage] = useState("");
-  const [linkOrFile, setLinkOrFile] = useState("");
-  const [followGate, setFollowGate] = useState(false);
+  const [message, setMessage] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
   const [publicReply, setPublicReply] = useState("");
+  const [sample, setSample] = useState("");
 
-  const brandPosts = useMemo(
-    () => publishedPosts.filter((p) => p.brand_id === selectedBrandId),
-    [publishedPosts, selectedBrandId],
-  );
-  const brandRules = useMemo(
-    () => rules.filter((r) => r.brandId === selectedBrandId),
-    [rules, selectedBrandId],
-  );
-  const needsReconnect = reconnectBrandIds.includes(selectedBrandId);
-
-  if (brands.length === 0) {
+  if (noAccess) {
+    return (
+      <EmptyState
+        icon={<Zap className="h-5 w-5" />}
+        title="You do not have access to automations"
+        hint="An admin can grant access to leads in Team & access."
+      />
+    );
+  }
+  if (brands.length === 0 || !brandId) {
     return (
       <EmptyState
         icon={<Zap className="h-5 w-5" />}
@@ -76,80 +92,91 @@ export function AutomationsView({
     );
   }
 
+  const editing = rules.find((r) => r.postId === postId);
+  // posts that already have a rule stay selectable even when they are older than the recent list
+  const choices = [
+    ...posts,
+    ...rules.filter((r) => !posts.some((p) => p.id === r.postId)).map((r) => ({ id: r.postId, label: r.postLabel })),
+  ];
+  const allKeywords = withKeywords(keywords, keywordDraft);
+  const composed = composeDm(message, linkUrl.trim() || null);
+  const tooLong = composed.length > DM_MAX_LENGTH;
+  const matched = sample.trim() ? matchKeyword(sample, allKeywords, closeMatches) : null;
+
+  function choosePost(id: string) {
+    const rule = rules.find((r) => r.postId === id);
+    setPostId(id);
+    setKeywordDraft("");
+    setKeywords(rule?.keywords ?? []);
+    setCloseMatches(rule?.closeMatches ?? true);
+    setMessage(rule?.message ?? "");
+    setLinkUrl(rule?.linkUrl ?? "");
+    setPublicReply(rule?.publicReply ?? "");
+  }
+
+  function chooseBrand(id: string) {
+    // The same switch as the one in the sidebar, so the whole app stays on one brand.
+    document.cookie = `active_brand_id=${id}; path=/; max-age=31536000; SameSite=Lax`;
+    window.location.reload();
+  }
+
   function addKeyword() {
-    const trimmed = keywordDraft.trim();
-    if (!trimmed || keywords.includes(trimmed)) {
-      setKeywordDraft("");
-      return;
-    }
-    setKeywords((prev) => [...prev, trimmed]);
+    setKeywords(allKeywords);
     setKeywordDraft("");
   }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!postId) {
-      notify("Pick a published post first.", "error");
-      return;
-    }
-    if (keywords.length === 0) {
-      notify("Add at least one trigger keyword.", "error");
-      return;
-    }
-    if (!dmMessage.trim()) {
-      notify("Enter the DM message to send.", "error");
-      return;
-    }
+    if (!postId) return notify("Pick a published post first.", "error");
+    if (allKeywords.length === 0) return notify("Add at least one trigger keyword.", "error");
+    if (allKeywords.length > MAX_KEYWORDS) return notify(`Use at most ${MAX_KEYWORDS} keywords.`, "error");
+    if (!message.trim()) return notify("Enter the message to send.", "error");
+    if (tooLong) return notify(`The message and link together can be at most ${DM_MAX_LENGTH} characters.`, "error");
+    addKeyword();
 
     startTransition(async () => {
-      const res = await saveAutomation({
-        brandId: selectedBrandId,
+      const res = await saveAutomationAction({
         postId,
-        keywords,
+        keywords: allKeywords,
         closeMatches,
-        dmMessage: dmMessage.trim(),
-        linkOrFile: linkOrFile.trim() || undefined,
-        followGate,
-        publicReply: publicReply.trim() || undefined,
+        message: message.trim(),
+        linkUrl: linkUrl.trim() || null,
+        publicReply: publicReply.trim() || null,
       });
       if (!res.ok) notify(res.error.message, "error");
-      else notify("Automation saved", "success");
+      else {
+        notify(res.data.created ? "Automation saved and switched on." : "Automation updated.", "success");
+        router.refresh();
+      }
     });
   }
 
   function handleToggle(rule: AutomationRuleItem) {
     startTransition(async () => {
-      const res = await toggleAutomation(rule.id, !rule.enabled);
+      const res = await toggleAutomationAction({ automationId: rule.id, enabled: !rule.enabled });
       if (!res.ok) notify(res.error.message, "error");
-      else notify("Automation updated", "success");
+      else {
+        notify(rule.enabled ? "Automation switched off." : "Automation switched on.", "success");
+        router.refresh();
+      }
     });
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {brands.length > 1 && (
-          <div className="w-full space-y-1 sm:max-w-xs">
-            <label htmlFor="auto-brand" className="text-xs font-semibold text-foreground">
-              Brand
-            </label>
-            <select
-              id="auto-brand"
-              value={selectedBrandId}
-              onChange={(e) => {
-                setSelectedBrandId(e.target.value);
-                setPostId("");
-              }}
-              className={INPUT_CLASS}
-            >
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="w-full space-y-1 sm:max-w-xs">
+          <label htmlFor="auto-brand" className="text-xs font-semibold text-foreground">
+            Brand
+          </label>
+          <select id="auto-brand" value={brandId} onChange={(e) => chooseBrand(e.target.value)} className={INPUT_CLASS}>
+            {brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
         <Link
           href="/leads"
@@ -159,6 +186,12 @@ export function AutomationsView({
         </Link>
       </div>
 
+      {testData && (
+        <p className="rounded-xl border border-glass-border bg-panel/50 px-4 py-3 text-xs text-muted-foreground">
+          This is a test channel: comments are made up and no real message is sent to anyone.
+        </p>
+      )}
+
       {needsReconnect && (
         <div
           role="alert"
@@ -166,7 +199,7 @@ export function AutomationsView({
         >
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-            <span>This channel needs reconnecting before comment automations can run.</span>
+            <span>Instagram needs reconnecting before comment automations can run.</span>
           </div>
           <Link href="/settings/channels" className="font-semibold underline">
             Reconnect channel
@@ -178,33 +211,22 @@ export function AutomationsView({
         {/* Builder */}
         <Card className="space-y-4 p-5 lg:col-span-6">
           <div>
-            <h2 className="text-base font-bold text-foreground">
-              New comment automation
-            </h2>
+            <h2 className="text-base font-bold text-foreground">{editing ? "Edit comment automation" : "New comment automation"}</h2>
             <p className="text-xs text-muted-foreground">
-              Reply automatically with a DM when someone comments a matching keyword.
+              One automation per post. Each matching comment gets one message, within 7 days of the comment.
             </p>
           </div>
 
           <form onSubmit={handleSave} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="auto-post" className="text-xs font-semibold text-foreground">
-                Published post
+                Published Instagram post
               </label>
-              <select
-                id="auto-post"
-                value={postId}
-                onChange={(e) => setPostId(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                <option value="">
-                  {brandPosts.length === 0
-                    ? "No published posts yet"
-                    : "Choose a published post…"}
-                </option>
-                {brandPosts.map((p) => (
+              <select id="auto-post" value={postId} onChange={(e) => choosePost(e.target.value)} className={INPUT_CLASS}>
+                <option value="">{choices.length === 0 ? "No published Instagram posts yet" : "Choose a published post…"}</option>
+                {choices.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.caption.slice(0, 60) || p.id}
+                    {p.label.slice(0, 60)}
                   </option>
                 ))}
               </select>
@@ -219,6 +241,7 @@ export function AutomationsView({
                   id="auto-kw"
                   type="text"
                   value={keywordDraft}
+                  maxLength={50}
                   onChange={(e) => setKeywordDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === ",") {
@@ -229,7 +252,7 @@ export function AutomationsView({
                   placeholder="e.g. guide, link, pricing"
                   className={INPUT_CLASS}
                 />
-                <Button type="button" variant="ghost" onClick={addKeyword} className="min-h-[40px]">
+                <Button type="button" variant="ghost" onClick={addKeyword} aria-label="Add keyword" className="min-h-[40px]">
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -241,11 +264,7 @@ export function AutomationsView({
                       className="inline-flex items-center gap-1 rounded-full border border-glass-border bg-fill-tertiary px-2.5 py-1 text-xs text-foreground"
                     >
                       {kw}
-                      <button
-                        type="button"
-                        onClick={() => setKeywords((p) => p.filter((k) => k !== kw))}
-                        aria-label={`Remove ${kw}`}
-                      >
+                      <button type="button" onClick={() => setKeywords((p) => p.filter((k) => k !== kw))} aria-label={`Remove ${kw}`}>
                         <X className="h-3 w-3 text-muted-foreground hover:text-foreground" />
                       </button>
                     </span>
@@ -253,119 +272,131 @@ export function AutomationsView({
                 </div>
               )}
               <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={closeMatches}
-                  onChange={(e) => setCloseMatches(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-                Close matches count (e.g. typos and plurals)
+                <input type="checkbox" checked={closeMatches} onChange={(e) => setCloseMatches(e.target.checked)} className="h-4 w-4 accent-primary" />
+                Close matches count (one typo or a plural, in words of 4 letters or more)
               </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="auto-test" className="text-xs font-semibold text-foreground">
+                Try a comment
+              </label>
+              <input
+                id="auto-test"
+                type="text"
+                value={sample}
+                onChange={(e) => setSample(e.target.value)}
+                placeholder="Type a comment to see if it would trigger"
+                className={INPUT_CLASS}
+              />
+              <p role="status" className="text-xs text-muted-foreground">
+                {sample.trim() ? (matched ? `Yes, this would send the message (keyword “${matched}”).` : "No, this would not send anything.") : ""}
+              </p>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="auto-dm" className="text-xs font-semibold text-foreground">
-                DM message <span className="text-destructive">*</span>
+                Private message <span className="text-destructive">*</span>
               </label>
               <textarea
                 id="auto-dm"
                 rows={3}
-                value={dmMessage}
-                onChange={(e) => setDmMessage(e.target.value)}
+                maxLength={900}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
                 placeholder="Hey! Here is the link you asked for…"
                 className="w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
+              <p className={`text-[11px] ${tooLong ? "text-destructive" : "text-muted-foreground"}`}>
+                {composed.length} of {DM_MAX_LENGTH} characters, link included
+              </p>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="auto-link" className="text-xs font-semibold text-foreground">
-                Link or file URL (optional)
+                Link (optional, https)
               </label>
               <input
                 id="auto-link"
                 type="url"
-                value={linkOrFile}
-                onChange={(e) => setLinkOrFile(e.target.value)}
+                maxLength={500}
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
                 placeholder="https://example.com/resource"
                 className={INPUT_CLASS}
               />
             </div>
 
-            <label className="flex min-h-[40px] cursor-pointer items-center gap-2.5 rounded-xl border border-glass-border bg-panel/50 px-3 py-2 text-xs text-foreground">
-              <input
-                type="checkbox"
-                checked={followGate}
-                onChange={(e) => setFollowGate(e.target.checked)}
-                className="h-4 w-4 accent-primary"
-              />
-              <span>Follow gate: ask them to follow first before sending the DM</span>
-            </label>
-
             <div className="space-y-1.5">
               <label htmlFor="auto-reply" className="text-xs font-semibold text-foreground">
-                Public reply to comment (optional)
+                Public reply to the comment (optional)
               </label>
               <input
                 id="auto-reply"
                 type="text"
+                maxLength={300}
                 value={publicReply}
                 onChange={(e) => setPublicReply(e.target.value)}
-                placeholder="e.g. Sent you a DM!"
+                placeholder="e.g. Sent you a message!"
                 className={INPUT_CLASS}
               />
             </div>
 
-            <Button type="submit" loading={isPending} className="min-h-[40px] w-full">
-              Save automation
+            <p className="rounded-xl border border-glass-border bg-panel/50 px-3 py-2 text-xs text-muted-foreground">
+              Asking people to follow first (follow gate) is not available yet.
+            </p>
+
+            <Button type="submit" loading={isPending} disabled={!edit.allowed} title={edit.reason ?? undefined} className="min-h-[40px] w-full">
+              {editing ? "Save changes" : "Save automation"}
             </Button>
+            {!edit.allowed && <p className="text-xs text-muted-foreground">{edit.reason}</p>}
           </form>
         </Card>
 
         {/* Rules list */}
         <Card className="space-y-4 p-5 lg:col-span-6">
           <h2 className="text-base font-bold text-foreground">
-            Active rules ({brandRules.length})
+            Automations ({rules.filter((r) => r.enabled).length} on, {rules.length} total)
           </h2>
 
-          {brandRules.length === 0 ? (
+          {rules.length === 0 ? (
             <EmptyState
               icon={<Zap className="h-5 w-5" />}
               title="No comment automations yet"
-              hint="Create a rule on the left to automatically DM people who comment on your posts."
+              hint="Create one to message people who comment a keyword on your post."
             />
           ) : (
             <div className="space-y-2.5">
-              {brandRules.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 p-4 text-xs"
-                >
+              {rules.map((r) => (
+                <div key={r.id} className="flex items-start justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 p-4 text-xs">
                   <div className="min-w-0 space-y-1.5">
-                    <p className="truncate text-sm font-semibold text-foreground">
-                      {r.postTitle}
-                    </p>
+                    <p className="truncate text-sm font-semibold text-foreground">{r.postLabel}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {r.keywords.map((kw) => (
                         <Badge key={kw} tone="grey">
                           {kw}
                         </Badge>
                       ))}
-                      {r.closeMatches && (
-                        <Badge tone="blue">Close matches</Badge>
-                      )}
+                      {r.closeMatches && <Badge tone="blue">Close matches</Badge>}
                     </div>
+                    <p className="line-clamp-2 text-muted-foreground">{r.message}</p>
+                    {r.pausedReason && <p className="text-destructive">Paused: {r.pausedReason}</p>}
+                    {r.syncError && <p className="text-destructive">Last sync failed: {r.syncError}</p>}
+                    <button type="button" onClick={() => choosePost(r.postId)} className="font-semibold text-primary underline">
+                      Edit
+                    </button>
                   </div>
 
                   <button
                     type="button"
                     role="switch"
                     aria-checked={r.enabled}
-                    disabled={isPending}
+                    aria-label={`Automation for ${r.postLabel}`}
+                    disabled={isPending || !edit.allowed}
+                    title={edit.reason ?? undefined}
                     onClick={() => handleToggle(r)}
-                    className={`min-h-[36px] rounded-lg border px-3 py-1 font-semibold ${
-                      r.enabled
-                        ? "border-primary/40 bg-primary/15 text-primary"
-                        : "border-glass-border bg-background/60 text-muted-foreground"
+                    className={`min-h-[36px] flex-shrink-0 rounded-lg border px-3 py-1 font-semibold disabled:opacity-50 ${
+                      r.enabled ? "border-primary/40 bg-primary/15 text-primary" : "border-glass-border bg-background/60 text-muted-foreground"
                     }`}
                   >
                     {r.enabled ? "On" : "Off"}

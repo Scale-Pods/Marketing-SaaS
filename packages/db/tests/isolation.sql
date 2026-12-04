@@ -253,6 +253,26 @@ begin
 end;
 $$;
 
+-- P09 (comment automations and leads) fixtures
+do $$
+declare
+  v_org uuid; v_brand uuid; v_post record; v_auto uuid; v_k text;
+begin
+  foreach v_k in array array['a','b'] loop
+    v_org := isolation_test.id('org_' || v_k); v_brand := isolation_test.id('brand_' || v_k);
+    select id, social_account_id into v_post from public.scheduled_posts where org_id = v_org and provider_post_id = 'fixture-metrics-' || v_k;
+    insert into public.comment_automations (org_id, scheduled_post_id, keywords, message)
+      values (v_org, v_post.id, array['guide'], 'Org ' || v_k || ' secret message') returning id into v_auto;
+    insert into public.leads (org_id, brand_id, social_account_id, automation_id, scheduled_post_id, provider_post_id, provider_comment_id,
+                              commenter_id, commenter_username, comment_text, matched_keyword, commented_at, dm_status)
+      values (v_org, v_brand, v_post.social_account_id, v_auto, v_post.id, 'fixture-metrics-' || v_k, 'fixture-comment-' || v_k,
+              'fixture-person-' || v_k, 'fixture_' || v_k, 'guide please', 'guide', now(), 'sent');
+    insert into public.automation_events (org_id, brand_id, social_account_id, provider_comment_id)
+      values (v_org, v_brand, v_post.social_account_id, 'fixture-comment-' || v_k);
+  end loop;
+end;
+$$;
+
 -- P06 fixtures
 do $$
 declare
@@ -2840,6 +2860,238 @@ begin
   select * into res from isolation_test.try('a_owner', format('select public.request_analytics_refresh(%L)', v_brand2));
   perform isolation_test.record('analytics', 'request_analytics_refresh', 'a_owner', 'says so when there is nothing to refresh', res.state = 'P0001' and res.msg like '%nothing to refresh%', coalesce(res.msg, 'ACCEPTED'));
   delete from public.brands where id = v_brand2;
+end;
+$$;
+
+-- C22. Comment automations and leads: one message per comment, server-only writes, claimed sends --------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a');
+  v_viewer uuid := isolation_test.id('a_viewer');
+  res record; v_n int; v_status text; v_err text; v_plan text; v_row record;
+  v_ig uuid; v_li uuid; p1 uuid; p2 uuid; p3 uuid; p_li uuid; p_draft uuid;
+  v_auto uuid; v_auto2 uuid; v_lead uuid; v_lead2 uuid; v_lead3 uuid; v_old uuid; v_dup uuid;
+  v_ins text; v_rec text;
+begin
+  select plan_id into v_plan from public.organizations where id = v_a;
+  update public.organizations set plan_id = 'enterprise' where id = v_a;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_a, v_brand, 'fake', 'c22-ig', 'instagram', 'C22 Instagram') returning id into v_ig;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_a, v_brand, 'fake', 'c22-li', 'linkedin', 'C22 LinkedIn') returning id into v_li;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_ig, 'c22 one', 'published', 'c22-p1', now()) returning id into p1;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_ig, 'c22 two', 'published', 'c22-p2', now()) returning id into p2;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_ig, 'c22 three', 'published', 'c22-p3', now()) returning id into p3;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_li, 'c22 linkedin', 'published', 'c22-li', now()) returning id into p_li;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status)
+    values (v_a, v_brand, v_ig, 'c22 draft', 'draft') returning id into p_draft;
+  -- the fixture automation must not count towards the limits below
+  update public.comment_automations set enabled = false where org_id = v_a;
+  update public.organizations set plan_id = v_plan where id = v_a;
+
+  -- who may make one, and on what
+  v_ins := 'insert into public.comment_automations (org_id, scheduled_post_id, keywords, message) values (%L, %L, array[''guide''], ''Here it is'')';
+  select * into res from isolation_test.try('a_viewer', format(v_ins, v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'a_viewer', 'viewing is not enough to create one', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format(v_ins, v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'b_owner', 'not in another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format(v_ins, v_b, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'b_owner', 'not on another workspace''s post', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format(v_ins, v_a, p_draft));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'only a published post', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format(v_ins, v_a, p_li));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'Instagram posts only', res.state = 'P0001' and res.msg like '%Instagram%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('insert into public.comment_automations (org_id, scheduled_post_id, keywords, message) values (%L, %L, array[]::text[], ''x'')', v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'needs a keyword', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('insert into public.comment_automations (org_id, scheduled_post_id, keywords, message) values (%L, %L, array[''  ''], ''x'')', v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'a blank keyword is not a keyword', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('insert into public.comment_automations (org_id, scheduled_post_id, keywords, message, link_url) values (%L, %L, array[''guide''], ''x'', ''http://insecure.example'')', v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'links must be https', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('a_owner', format(v_ins, v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'positive control: the owner creates one', res.state is null and res.rows_affected = 1, coalesce(res.msg, 'ok'));
+  select * into v_row from public.comment_automations where scheduled_post_id = p1;
+  v_auto := v_row.id;
+  perform isolation_test.record('automations', 'comment_automations', 'postgres', 'brand, channel, post id and author are filled by the database',
+    v_row.brand_id = v_brand and v_row.social_account_id = v_ig and v_row.provider_post_id = 'c22-p1' and v_row.created_by = isolation_test.id('a_owner') and v_row.enabled,
+    coalesce(v_row.provider_post_id, '-'));
+  select * into res from isolation_test.try('a_owner', format(v_ins, v_a, p1));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'one per post', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.comment_automations set paused_reason = null, sync_error = ''x'' where id = %L', v_auto));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'engine columns are server owned', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.comment_automations set org_id = %L where id = %L', v_b, v_auto));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'cannot be moved to another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.comment_automations set keywords = array[''guide'', ''link''] where id = %L', v_auto));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'positive control: keywords can be changed', res.state is null and res.rows_affected = 1, coalesce(res.msg, 'ok'));
+
+  -- plan limit counts the ones switched on
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  select * into res from isolation_test.try('a_owner', format(v_ins, v_a, p2));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'Starter allows one switched on', res.state = 'P0001' and res.msg like '%Plan limit%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('insert into public.comment_automations (org_id, scheduled_post_id, keywords, message, enabled) values (%L, %L, array[''guide''], ''x'', false)', v_a, p2));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'a switched-off one can be saved', res.state is null, coalesce(res.msg, 'ok'));
+  select id into v_auto2 from public.comment_automations where scheduled_post_id = p2;
+  select * into res from isolation_test.try('a_owner', format('update public.comment_automations set enabled = true where id = %L', v_auto2));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'but not switched on over the limit', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.comment_automations set message = ''Edited'' where id = %L', v_auto));
+  perform isolation_test.record('automations', 'comment_automations', 'a_owner', 'editing the one that is on still works', res.state is null and res.rows_affected = 1, coalesce(res.msg, 'ok'));
+  update public.organizations set plan_id = v_plan where id = v_a;
+
+  -- one message per comment
+  v_rec := 'select public.record_comment(%L, %L, ''person-1'', ''priya'', ''guide please'', ''guide'', now())';
+  select * into res from isolation_test.try('a_owner', format(v_rec, v_auto, 'c22-c0'));
+  perform isolation_test.record('automations', 'record_comment', 'a_owner', 'server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  v_lead := public.record_comment(v_auto, 'c22-c1', 'person-1', 'priya', 'guide please', 'guide', now());
+  select dm_status into v_status from public.leads where id = v_lead;
+  perform isolation_test.record('automations', 'record_comment', 'postgres', 'a matching comment becomes a pending lead', v_status = 'pending', coalesce(v_status, '-'));
+  v_dup := public.record_comment(v_auto, 'c22-c1', 'person-1', 'priya', 'guide please', 'guide', now());
+  select count(*) into v_n from public.leads where org_id = v_a and provider_comment_id = 'c22-c1';
+  perform isolation_test.record('automations', 'record_comment', 'postgres', 'the same comment again does nothing', v_dup is null and v_n = 1, 'rows=' || v_n);
+  v_lead2 := public.record_comment(v_auto, 'c22-c2', 'person-2', 'alex', 'link!', 'link', now());
+  delete from public.leads where id = v_lead2;
+  v_dup := public.record_comment(v_auto, 'c22-c2', 'person-2', 'alex', 'link!', 'link', now());
+  perform isolation_test.record('automations', 'record_comment', 'postgres', 'a deleted lead is not messaged again', v_dup is null, coalesce(v_dup::text, 'null'));
+  v_old := public.record_comment(v_auto, 'c22-c3', 'person-3', 'sam', 'guide', 'guide', now() - interval '8 days');
+  select dm_status into v_status from public.leads where id = v_old;
+  perform isolation_test.record('automations', 'record_comment', 'postgres', 'a comment older than 7 days is already expired', v_status = 'expired', coalesce(v_status, '-'));
+  v_dup := public.record_comment(v_auto2, 'c22-c4', 'person-4', 'kim', 'guide', 'guide', now());
+  select count(*) into v_n from public.automation_events where org_id = v_a and provider_comment_id = 'c22-c4';
+  perform isolation_test.record('automations', 'record_comment', 'postgres', 'a switched-off automation records nothing', v_dup is null and v_n = 0, 'events=' || v_n);
+
+  -- who sees leads
+  v_n := isolation_test.count_as('a_viewer', format('select count(*)::int from public.leads where social_account_id = %L', v_ig));
+  perform isolation_test.record('automations', 'leads', 'a_viewer', 'a member with view access sees leads', v_n = 2, 'rows=' || v_n);
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_a, v_viewer, 'leads', 'none');
+  v_n := isolation_test.count_as('a_viewer', format('select count(*)::int from public.leads where org_id = %L', v_a))
+       + isolation_test.count_as('a_viewer', format('select count(*)::int from public.comment_automations where org_id = %L', v_a))
+       + isolation_test.count_as('a_viewer', format('select count(*)::int from public.automation_events where org_id = %L', v_a));
+  perform isolation_test.record('automations', 'leads', 'a_viewer', 'without leads access: no leads, automations or events', v_n = 0, 'rows=' || v_n);
+  delete from public.feature_access where org_id = v_a and user_id = v_viewer and feature = 'leads';
+  select * into res from isolation_test.try('a_owner', format('update public.leads set dm_status = ''sent'' where id = %L', v_lead));
+  perform isolation_test.record('automations', 'leads', 'a_owner', 'nobody can mark a message sent from a browser', res.state = '42501', coalesce(res.msg, 'ACCEPTED rows=' || res.rows_affected));
+  select * into res from isolation_test.try('a_owner', 'select * from public.claim_pending_leads(10)');
+  perform isolation_test.record('automations', 'claim_pending_leads', 'a_owner', 'server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.finish_lead(%L, ''sent'', ''m'', null, null)', v_lead));
+  perform isolation_test.record('automations', 'finish_lead', 'a_owner', 'server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- sending
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead and c.org_id = v_a;
+  select dm_status into v_status from public.leads where id = v_lead;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'a pending lead is claimed for sending', v_n = 1 and v_status = 'sending', coalesce(v_status, '-'));
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id in (v_lead, v_old);
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'not twice, and never an expired one', v_n = 0, 'rows=' || v_n);
+  perform public.finish_lead(v_lead, 'retry', null, 'The service is not responding.', 600);
+  select dm_status, attempts, next_attempt_at, dm_sent_at into v_row from public.leads where id = v_lead;
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead;
+  perform isolation_test.record('automations', 'finish_lead', 'postgres', 'a retry waits before it is tried again',
+    v_row.dm_status = 'pending' and v_row.attempts = 1 and v_row.next_attempt_at > now() + interval '9 minutes' and v_row.dm_sent_at is null and v_n = 0, v_row.dm_status);
+  update public.leads set next_attempt_at = now() where id = v_lead;
+  perform public.claim_pending_leads(100);
+  perform public.finish_lead(v_lead, 'retry', null, 'Still down.', 0);
+  update public.leads set next_attempt_at = now() where id = v_lead;
+  perform public.claim_pending_leads(100);
+  perform public.finish_lead(v_lead, 'retry', null, 'Still down.', 0);
+  select dm_status, attempts, dm_error, dm_sent_at into v_row from public.leads where id = v_lead;
+  perform isolation_test.record('automations', 'finish_lead', 'postgres', 'the third failed try is final, with the reason',
+    v_row.dm_status = 'failed' and v_row.attempts = 3 and v_row.dm_error = 'Still down.' and v_row.dm_sent_at is null, v_row.dm_status || ' ' || v_row.attempts);
+
+  -- retry by a person
+  v_ins := format('select public.retry_lead(%L)', v_lead);
+  select * into res from isolation_test.try('a_viewer', v_ins);
+  perform isolation_test.record('automations', 'retry_lead', 'a_viewer', 'viewing is not enough to retry', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', v_ins);
+  perform isolation_test.record('automations', 'retry_lead', 'b_owner', 'not another workspace''s lead', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('anon', v_ins);
+  perform isolation_test.record('automations', 'retry_lead', 'anon', 'execute', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', v_ins);
+  select dm_status, attempts, dm_error into v_row from public.leads where id = v_lead;
+  perform isolation_test.record('automations', 'retry_lead', 'a_owner', 'positive control: failed goes back to pending',
+    res.state is null and v_row.dm_status = 'pending' and v_row.attempts = 0 and v_row.dm_error is null, coalesce(res.msg, v_row.dm_status));
+  perform public.claim_pending_leads(100);
+  perform public.finish_lead(v_lead, 'sent', 'msg-1', null, null);
+  perform public.finish_lead(v_lead, 'failed', null, 'late and wrong', null);
+  select dm_status, dm_sent_at, dm_message_id, dm_error into v_row from public.leads where id = v_lead;
+  perform isolation_test.record('automations', 'finish_lead', 'postgres', 'sent is recorded once and cannot be overwritten',
+    v_row.dm_status = 'sent' and v_row.dm_sent_at is not null and v_row.dm_message_id = 'msg-1' and v_row.dm_error is null, v_row.dm_status);
+  select * into res from isolation_test.try('a_owner', v_ins);
+  perform isolation_test.record('automations', 'retry_lead', 'a_owner', 'a sent message cannot be sent again', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.leads set dm_status = 'failed', commented_at = now() - interval '8 days' where id = v_old;
+  select * into res from isolation_test.try('a_owner', format('select public.retry_lead(%L)', v_old));
+  perform isolation_test.record('automations', 'retry_lead', 'a_owner', 'not after 7 days', res.state = 'P0001' and res.msg like '%7 days%', coalesce(res.msg, 'ACCEPTED'));
+
+  -- a send that died, an old pending one, and old personal data
+  v_lead3 := public.record_comment(v_auto, 'c22-c5', 'person-5', 'lee', 'guide', 'guide', now());
+  update public.leads set dm_status = 'sending', claimed_at = now() - interval '11 minutes' where id = v_lead3;
+  perform public.claim_pending_leads(100);
+  select dm_status, dm_error into v_row from public.leads where id = v_lead3;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'a send that died is failed, not sent again by itself',
+    v_row.dm_status = 'failed' and v_row.dm_error like '%could not confirm%', v_row.dm_status || ' ' || coalesce(v_row.dm_error, '-'));
+  update public.leads set dm_status = 'pending', commented_at = now() - interval '8 days' where id = v_lead3;
+  perform public.claim_pending_leads(100);
+  select dm_status into v_status from public.leads where id = v_lead3;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'a pending lead past 7 days expires', v_status = 'expired', coalesce(v_status, '-'));
+  update public.leads set created_at = now() - interval '13 months' where id = v_lead3;
+  perform public.claim_pending_leads(100);
+  select count(*) into v_n from public.leads where id = v_lead3;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'leads are deleted after 12 months', v_n = 0, 'rows=' || v_n);
+
+  -- a broken channel pauses, tells people, and nothing is sent
+  v_lead2 := public.record_comment(v_auto, 'c22-c6', 'person-6', 'noor', 'guide', 'guide', now());
+  select count(*) into v_n from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and link = '/automations';
+  update public.social_accounts set status = 'needs_reconnect' where id = v_ig;
+  select paused_reason into v_status from public.comment_automations where id = v_auto;
+  perform isolation_test.record('automations', 'comment_automations', 'postgres', 'a channel that needs reconnecting pauses its automations', v_status like '%Reconnect%', coalesce(v_status, '-'));
+  select count(*) - v_n into v_n from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and link = '/automations' and user_id = isolation_test.id('a_owner');
+  perform isolation_test.record('automations', 'notifications', 'postgres', 'and the owner is told', v_n = 1, 'rows=' || v_n);
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead2;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'nothing is sent while paused', v_n = 0, 'rows=' || v_n);
+  update public.social_accounts set status = 'active' where id = v_ig;
+  select paused_reason into v_status from public.comment_automations where id = v_auto;
+  perform isolation_test.record('automations', 'comment_automations', 'postgres', 'reconnecting resumes them', v_status is null, coalesce(v_status, 'null'));
+  update public.organizations set status = 'suspended' where id = v_a;
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.org_id = v_a;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'a suspended workspace sends nothing', v_n = 0, 'rows=' || v_n);
+  update public.organizations set status = 'active' where id = v_a;
+  update public.comment_automations set enabled = false where id = v_auto;
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead2;
+  perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'nor an automation that was switched off', v_n = 0, 'rows=' || v_n);
+  update public.comment_automations set enabled = true where id = v_auto;
+
+  -- Sync comments now
+  v_ins := format('select public.request_comment_sync(%L)', v_brand);
+  select * into res from isolation_test.try('a_viewer', v_ins);
+  perform isolation_test.record('automations', 'request_comment_sync', 'a_viewer', 'viewing is not enough to sync', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', v_ins);
+  perform isolation_test.record('automations', 'request_comment_sync', 'b_owner', 'not another workspace''s brand', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  v_n := isolation_test.count_as('a_owner', v_ins);
+  perform isolation_test.record('automations', 'request_comment_sync', 'a_owner', 'positive control: the one that is on is queued', v_n = 1, 'queued=' || v_n);
+  select * into res from isolation_test.try('a_owner', v_ins);
+  perform isolation_test.record('automations', 'request_comment_sync', 'a_owner', 'not again straight away', res.state = 'P0001' and res.msg like '%recently%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', 'select * from public.claim_comment_syncs(10)');
+  perform isolation_test.record('automations', 'claim_comment_syncs', 'a_owner', 'server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto and c.org_id = v_a;
+  perform isolation_test.record('automations', 'claim_comment_syncs', 'postgres', 'a requested sync is claimed', v_n = 1, 'rows=' || v_n);
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto;
+  perform isolation_test.record('automations', 'claim_comment_syncs', 'postgres', 'once', v_n = 0, 'rows=' || v_n);
+  perform public.finish_comment_sync(v_auto, 'The publishing service is not responding.');
+  select synced_at, sync_error into v_row from public.comment_automations where id = v_auto;
+  perform isolation_test.record('automations', 'finish_comment_sync', 'postgres', 'a failed sync keeps the reason', v_row.synced_at is null and v_row.sync_error like '%not responding%', coalesce(v_row.sync_error, '-'));
+  update public.comment_automations set sync_requested_at = now(), sync_started_at = null where id = v_auto;
+  perform public.claim_comment_syncs(100);
+  perform public.finish_comment_sync(v_auto, null);
+  select synced_at, sync_error into v_row from public.comment_automations where id = v_auto;
+  perform isolation_test.record('automations', 'finish_comment_sync', 'postgres', 'a good one records the time', v_row.synced_at is not null and v_row.sync_error is null, coalesce(v_row.sync_error, 'ok'));
+  update public.comment_automations set sync_requested_at = now() - interval '12 minutes', sync_started_at = now() - interval '11 minutes', synced_at = null where id = v_auto;
+  perform public.claim_comment_syncs(100);
+  select sync_error into v_status from public.comment_automations where id = v_auto;
+  perform isolation_test.record('automations', 'claim_comment_syncs', 'postgres', 'a sync that died says so', v_status like '%stopped%', coalesce(v_status, '-'));
+
+  update public.comment_automations set enabled = false where org_id = v_a;
 end;
 $$;
 

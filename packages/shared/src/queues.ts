@@ -15,6 +15,10 @@ export type PostPayload = z.infer<typeof postPayloadSchema>;
 /** The analytics queue carries the id of a connected channel in `social_accounts`. */
 export const accountPayloadSchema = z.object({ accountId: z.string().uuid() });
 
+/** Comment-to-DM queues carry the id of a row in `leads` or `comment_automations`. */
+export const leadPayloadSchema = z.object({ leadId: z.string().uuid() });
+export const automationPayloadSchema = z.object({ automationId: z.string().uuid() });
+
 /** Queues that are driven by a row in the `jobs` table. */
 export const JOB_QUEUES = [
   QUEUE_NAMES.AI_TEXT,
