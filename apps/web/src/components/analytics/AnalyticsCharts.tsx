@@ -47,7 +47,7 @@ export function PlatformBarChart({ data }: { data: PlatformMetricPoint[] }) {
                     {d.platform}
                   </span>
                   <span className="font-mono text-muted-foreground">
-                    {d.engagement.toLocaleString()}
+                    {d.engagement.toLocaleString("en-US")}
                   </span>
                 </div>
                 <div className="h-2.5 overflow-hidden rounded-full bg-fill-tertiary">
@@ -87,6 +87,7 @@ export function TrendLineChart({ data }: { data: TrendMetricPoint[] }) {
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-bold text-foreground">
           Trend over time
+          <span className="ml-2 text-[11px] font-normal text-muted-foreground">by the day each post went out</span>
         </h2>
         <TrendingUp className="h-4 w-4 text-primary" />
       </div>
@@ -123,9 +124,8 @@ export function TrendLineChart({ data }: { data: TrendMetricPoint[] }) {
                 r="4"
                 className="fill-primary"
               >
-                <title>
-                  {p.date}: {p.engagement.toLocaleString()}
-                </title>
+                {/* one string: a title with several children breaks hydration */}
+                <title>{`${p.date}: ${p.engagement.toLocaleString("en-US")}`}</title>
               </circle>
             ))}
           </svg>

@@ -293,6 +293,46 @@ export type ScheduledPost = {
   updated_at: string;
 };
 
+/** Written by the server only. null = the platform did not report that number. */
+export type PostAnalytics = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  social_account_id: string;
+  scheduled_post_id: string;
+  provider_post_id: string;
+  platform: string;
+  published_at: string;
+  impressions: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  video_views: number | null;
+  clicks: number | null;
+  engagement: number;
+  engagement_rate: number | null;
+  fetched_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AnalyticsSyncState = {
+  social_account_id: string;
+  org_id: string;
+  brand_id: string;
+  status: "idle" | "running" | "ok" | "failed";
+  last_started_at: string | null;
+  last_synced_at: string | null;
+  next_sync_at: string;
+  requested_at: string | null;
+  posts_synced: number;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PublishAttempt = {
   id: string;
   org_id: string;
@@ -1236,6 +1276,24 @@ export type Database = {
         Update: Partial<ScheduledPost>;
         Relationships: [];
       };
+      plan_limits: {
+        Row: { plan_id: string; key: string; value: number };
+        Insert: { plan_id: string; key: string; value: number };
+        Update: Partial<{ plan_id: string; key: string; value: number }>;
+        Relationships: [];
+      };
+      post_analytics: {
+        Row: PostAnalytics;
+        Insert: Omit<PostAnalytics, "id" | "created_at" | "updated_at"> & { id?: string };
+        Update: Partial<PostAnalytics>;
+        Relationships: [];
+      };
+      analytics_sync_state: {
+        Row: AnalyticsSyncState;
+        Insert: Pick<AnalyticsSyncState, "social_account_id" | "org_id" | "brand_id">;
+        Update: Partial<AnalyticsSyncState>;
+        Relationships: [];
+      };
       publish_attempts: {
         Row: PublishAttempt;
         Insert: Omit<PublishAttempt, "id" | "created_at" | "started_at" | "finished_at" | "error_code" | "error_message" | "provider_response"> & {
@@ -1534,6 +1592,9 @@ export type Database = {
       };
       accept_competitor_candidate: { Args: { p_candidate: string }; Returns: string };
       reject_competitor_candidate: { Args: { p_candidate: string }; Returns: undefined };
+      claim_due_analytics: { Args: { p_limit?: number }; Returns: { social_account_id: string; org_id: string; brand_id: string }[] };
+      finish_analytics_sync: { Args: { p_account: string; p_ok: boolean; p_posts: number; p_error: string | null }; Returns: undefined };
+      request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };
       rescue_stuck_posts: { Args: { p_minutes?: number }; Returns: number };
       consume_connect_state: { Args: { p_hash: string }; Returns: { org_id: string; brand_id: string; user_id: string }[] };

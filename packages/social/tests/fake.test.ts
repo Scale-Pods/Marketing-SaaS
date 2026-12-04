@@ -74,6 +74,16 @@ async function main() {
   assert.ok(url.startsWith("http://localhost:3000/api/social/callback"));
 
   // the callback produces accounts for the platform, stable per brand so reconnecting updates rather than duplicates
+  // post numbers: made up, steady per post, and failures behave like a real provider's
+  const q = { providerAccountId: "acct-1", providerPostId: "fake_abc", platform: "youtube" as const };
+  const m1 = await fake.getPostMetrics(q);
+  assert.ok(m1 && m1.impressions! > 0 && m1.reach! <= m1.impressions! && m1.likes! >= 0 && m1.videoViews !== null);
+  assert.deepEqual(m1, await fake.getPostMetrics(q));
+  assert.notDeepEqual(m1, await fake.getPostMetrics({ ...q, providerPostId: "fake_other" }));
+  assert.equal((await fake.getPostMetrics({ ...q, platform: "linkedin" }))!.videoViews, null, "only video platforms report video views");
+  await expectError(fake.getPostMetrics({ ...q, providerAccountId: "expired-1" }), "AUTH_EXPIRED", false);
+  await expectError(fake.getPostMetrics({ ...q, providerAccountId: "down-1" }), "PROVIDER_DOWN", true);
+
   const a1 = await fake.accountsFromCallback({ params: { fake_platform: "instagram" }, brandId: "11111111-1111-4111-8111-111111111111" });
   const a2 = await fake.accountsFromCallback({ params: { fake_platform: "instagram" }, brandId: "11111111-1111-4111-8111-111111111111" });
   assert.equal(a1.length, 1);

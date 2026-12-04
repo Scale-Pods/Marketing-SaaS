@@ -235,6 +235,24 @@ begin
 end;
 $$;
 
+-- P09 (analytics) fixtures
+do $$
+declare
+  v_org uuid; v_brand uuid; v_acct uuid; v_post uuid; v_k text;
+begin
+  foreach v_k in array array['a','b'] loop
+    v_org := isolation_test.id('org_' || v_k); v_brand := isolation_test.id('brand_' || v_k);
+    select id into v_acct from public.social_accounts where org_id = v_org order by created_at limit 1;
+    insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+      values (v_org, v_brand, v_acct, 'analytics fixture ' || v_k, 'published', 'fixture-metrics-' || v_k, now()) returning id into v_post;
+    insert into public.post_analytics (org_id, brand_id, social_account_id, scheduled_post_id, provider_post_id, platform, published_at, likes, engagement)
+      values (v_org, v_brand, v_acct, v_post, 'fixture-metrics-' || v_k, 'instagram', now(), 1, 1);
+    insert into public.analytics_sync_state (social_account_id, org_id, brand_id, status, next_sync_at)
+      values (v_acct, v_org, v_brand, 'ok', now() + interval '1 day');
+  end loop;
+end;
+$$;
+
 -- P06 fixtures
 do $$
 declare
@@ -2684,6 +2702,144 @@ begin
   select * into res from isolation_test.try('postgres', 'select ''private.notify_post_outcome''::regproc');
   perform isolation_test.record('post_notices', 'private.notify_post_outcome', 'authenticated', 'exists and cannot be called directly',
     res.state is null and not has_function_privilege('authenticated', 'private.notify_post_outcome()', 'execute'), coalesce(res.msg, ''));
+end;
+$$;
+
+-- C21. Post analytics: plan history window, server-only writes, claimed syncs, limited refresh -----------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a');
+  v_viewer uuid := isolation_test.id('a_viewer');
+  res record; v_n int; v_status text; v_err text; v_next timestamptz; v_synced timestamptz; v_started timestamptz;
+  v_x uuid; v_idle uuid; v_bad uuid; v_brand2 uuid; v_plan text;
+  p_new uuid; p_old uuid; p_ancient uuid; p_draft uuid;
+  v_ins text; v_count text;
+begin
+  select string_agg(plan_id || '=' || value, ',' order by plan_id) into v_status from public.plan_limits where key = 'history_days';
+  perform isolation_test.record('analytics', 'plan_limits', 'postgres', 'every plan has its history window',
+    v_status = 'agency=730,enterprise=-1,pro=365,starter=90,trial=365', coalesce(v_status, '-'));
+
+  -- the sections above filled the trial channel allowance
+  select plan_id into v_plan from public.organizations where id = v_a;
+  update public.organizations set plan_id = 'enterprise' where id = v_a;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_a, v_brand, 'fake', 'c21-x', 'linkedin', 'C21 channel') returning id into v_x;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_a, v_brand, 'fake', 'c21-idle', 'x', 'C21 nothing sent') returning id into v_idle;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name, status)
+    values (v_a, v_brand, 'fake', 'c21-bad', 'facebook', 'C21 needs reconnect', 'needs_reconnect') returning id into v_bad;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_x, 'c21 new', 'published', 'c21-new', now() - interval '1 day') returning id into p_new;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_x, 'c21 old', 'published', 'c21-old', now() - interval '200 days') returning id into p_old;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_x, 'c21 ancient', 'published', 'c21-ancient', now() - interval '900 days') returning id into p_ancient;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status)
+    values (v_a, v_brand, v_x, 'c21 draft', 'draft') returning id into p_draft;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_bad, 'c21 sent before the login broke', 'published', 'c21-bad', now());
+  update public.organizations set plan_id = v_plan where id = v_a;
+
+  v_ins := 'insert into public.post_analytics (org_id, brand_id, social_account_id, scheduled_post_id, provider_post_id, platform, published_at) values (%L, %L, %L, %L, %L, ''linkedin'', %L)';
+  select * into res from isolation_test.try('postgres', format(v_ins, v_b, isolation_test.id('brand_b'), v_x, p_new, 'c21-cross', now()));
+  perform isolation_test.record('analytics', 'post_analytics', 'postgres', 'numbers cannot be filed under another workspace', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_ins, v_a, v_brand, v_x, p_draft, 'c21-draft', now()));
+  perform isolation_test.record('analytics', 'post_analytics', 'postgres', 'only a published post can have numbers', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  insert into public.post_analytics (org_id, brand_id, social_account_id, scheduled_post_id, provider_post_id, platform, published_at, likes, engagement)
+    select v_a, v_brand, v_x, p.id, p.provider_post_id, 'linkedin', p.published_at, 5, 5 from public.scheduled_posts p where p.id in (p_new, p_old, p_ancient);
+  select * into res from isolation_test.try('postgres', format(v_ins, v_a, v_brand, v_x, p_new, 'c21-new', now()));
+  perform isolation_test.record('analytics', 'post_analytics', 'postgres', 'one row per provider post in a workspace', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
+
+  v_count := format('select count(*)::int from public.post_analytics where social_account_id = %L', v_x);
+  v_n := isolation_test.count_as('a_viewer', v_count);
+  perform isolation_test.record('analytics', 'post_analytics', 'a_viewer', 'a one-year plan shows one year', v_n = 2, 'rows=' || v_n);
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  v_n := isolation_test.count_as('a_owner', v_count);
+  perform isolation_test.record('analytics', 'post_analytics', 'a_owner', 'Starter shows 90 days, even to the owner', v_n = 1, 'rows=' || v_n);
+  update public.organizations set plan_id = 'enterprise' where id = v_a;
+  v_n := isolation_test.count_as('a_owner', v_count);
+  perform isolation_test.record('analytics', 'post_analytics', 'a_owner', 'unlimited history shows everything', v_n = 3, 'rows=' || v_n);
+  update public.organizations set plan_id = v_plan where id = v_a;
+
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_a, v_viewer, 'analytics', 'none');
+  v_n := isolation_test.count_as('a_viewer', v_count);
+  perform isolation_test.record('analytics', 'post_analytics', 'a_viewer', 'a member with no analytics access sees no numbers', v_n = 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*)::int from public.analytics_sync_state where org_id = %L', v_a));
+  perform isolation_test.record('analytics', 'analytics_sync_state', 'a_viewer', 'nor the sync status', v_n = 0, 'rows=' || v_n);
+  delete from public.feature_access where org_id = v_a and user_id = v_viewer and feature = 'analytics';
+
+  select * into res from isolation_test.try('a_owner', format('update public.post_analytics set likes = 1000000 where social_account_id = %L', v_x));
+  perform isolation_test.record('analytics', 'post_analytics', 'a_owner', 'nobody can write numbers from a browser', res.state = '42501', coalesce(res.msg, 'ACCEPTED rows=' || res.rows_affected));
+  select * into res from isolation_test.try('a_owner', 'select * from public.claim_due_analytics(10)');
+  perform isolation_test.record('analytics', 'claim_due_analytics', 'a_owner', 'server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.finish_analytics_sync(%L, true, 1, null)', v_x));
+  perform isolation_test.record('analytics', 'finish_analytics_sync', 'a_owner', 'server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- claiming
+  update public.analytics_sync_state set next_sync_at = now() + interval '1 day';
+  select count(*) into v_n from public.claim_due_analytics(100) c where c.social_account_id = v_x and c.org_id = v_a;
+  perform isolation_test.record('analytics', 'claim_due_analytics', 'postgres', 'a channel with a sent post is claimed', v_n = 1, 'rows=' || v_n);
+  select count(*) into v_n from public.analytics_sync_state where social_account_id in (v_idle, v_bad);
+  perform isolation_test.record('analytics', 'claim_due_analytics', 'postgres', 'not one with nothing sent, or one that needs reconnecting', v_n = 0, 'rows=' || v_n);
+  select count(*) into v_n from public.claim_due_analytics(100) c where c.social_account_id = v_x;
+  perform isolation_test.record('analytics', 'claim_due_analytics', 'postgres', 'never claimed twice while running', v_n = 0, 'rows=' || v_n);
+
+  perform public.finish_analytics_sync(v_x, true, 3, null);
+  select status, next_sync_at, last_synced_at into v_status, v_next, v_synced from public.analytics_sync_state where social_account_id = v_x;
+  perform isolation_test.record('analytics', 'finish_analytics_sync', 'postgres', 'success is recorded and the next one is 12 hours on',
+    v_status = 'ok' and v_synced is not null and v_next between now() + interval '11 hours' and now() + interval '13 hours', coalesce(v_status, '-') || ' ' || coalesce(v_next::text, '-'));
+  perform public.finish_analytics_sync(v_x, false, 0, 'late and wrong');
+  select status into v_status from public.analytics_sync_state where social_account_id = v_x;
+  perform isolation_test.record('analytics', 'finish_analytics_sync', 'postgres', 'only a running sync can be finished', v_status = 'ok', coalesce(v_status, '-'));
+
+  update public.analytics_sync_state set next_sync_at = now() where social_account_id = v_x;
+  perform public.claim_due_analytics(100);
+  update public.analytics_sync_state set last_synced_at = now() - interval '5 days' where social_account_id = v_x;
+  perform public.finish_analytics_sync(v_x, false, 0, 'The publishing service is not responding.');
+  select status, next_sync_at, last_synced_at, last_error into v_status, v_next, v_synced, v_err from public.analytics_sync_state where social_account_id = v_x;
+  perform isolation_test.record('analytics', 'finish_analytics_sync', 'postgres', 'failure keeps the reason, the last good time, and retries in an hour',
+    v_status = 'failed' and v_err like '%not responding%' and v_synced < now() - interval '4 days' and v_next between now() + interval '50 minutes' and now() + interval '70 minutes',
+    coalesce(v_status, '-') || ' ' || coalesce(v_err, '-'));
+
+  update public.analytics_sync_state set status = 'running', last_started_at = now() - interval '11 minutes', next_sync_at = now() + interval '1 day' where social_account_id = v_x;
+  perform public.claim_due_analytics(100);
+  select status, last_started_at, last_error into v_status, v_started, v_err from public.analytics_sync_state where social_account_id = v_x;
+  perform isolation_test.record('analytics', 'claim_due_analytics', 'postgres', 'a sync that died is taken up again, with the reason kept until it succeeds',
+    v_status = 'running' and v_started > now() - interval '1 minute' and v_err like '%stopped%', coalesce(v_status, '-') || ' ' || coalesce(v_err, '-'));
+  perform public.finish_analytics_sync(v_x, true, 3, null);
+
+  update public.organizations set status = 'suspended' where id = v_a;
+  update public.analytics_sync_state set next_sync_at = now() where social_account_id = v_x;
+  select count(*) into v_n from public.claim_due_analytics(100) c where c.org_id = v_a;
+  perform isolation_test.record('analytics', 'claim_due_analytics', 'postgres', 'a suspended workspace is not synced', v_n = 0, 'rows=' || v_n);
+  update public.organizations set status = 'active' where id = v_a;
+  update public.analytics_sync_state set next_sync_at = now() + interval '1 day', requested_at = null where org_id = v_a;
+
+  -- Refresh now
+  v_ins := format('select public.request_analytics_refresh(%L)', v_brand);
+  select * into res from isolation_test.try('b_owner', v_ins);
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'b_owner', 'not for another workspace''s brand', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('anon', v_ins);
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'anon', 'execute', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', v_ins);
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'a_viewer', 'viewing is not enough to refresh', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select count(*) into v_n from public.analytics_sync_state where org_id = v_a and requested_at is not null;
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'postgres', 'refused requests change nothing', v_n = 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_owner', v_ins);
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'a_owner', 'positive control: the channels are queued', v_n >= 1, 'queued=' || v_n);
+  select count(*) into v_n from public.analytics_sync_state where social_account_id = v_x and requested_at is not null and next_sync_at <= now();
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'postgres', 'and become due at once', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', v_ins);
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'a_owner', 'not again straight away', res.state = 'P0001' and res.msg like '%recently%', coalesce(res.msg, 'ACCEPTED'));
+  update public.analytics_sync_state set requested_at = now() - interval '16 minutes' where org_id = v_a;
+  v_n := isolation_test.count_as('a_owner', v_ins);
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'a_owner', 'allowed again after 15 minutes', v_n >= 1, 'queued=' || v_n);
+  insert into public.brands (org_id, name) values (v_a, 'C21 empty brand') returning id into v_brand2;
+  select * into res from isolation_test.try('a_owner', format('select public.request_analytics_refresh(%L)', v_brand2));
+  perform isolation_test.record('analytics', 'request_analytics_refresh', 'a_owner', 'says so when there is nothing to refresh', res.state = 'P0001' and res.msg like '%nothing to refresh%', coalesce(res.msg, 'ACCEPTED'));
+  delete from public.brands where id = v_brand2;
 end;
 $$;
 

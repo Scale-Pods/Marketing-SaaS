@@ -7,6 +7,7 @@ export const QUEUE_NAMES = {
   PUBLISH_POST: "publish.post",
   PUBLISH_SCHEDULER: "publish.scheduler",
   ANALYTICS_SYNC: "analytics.sync",
+  ANALYTICS_SCHEDULER: "analytics.scheduler",
   TRENDS_SCAN: "trends.scan",
   ALERTS_RUN: "alerts.run",
   NOTIFY_SEND: "notify.send",

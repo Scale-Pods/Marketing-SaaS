@@ -12,6 +12,9 @@ export type JobPayload = z.infer<typeof jobPayloadSchema>;
 export const postPayloadSchema = z.object({ postId: z.string().uuid() });
 export type PostPayload = z.infer<typeof postPayloadSchema>;
 
+/** The analytics queue carries the id of a connected channel in `social_accounts`. */
+export const accountPayloadSchema = z.object({ accountId: z.string().uuid() });
+
 /** Queues that are driven by a row in the `jobs` table. */
 export const JOB_QUEUES = [
   QUEUE_NAMES.AI_TEXT,

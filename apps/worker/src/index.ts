@@ -5,6 +5,7 @@ import {
   JOB_QUEUES,
   QUEUE_NAMES,
   QUEUE_RETRY,
+  accountPayloadSchema,
   RESCUE_AFTER_MINUTES,
   createLogger,
   isJobQueue,
@@ -22,6 +23,8 @@ import { getSocialProvider } from "@growth-os/social";
 import { publishPost } from "./publish";
 import { supabaseHealthStore, supabasePublishStore } from "./publish-store";
 import { runHealthCheck } from "./health-check";
+import { syncAccountAnalytics } from "./analytics";
+import { supabaseAnalyticsStore } from "./analytics-store";
 import { buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
 import { alertsRunHandler } from "./alerts/run";
 import { runDigest } from "./alerts/digest";
@@ -161,6 +164,8 @@ async function main() {
     QUEUE_NAMES.ALERTS_SCHEDULER,
     QUEUE_NAMES.ALERTS_DIGEST,
     QUEUE_NAMES.NOTIFY_SEND,
+    QUEUE_NAMES.ANALYTICS_SCHEDULER,
+    QUEUE_NAMES.ANALYTICS_SYNC,
   ]) {
     await boss.createQueue(name, QUEUE_RETRY);
   }
@@ -267,6 +272,41 @@ async function main() {
     log.info("channel health check done", summary);
   });
   await boss.schedule(QUEUE_NAMES.SOCIAL_TOKEN_CHECK, "0 4 * * *");
+
+  // ---- Analytics ---------------------------------------------------------------------------------
+  const analyticsStore = supabaseAnalyticsStore(db);
+
+  // Every minute: claim the channels that are due (every 12 hours, or at once after "Refresh now").
+  await boss.work(QUEUE_NAMES.ANALYTICS_SCHEDULER, async () => {
+    const { data, error } = await db.rpc("claim_due_analytics", { p_limit: 20 });
+    if (error) throw new Error(`claim analytics failed: ${error.message}`);
+    for (const row of data ?? []) {
+      try {
+        await boss.send(QUEUE_NAMES.ANALYTICS_SYNC, { accountId: row.social_account_id }, { ...QUEUE_RETRY });
+      } catch (e) {
+        log.error("could not queue an analytics sync", { account_id: row.social_account_id, org_id: row.org_id, error: describeError(e) });
+        await analyticsStore.finish(row.social_account_id, false, 0, "The update could not be queued. It will be tried again.");
+      }
+    }
+  });
+  await boss.schedule(QUEUE_NAMES.ANALYTICS_SCHEDULER, "* * * * *");
+
+  await boss.work<{ accountId?: string }>(QUEUE_NAMES.ANALYTICS_SYNC, { localConcurrency: 2 }, async (jobs) => {
+    for (const j of jobs) {
+      if (shuttingDown) throw new Error("worker is shutting down");
+      const parsed = accountPayloadSchema.safeParse(j.data);
+      if (!parsed.success) {
+        log.error("invalid analytics payload, dropped", { queue_job_id: j.id });
+        continue;
+      }
+      inFlight++;
+      try {
+        await syncAccountAnalytics({ store: analyticsStore, provider, now: () => new Date(), log }, parsed.data.accountId);
+      } finally {
+        inFlight--;
+      }
+    }
+  });
 
   // ---- Trend Alerts -----------------------------------------------------------------------------
   // Every 5 minutes: claim the watches that are due (each at most once per interval; over-budget watches stop themselves).

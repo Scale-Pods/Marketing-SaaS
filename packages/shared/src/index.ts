@@ -14,3 +14,4 @@ export * from "./studio";
 export * from "./content-batch";
 export * from "./carousel";
 export * from "./video";
+export * from "./analytics";

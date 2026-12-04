@@ -37,6 +37,18 @@ export interface PublishResult {
   url: string | null;
 }
 
+/** What a platform reports about one post. null = it does not report that number. */
+export interface PostMetrics {
+  impressions: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  videoViews: number | null;
+  clicks: number | null;
+}
+
 export interface ProviderAccount {
   providerAccountId: string;
   platform: SocialPlatform;
@@ -57,4 +69,6 @@ export interface SocialProvider {
   publish(req: PublishRequest): Promise<PublishResult>;
   /** Is the connection still valid? Used by the daily health check. */
   checkAccount(providerAccountId: string): Promise<{ status: AccountHealth }>;
+  /** Current numbers for a post we sent. null when the platform no longer has it. */
+  getPostMetrics(args: { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<PostMetrics | null>;
 }
