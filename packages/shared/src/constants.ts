@@ -15,6 +15,7 @@ export const QUEUE_NAMES = {
   ALERTS_RUN: "alerts.run",
   NOTIFY_SEND: "notify.send",
   BILLING_RECONCILE: "billing.reconcile",
+  BILLING_ENFORCE: "billing.enforce",
   SOCIAL_TOKEN_CHECK: "social.token_check",
   SYSTEM_DUMMY: "system.dummy",
   SYSTEM_RESCUE: "system.rescue",

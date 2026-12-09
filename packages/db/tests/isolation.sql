@@ -273,6 +273,23 @@ begin
 end;
 $$;
 
+-- P10 (billing) fixtures
+do $$
+declare
+  v_org uuid; v_k text;
+begin
+  foreach v_k in array array['a','b'] loop
+    v_org := isolation_test.id('org_' || v_k);
+    insert into public.subscriptions (org_id, provider, provider_subscription_id, plan_id, billing_interval, status, current_period_start, current_period_end, last_event_at)
+      values (v_org, 'razorpay', 'sub_fixture_' || v_k, 'pro', 'monthly', 'active', now(), now() + interval '30 days', now());
+    insert into public.billing_events (org_id, provider, event_id, event_type, provider_subscription_id, status, event_at, outcome)
+      values (v_org, 'razorpay', 'evt_fixture_' || v_k, 'activated', 'sub_fixture_' || v_k, 'active', now(), 'applied');
+    insert into public.invoices (org_id, provider, provider_invoice_id, provider_subscription_id, amount_minor, currency, status)
+      values (v_org, 'razorpay', 'inv_fixture_' || v_k, 'sub_fixture_' || v_k, 1199900, 'INR', 'paid');
+  end loop;
+end;
+$$;
+
 -- P06 fixtures
 do $$
 declare
@@ -427,7 +444,7 @@ declare
   r record;
   v_n int;
   -- tables without org_id on purpose (documented)
-  v_global text[] := array['profiles','plan_limits','organizations','ai_cost_table','webhook_receipts'];
+  v_global text[] := array['profiles','plan_limits','plans','organizations','ai_cost_table','webhook_receipts'];
   -- org_id nullable on purpose (audit trail survives org deletion)
   v_nullable_ok text[] := array['audit_log'];
 begin
@@ -847,6 +864,8 @@ declare
   v_start int; v_bal int; v_bal_b int; v_job uuid; v_job2 uuid; v_id1 uuid; v_id2 uuid;
   res record; v_status text; v_msg text; v_n int;
 begin
+  -- the 200 trial credits are tested in C23; these tests work from the 100-credit fixture alone
+  delete from public.credit_ledger where ref = 'trial-grant' and org_id in (v_a, v_b);
   select coalesce(sum(amount),0) into v_start from public.credit_ledger where org_id = v_a;
   perform isolation_test.record('credits', 'fixture', '-', 'starting balance is the 100 grant', v_start = 100, 'balance=' || v_start);
 
@@ -2738,7 +2757,7 @@ declare
 begin
   select string_agg(plan_id || '=' || value, ',' order by plan_id) into v_status from public.plan_limits where key = 'history_days';
   perform isolation_test.record('analytics', 'plan_limits', 'postgres', 'every plan has its history window',
-    v_status = 'agency=730,enterprise=-1,pro=365,starter=90,trial=365', coalesce(v_status, '-'));
+    v_status = 'agency=730,enterprise=-1,free=90,pro=365,starter=90,trial=365', coalesce(v_status, '-'));
 
   -- the sections above filled the trial channel allowance
   select plan_id into v_plan from public.organizations where id = v_a;
@@ -3092,6 +3111,216 @@ begin
   perform isolation_test.record('automations', 'claim_comment_syncs', 'postgres', 'a sync that died says so', v_status like '%stopped%', coalesce(v_status, '-'));
 
   update public.comment_automations set enabled = false where org_id = v_a;
+end;
+$$;
+
+-- C23. Billing: plan state changes only from verified events; replays, old events and forged plans change nothing ----
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b');
+  res record; v_n int; v_res text; v_plan text; v_status text; v_bal int; v_bal0 int; v_msg text;
+  v_t timestamptz := now() - interval '1 hour';
+  v_brands_before int; v_brands_after int; v_org uuid; v_job uuid;
+begin
+  -- the provider's plan ids for the plans under test (rolled back with everything else)
+  update public.plans set provider_plan_monthly = 'plan_pro_m', provider_plan_yearly = 'plan_pro_y' where id = 'pro';
+  update public.plans set provider_plan_monthly = 'plan_starter_m' where id = 'starter';
+  delete from public.subscriptions where org_id = v_a;
+  v_bal0 := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a);
+
+  -- who can do what ------------------------------------------------------------------------------------------
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.plans'));
+  perform isolation_test.record('billing', 'plans', 'a_viewer', 'plans are readable', v_n >= 6, 'rows=' || v_n);
+  v_n := isolation_test.count_as('anon', 'select count(*) from public.plans');
+  perform isolation_test.record('billing', 'plans', 'anon', 'anonymous visitors read nothing', v_n <= 0);
+  select * into res from isolation_test.try('a_owner', 'update public.plans set monthly_price_minor = 1');
+  perform isolation_test.record('billing', 'plans', 'a_owner', 'prices cannot be edited by customers', coalesce(res.rows_affected, 0) = 0 or res.state = '42501');
+  select * into res from isolation_test.try('a_owner', 'insert into public.plans (id, name) values (''free-for-all'', ''x'')');
+  perform isolation_test.record('billing', 'plans', 'a_owner', 'plans cannot be added by customers', res.state = '42501');
+
+  select * into res from isolation_test.try('a_owner', format('update public.organizations set plan_id = ''enterprise'' where id = %L', v_a));
+  perform isolation_test.record('billing', 'organizations', 'a_owner', 'plan cannot be set from the browser', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.organizations set trial_ends_at = now() + interval ''5 years'' where id = %L', v_a));
+  perform isolation_test.record('billing', 'organizations', 'a_owner', 'trial cannot be extended from the browser', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('insert into public.subscriptions (org_id, provider, plan_id, billing_interval, status) values (%L, ''manual'', ''agency'', ''monthly'', ''active'')', v_a));
+  perform isolation_test.record('billing', 'subscriptions', 'a_owner', 'a subscription cannot be made from the browser', res.state = '42501');
+  select * into res from isolation_test.try('a_owner', format('select public.billing_apply_event(%L, ''razorpay'', ''evt-browser'', ''activated'', now(), ''sub_x'', ''plan_pro_m'', null, null, ''active'', now(), now() + interval ''30 days'')', v_a));
+  perform isolation_test.record('billing', 'billing_apply_event', 'a_owner', 'an owner cannot apply a billing event', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.billing_start_checkout(%L, ''razorpay'', ''sub_x'', ''pro'', ''monthly'')', v_a));
+  perform isolation_test.record('billing', 'billing_start_checkout', 'a_owner', 'an owner cannot record a checkout', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', 'select public.billing_enforce_expiry()');
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'a_owner', 'an owner cannot run the expiry job', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- checkout bookkeeping never changes the plan ----------------------------------------------------------------
+  perform public.billing_start_checkout(v_a, 'razorpay', 'sub_A1', 'pro', 'monthly');
+  select plan_id into v_plan from public.organizations where id = v_a;
+  perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'starting a checkout does not change the plan', v_plan = 'trial', v_plan);
+  begin
+    perform public.billing_start_checkout(v_a, 'razorpay', 'sub_A1', 'enterprise', 'monthly');
+    perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'a plan that cannot be bought is refused', false);
+  exception when others then
+    perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'a plan that cannot be bought is refused', sqlstate = 'P0001', sqlerrm);
+  end;
+
+  -- the first paid event: plan, subscription and credits move together ------------------------------------------------
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-1', 'activated', v_t, 'sub_A1', 'plan_pro_m', null, null, 'active', v_t, v_t + interval '30 days');
+  select plan_id into v_plan from public.organizations where id = v_a;
+  select status into v_status from public.subscriptions where org_id = v_a;
+  v_bal := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a);
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'a verified activation sets plan, status and credits',
+    v_res = 'applied' and v_plan = 'pro' and v_status = 'active' and v_bal = v_bal0 + 4000, v_res || ' ' || v_plan || ' ' || v_status || ' bal=' || v_bal);
+
+  -- a replay changes nothing; the same period is never granted twice ------------------------------------------------
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-1', 'activated', v_t, 'sub_A1', 'plan_pro_m', null, null, 'active', v_t, v_t + interval '30 days');
+  v_n := (select count(*) from public.billing_events where org_id = v_a and event_id = 'evt-1');
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'the same event twice changes nothing',
+    v_res = 'duplicate' and v_n = 1 and (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a) = v_bal);
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-2', 'charged', v_t + interval '1 second', 'sub_A1', 'plan_pro_m', null, null, 'active', v_t, v_t + interval '30 days',
+    '{"provider_invoice_id":"inv-1","provider_payment_id":"pay-1","amount_minor":1199900,"currency":"INR","status":"paid"}'::jsonb);
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'activated and charged in one period grant credits once',
+    v_res = 'applied' and (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a) = v_bal);
+  v_n := (select count(*) from public.invoices where org_id = v_a and provider_invoice_id = 'inv-1' and status = 'paid' and amount_minor = 1199900);
+  perform isolation_test.record('billing', 'invoices', 'postgres', 'the invoice is mirrored in the smallest unit', v_n = 1);
+
+  -- out of order: an old "active" arriving after a failed payment does not undo it --------------------------------------
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-3', 'pending', v_t + interval '40 minutes', 'sub_A1', 'plan_pro_m', null, null, 'past_due', null, null);
+  select status into v_status from public.subscriptions where org_id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'a failed payment puts the workspace in grace',
+    v_res = 'applied' and v_status = 'past_due' and (select grace_ends_at from public.subscriptions where org_id = v_a) > now() + interval '6 days');
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-old', 'charged', v_t + interval '10 minutes', 'sub_A1', 'plan_pro_m', null, null, 'active', v_t, v_t + interval '30 days');
+  select status into v_status from public.subscriptions where org_id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an older event does not overwrite newer state', v_res = 'stale' and v_status = 'past_due', v_res || ' ' || v_status);
+
+  -- while payment has failed, AI spending is paused but nothing else is touched ---------------------------------------
+  v_job := gen_random_uuid();
+  begin
+    perform public.credits_reserve(v_a, null, v_job, 5, 'reserve');
+    perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI is paused while payment has failed', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI is paused while payment has failed', sqlerrm like 'BILLING_HOLD%', sqlerrm);
+  end;
+
+  -- paying again lifts the hold; the next period expires leftovers and grants afresh ---------------------------------------
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-4', 'charged', v_t + interval '50 minutes', 'sub_A1', 'plan_pro_m', null, null, 'active', v_t + interval '30 days', v_t + interval '60 days');
+  v_bal := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a);
+  select status into v_status from public.subscriptions where org_id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'renewal: leftovers expire and the new period is granted once',
+    v_res = 'applied' and v_status = 'active' and v_bal = 4000 and (select grace_ends_at from public.subscriptions where org_id = v_a) is null, v_res || ' bal=' || v_bal);
+  perform public.credits_reserve(v_a, null, v_job, 5, 'reserve');
+  perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI works again after payment', true);
+  perform public.credits_release(v_a, v_job);
+
+  -- a plan we cannot map fails loudly and records nothing --------------------------------------------------------------------
+  begin
+    perform public.billing_apply_event(v_a, 'razorpay', 'evt-unknown', 'activated', v_t + interval '55 minutes', 'sub_A1', 'plan_nobody', null, null, 'active', v_t, v_t + interval '30 days');
+    perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an unknown provider plan is refused', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an unknown provider plan is refused',
+      sqlerrm like 'UNKNOWN_PLAN%' and not exists (select 1 from public.billing_events where event_id = 'evt-unknown'), sqlerrm);
+  end;
+  begin
+    perform public.billing_apply_event(v_a, 'razorpay', 'evt-bad-status', 'activated', v_t, 'sub_A1', 'plan_pro_m', null, null, 'superuser', null, null);
+    perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an unknown status is refused', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an unknown status is refused', sqlerrm like 'INVALID_EVENT%', sqlerrm);
+  end;
+
+  -- a late cancel of an OLD subscription cannot downgrade the current one -----------------------------------------------------
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-old-sub', 'cancelled', v_t + interval '58 minutes', 'sub_OLD', null, null, null, 'cancelled', null, null);
+  select plan_id into v_plan from public.organizations where id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an old subscription''s cancel does not touch the current plan', v_res = 'ignored' and v_plan = 'pro', v_res || ' ' || v_plan);
+
+  -- upgrade inside a period grants only the difference ---------------------------------------------------------------------------
+  update public.plans set provider_plan_monthly = 'plan_agency_m' where id = 'agency';
+  v_bal := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a);
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-up', 'charged', v_t + interval '59 minutes', 'sub_A1', 'plan_agency_m', null, null, 'active', v_t + interval '30 days', v_t + interval '60 days');
+  select plan_id into v_plan from public.organizations where id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an upgrade mid-period adds only the extra credits',
+    v_plan = 'agency' and (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = v_a) = v_bal + 11000, v_plan);
+
+  -- cancellation: read-only, nothing deleted ------------------------------------------------------------------------------------
+  select count(*) into v_brands_before from public.brands where org_id = v_a;
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-cancel', 'cancelled', now(), 'sub_A1', null, null, null, 'cancelled', null, null);
+  select plan_id into v_plan from public.organizations where id = v_a;
+  select count(*) into v_brands_after from public.brands where org_id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'cancelled: the workspace becomes read-only', v_res = 'applied' and v_plan = 'free', v_res || ' ' || v_plan);
+  perform isolation_test.record('billing', 'brands', 'postgres', 'no data is deleted when a plan ends', v_brands_before = v_brands_after and v_brands_after >= 1);
+  select * into res from isolation_test.try('a_owner', format('insert into public.brands (org_id, name) values (%L, ''After cancel'')', v_a));
+  perform isolation_test.record('billing', 'brands', 'a_owner', 'read-only: nothing new can be added', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.brands where org_id = %L', v_a));
+  perform isolation_test.record('billing', 'brands', 'a_owner', 'read-only: existing data is still readable', v_n >= 1, 'rows=' || v_n);
+  begin
+    perform public.credits_reserve(v_a, null, gen_random_uuid(), 1, 'reserve');
+    perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI is paused on the read-only plan', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI is paused on the read-only plan', sqlerrm like 'BILLING_HOLD%', sqlerrm);
+  end;
+
+  -- subscribing again after cancelling works (a new subscription takes over) -----------------------------------------------------
+  perform public.billing_start_checkout(v_a, 'razorpay', 'sub_A2', 'starter', 'monthly');
+  v_res := public.billing_apply_event(v_a, 'razorpay', 'evt-resub', 'activated', now() + interval '1 minute', 'sub_A2', 'plan_starter_m', null, null, 'active', now(), now() + interval '30 days');
+  select plan_id into v_plan from public.organizations where id = v_a;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'subscribing again after cancelling restores the plan', v_res = 'applied' and v_plan = 'starter', v_res || ' ' || v_plan);
+  begin
+    perform public.billing_start_checkout(v_a, 'razorpay', 'sub_A3', 'pro', 'monthly');
+    perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'a second subscription is refused while one is active', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'a second subscription is refused while one is active', sqlerrm like 'ALREADY_SUBSCRIBED%', sqlerrm);
+  end;
+
+  -- visibility ----------------------------------------------------------------------------------------------------------------------------
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.subscriptions where org_id = %L', v_a));
+  perform isolation_test.record('billing', 'subscriptions', 'a_viewer', 'every member sees the plan state', v_n = 1, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.invoices where org_id = %L', v_a));
+  perform isolation_test.record('billing', 'invoices', 'a_viewer', 'a viewer cannot read invoices', v_n <= 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.billing_events where org_id = %L', v_a));
+  perform isolation_test.record('billing', 'billing_events', 'a_viewer', 'a viewer cannot read billing events', v_n <= 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.invoices where org_id = %L', v_a));
+  perform isolation_test.record('billing', 'invoices', 'a_owner', 'an owner reads invoices', v_n >= 1, 'rows=' || v_n);
+  v_n := isolation_test.count_as('b_owner', format('select count(*) from public.invoices where org_id = %L', v_a));
+  perform isolation_test.record('billing', 'invoices', 'b_owner', 'another workspace reads none', v_n <= 0, 'rows=' || v_n);
+
+  -- downgrade blockers: exactly what to remove, only for admins of that workspace ------------------------------------------------------
+  update public.organizations set plan_id = 'enterprise' where id = v_a;
+  insert into public.brands (org_id, name) values (v_a, 'Extra 1'), (v_a, 'Extra 2');
+  v_n := isolation_test.count_as('a_owner', format('select over_by from public.billing_downgrade_blockers(%L, ''starter'') where limit_key = ''brands''', v_a));
+  perform isolation_test.record('billing', 'billing_downgrade_blockers', 'a_owner', 'downgrade lists the brands that must go', v_n >= 2, 'over_by=' || v_n);
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.billing_downgrade_blockers(%L, ''enterprise'')', v_a));
+  perform isolation_test.record('billing', 'billing_downgrade_blockers', 'a_owner', 'no blockers when everything fits', v_n = 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.billing_downgrade_blockers(%L, ''starter'')', v_a));
+  perform isolation_test.record('billing', 'billing_downgrade_blockers', 'a_viewer', 'a viewer gets no list', v_n = 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('b_owner', format('select count(*) from public.billing_downgrade_blockers(%L, ''starter'')', v_a));
+  perform isolation_test.record('billing', 'billing_downgrade_blockers', 'b_owner', 'another workspace gets no list', v_n = 0, 'rows=' || v_n);
+  update public.organizations set plan_id = 'trial' where id = v_a;
+
+  -- trial: 200 credits once; when it ends without a plan, AI pauses and the workspace becomes read-only -----------------------------------------
+  insert into public.organizations (name, slug, created_by) values ('Trial End', 'iso-trial-end', isolation_test.id('c_user')) returning id into v_org;
+  v_n := (select count(*) from public.credit_ledger where org_id = v_org and ref = 'trial-grant' and amount = 200 and kind = 'grant');
+  perform isolation_test.record('billing', 'credit_ledger', 'postgres', 'a new workspace gets the 200 trial credits once', v_n = 1, 'rows=' || v_n);
+  perform public.credits_grant(v_org, 200, 'trial-grant', null);
+  v_n := (select count(*) from public.credit_ledger where org_id = v_org and ref = 'trial-grant');
+  perform isolation_test.record('billing', 'credit_ledger', 'postgres', 'the trial grant cannot be repeated', v_n = 1, 'rows=' || v_n);
+  update public.organizations set trial_ends_at = now() - interval '1 day' where id = v_org;
+  begin
+    perform public.credits_reserve(v_org, null, gen_random_uuid(), 1, 'reserve');
+    perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI is paused once the trial has ended', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'credits_reserve', 'postgres', 'AI is paused once the trial has ended', sqlerrm like 'BILLING_HOLD%', sqlerrm);
+  end;
+  v_n := public.billing_enforce_expiry();
+  select plan_id into v_plan from public.organizations where id = v_org;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'a trial that ended without a plan becomes read-only', v_n >= 1 and v_plan = 'free', v_plan);
+  select plan_id into v_plan from public.organizations where id = v_b;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'a running trial is left alone', v_plan = 'trial', v_plan);
+
+  -- grace that ran out: downgraded to read-only by the expiry job, only that workspace ---------------------------------------------------------------
+  update public.organizations set plan_id = 'pro' where id = v_b;
+  update public.subscriptions set status = 'halted', grace_ends_at = now() - interval '1 hour', last_event_at = now() - interval '8 days' where org_id = v_b;
+  v_n := public.billing_enforce_expiry();
+  select plan_id into v_plan from public.organizations where id = v_b;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'after the grace period the workspace becomes read-only', v_plan = 'free', v_plan);
+  select plan_id into v_plan from public.organizations where id = v_a;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'a paid workspace is not affected by another''s expiry', v_plan = 'trial', v_plan);
 end;
 $$;
 

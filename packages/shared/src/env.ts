@@ -15,6 +15,11 @@ export const webEnvSchema = z
     // Which social provider adapter to use. Must be set explicitly in production.
     SOCIAL_PROVIDER: z.string().optional(),
     SOCIAL_WEBHOOK_SECRET: z.string().min(16).optional(),
+    // Razorpay (P10). Test-mode keys until launch. All three are server-only secrets; the web app works without them
+    // (billing screens say "payments are not set up yet") but checkout and the webhook refuse to run.
+    RAZORPAY_KEY_ID: z.string().min(1).optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(16).optional(),
     // Optional until the phase that uses them (P04 media, P01 Turnstile).
     NEXT_PUBLIC_MEDIA_DOMAIN: z.string().optional(),
     R2_ACCOUNT_ID: z.string().optional(),

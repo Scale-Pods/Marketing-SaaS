@@ -38,6 +38,9 @@ try {
   r = runSync(`insert into public.organizations (name, slug, created_by) values ('Concurrency', '${slug}', '${userId}') returning id;`);
   if (r.code !== 0) throw new Error("seed org failed: " + r.err);
   orgId = r.out.split("\n")[0].trim();
+  // a new workspace also gets its 200 trial credits; this test wants exactly 100 to spend
+  r = runSync(`delete from public.credit_ledger where org_id = '${orgId}' and ref = 'trial-grant';`);
+  if (r.code !== 0) throw new Error("clear trial grant failed: " + r.err);
   r = runSync(`select public.credits_grant('${orgId}', 100, 'concurrency-grant', null);`);
   if (r.code !== 0) throw new Error("grant failed: " + r.err);
 

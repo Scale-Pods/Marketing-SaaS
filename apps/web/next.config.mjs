@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  transpilePackages: ["@growth-os/shared", "@growth-os/db", "@growth-os/ui"],
+  transpilePackages: ["@growth-os/shared", "@growth-os/db", "@growth-os/ui", "@growth-os/billing"],
   async headers() {
     return [
       {

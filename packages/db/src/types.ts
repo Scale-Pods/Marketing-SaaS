@@ -211,6 +211,58 @@ export type Job = {
   finished_at: string | null;
 };
 
+export type Plan = {
+  id: string;
+  name: string;
+  tagline: string | null;
+  sort_order: number;
+  currency: string;
+  monthly_price_minor: number;
+  yearly_price_minor: number;
+  provider_plan_monthly: string | null;
+  provider_plan_yearly: string | null;
+  purchasable: boolean;
+  features: string[];
+};
+
+export type SubscriptionStatus = "created" | "active" | "past_due" | "halted" | "cancelled" | "completed";
+
+export type Subscription = {
+  id: string;
+  org_id: string;
+  provider: "razorpay" | "stripe" | "manual";
+  provider_subscription_id: string | null;
+  plan_id: string;
+  billing_interval: "monthly" | "yearly";
+  status: SubscriptionStatus;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  grace_ends_at: string | null;
+  cancel_requested: boolean;
+  last_event_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Invoice = {
+  id: string;
+  org_id: string;
+  provider: string;
+  provider_invoice_id: string;
+  provider_payment_id: string | null;
+  provider_subscription_id: string | null;
+  amount_minor: number;
+  currency: string;
+  status: "issued" | "paid" | "failed" | "void";
+  hosted_url: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  paid_at: string | null;
+  created_at: string;
+};
+
+export type PlanLimit = { plan_id: string; key: string; value: number };
+
 export type CreditLedgerEntry = {
   id: string;
   org_id: string;
@@ -1264,6 +1316,30 @@ export type Database = {
         Update: Partial<CreditLedgerEntry>;
         Relationships: [];
       };
+      plans: {
+        Row: Plan;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      subscriptions: {
+        Row: Subscription;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      invoices: {
+        Row: Invoice;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      billing_events: {
+        Row: { id: string; org_id: string; provider: string; event_id: string; event_type: string; provider_subscription_id: string | null; status: string | null; event_at: string; outcome: string; detail: string | null; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       ai_usage: {
         Row: AiUsage;
         Insert: Omit<AiUsage, "id" | "created_at"> & { id?: string; created_at?: string };
@@ -1683,6 +1759,34 @@ export type Database = {
       credits_release: { Args: { p_org: string; p_job: string }; Returns: undefined };
       credits_grant: { Args: { p_org: string; p_amount: number; p_ref: string; p_user?: string | null }; Returns: undefined };
       rescue_stuck_jobs: { Args: { p_minutes?: number }; Returns: number };
+      billing_apply_event: {
+        Args: {
+          p_org: string;
+          p_provider: string;
+          p_event_id: string;
+          p_event_type: string;
+          p_event_at: string;
+          p_provider_subscription_id?: string;
+          p_provider_plan_id?: string;
+          p_hint_plan?: string;
+          p_hint_interval?: string;
+          p_status?: string;
+          p_period_start?: string;
+          p_period_end?: string;
+          p_invoice?: Record<string, unknown>;
+        };
+        Returns: string;
+      };
+      billing_start_checkout: {
+        Args: { p_org: string; p_provider: string; p_provider_subscription_id: string; p_plan: string; p_interval: string };
+        Returns: undefined;
+      };
+      billing_mark_cancel_requested: { Args: { p_org: string; p_requested: boolean }; Returns: undefined };
+      billing_downgrade_blockers: {
+        Args: { p_org: string; p_plan: string };
+        Returns: { limit_key: string; plan_limit: number; used_count: number; over_by: number }[];
+      };
+      billing_enforce_expiry: { Args: Record<string, never>; Returns: number };
       credits_reconcile: { Args: Record<string, never>; Returns: { org_id: string; balance: number }[] };
       create_organization: {
         Args: {

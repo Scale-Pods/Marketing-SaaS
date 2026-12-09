@@ -163,6 +163,7 @@ async function main() {
     ...JOB_QUEUES,
     QUEUE_NAMES.SYSTEM_RESCUE,
     QUEUE_NAMES.SYSTEM_RECONCILE,
+    QUEUE_NAMES.BILLING_ENFORCE,
     QUEUE_NAMES.PUBLISH_SCHEDULER,
     QUEUE_NAMES.PUBLISH_POST,
     QUEUE_NAMES.SOCIAL_TOKEN_CHECK,
@@ -237,6 +238,15 @@ async function main() {
     if (Array.isArray(data) && data.length > 0) log.error("NEGATIVE CREDIT BALANCE FOUND", { orgs: data.length });
   });
   await boss.schedule(QUEUE_NAMES.SYSTEM_RECONCILE, "0 3 * * *");
+
+  // Hourly: a trial that ended without a plan, and a payment grace period that ran out, become read-only.
+  // Nothing is ever deleted for non-payment.
+  await boss.work(QUEUE_NAMES.BILLING_ENFORCE, async () => {
+    const { data, error } = await db.rpc("billing_enforce_expiry");
+    if (error) throw new Error(`billing expiry failed: ${error.message}`);
+    if (typeof data === "number" && data > 0) log.warn("workspaces moved to read-only", { count: data });
+  });
+  await boss.schedule(QUEUE_NAMES.BILLING_ENFORCE, "0 * * * *");
 
   // ---- Publishing -------------------------------------------------------------------------------
   const publishStore = supabasePublishStore(db, objects);

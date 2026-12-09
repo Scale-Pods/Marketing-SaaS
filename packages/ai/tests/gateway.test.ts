@@ -4,6 +4,7 @@ import {
   generateText,
   generateJson,
   wrapUntrusted,
+  mapReserveError,
   ProviderFailure,
   type CreditLedger,
   type UsageRecord,
@@ -123,6 +124,14 @@ async function main() {
     assert.equal(calls.length, 0, "provider must not be contacted");
     assert.equal(usage.length, 0);
     assert.deepEqual(state.log, []);
+  }
+
+  // 2b. billing hold (payment failed, trial ended, read-only plan): AI is paused with a message that says what to do
+  for (const [reason, words] of [["TRIAL_ENDED", "trial has ended"], ["PAYMENT_FAILED", "payment failed"], ["NO_PLAN", "no active plan"]] as const) {
+    const held = mapReserveError(new Error(`BILLING_HOLD: ${reason}`));
+    assert.equal(held.code, "PLAN_LIMIT_EXCEEDED");
+    assert.equal(held.statusCode, 402);
+    assert.ok(held.message.includes(words), `${reason} message says: ${held.message}`);
   }
 
   // 3. provider keeps failing with 500: retried, then credits are released and a clear error is raised

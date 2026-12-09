@@ -5,15 +5,15 @@ import Link from "next/link";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
-import { PLACEHOLDER_PLANS } from "@/components/billing/plans-placeholder";
+import { formatMoney, type PlanView } from "@/components/billing/plan-view";
 
-export function PublicPricingView() {
+export function PublicPricingView({ plans }: { plans: PlanView[] }) {
   const [yearly, setYearly] = useState(false);
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-14 sm:px-6 lg:px-8">
       <div className="space-y-4 text-center">
-        <Badge tone="blue">Simple, credit-based plans (placeholder)</Badge>
+        <Badge tone="blue">Simple, credit-based plans</Badge>
         <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-5xl">
           Pricing built for{" "}
           <span className="accent-serif text-primary">growing teams</span>
@@ -50,20 +50,24 @@ export function PublicPricingView() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Yearly (save 20%)
+              Yearly (2 months free)
             </button>
           </div>
         </div>
       </div>
 
+      {plans.length === 0 && (
+        <p className="text-center text-sm text-muted-foreground">Pricing is being updated. Please check back shortly.</p>
+      )}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-        {PLACEHOLDER_PLANS.map((plan) => {
-          const price = yearly ? plan.yearlyPriceInr : plan.monthlyPriceInr;
+        {plans.map((plan) => {
+          const price = yearly ? plan.yearlyPriceMinor / 12 : plan.monthlyPriceMinor;
+          const recommended = plan.id === "pro";
           return (
             <Card
               key={plan.id}
               className={`flex flex-col justify-between gap-6 p-6 ${
-                plan.recommended ? "border-primary ring-1 ring-primary/30" : ""
+                recommended ? "border-primary ring-1 ring-primary/30" : ""
               }`}
             >
               <div className="space-y-4">
@@ -71,7 +75,7 @@ export function PublicPricingView() {
                   <h2 className="text-lg font-bold text-foreground">
                     {plan.name}
                   </h2>
-                  {plan.recommended && (
+                  {recommended && (
                     <Badge tone="green">
                       <Sparkles className="mr-1 inline h-3 w-3" />
                       Popular
@@ -83,14 +87,14 @@ export function PublicPricingView() {
 
                 <div>
                   <span className="text-3xl font-extrabold text-foreground">
-                    &#8377;{price.toLocaleString()}
+                    {formatMoney(price, plan.currency)}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {" "}
                     / month{yearly ? " (billed yearly)" : ""}
                   </span>
                   <p className="mt-1 text-xs font-semibold text-primary">
-                    {plan.monthlyCredits.toLocaleString()} AI credits / month
+                    {plan.monthlyCredits === null ? "Unlimited" : plan.monthlyCredits.toLocaleString()} AI credits / month
                   </p>
                 </div>
 
@@ -110,7 +114,7 @@ export function PublicPricingView() {
               <Link
                 href="/signup"
                 className={`inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-opacity ${
-                  plan.recommended
+                  recommended
                     ? "bg-primary text-ctaText hover:opacity-90"
                     : "border border-glass-border bg-panel text-foreground hover:bg-fill-tertiary"
                 }`}
