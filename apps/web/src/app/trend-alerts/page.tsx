@@ -68,7 +68,7 @@ export default async function TrendAlertsPage() {
       <PageHeader
         title="Trend"
         serifWord="alerts"
-        subtitle="Track keywords across Google News and RSS feeds with monthly credit caps and instant alerts."
+        subtitle="Track keywords across news, RSS feeds, Reddit, the web and YouTube with monthly credit caps and instant alerts."
       />
       <TrendAlertsView
         brands={brands}

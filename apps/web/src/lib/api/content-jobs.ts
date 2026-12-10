@@ -19,8 +19,10 @@ export async function startContentJob(
   kind: keyof typeof ESTIMATED_CREDITS & string,
   brandId: string,
   input: Record<string, Json | undefined>,
+  /** For jobs whose cost depends on what was asked for (a trend scan's sources and counts). */
+  estimate?: number,
 ): Promise<{ jobId: string; rowId: string; estimatedCredits: number }> {
-  const estimated = ESTIMATED_CREDITS[kind] ?? 1;
+  const estimated = estimate ?? ESTIMATED_CREDITS[kind] ?? 1;
 
   const { data: bal } = await ctx.supabase.from("credit_balance").select("balance").eq("org_id", ctx.orgId).maybeSingle();
   if ((bal?.balance ?? 0) < estimated) {

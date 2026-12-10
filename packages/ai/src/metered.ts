@@ -12,6 +12,8 @@ export interface Meter {
   text(req: { system: string; user: string; maxOutputTokens: number; json?: boolean; temperature?: number }): Promise<string>;
   /** Vectors for texts (the embedding model chosen for this run). */
   embed(inputs: string[]): Promise<number[][]>;
+  /** A paid service that is not a model (a data search): `units` items, pages or runs of a priced row. */
+  external(model: string, units: number): Promise<void>;
 }
 
 export interface MeteredArgs {
@@ -22,6 +24,8 @@ export interface MeteredArgs {
   /** Rough cost of the whole run in USD. Reserved up front; the real cost is settled afterwards. */
   estimateUsd: number;
   uses: { text?: string; embed?: string };
+  /** The job that usage is listed under, when the reservation is keyed by a child id. Defaults to `jobId`. */
+  usageJobId?: string;
 }
 
 const TRIES = 3;
@@ -32,13 +36,17 @@ const TIMEOUT_MS = 60_000;
  * total. A run that finds nothing new calls no model and costs nothing. This avoids rounding every tiny call up to a
  * whole credit. A failed run is released: the customer pays nothing for it.
  */
-export async function runMetered<T>(d: MeteredDeps, a: MeteredArgs, body: (m: Meter) => Promise<T>): Promise<{ value: T; credits: number; costUsd: number }> {
+export async function runMetered<T>(
+  d: GatewayDeps & Partial<Pick<MeteredDeps, "embedderFor">>,
+  a: MeteredArgs,
+  body: (m: Meter) => Promise<T>,
+): Promise<{ value: T; credits: number; costUsd: number }> {
   if (a.estimateUsd > COST_CAPS.JOB_USD_DEFAULT) {
     throw new AppError("VALIDATION_ERROR", "This check is too large. Please narrow it down.", 400);
   }
   // Resolve providers BEFORE reserving: a missing key refuses the run without leaving a reservation behind.
   const textProvider = a.uses.text ? d.providerFor(a.uses.text) : null;
-  const embedder = a.uses.embed ? d.embedderFor(a.uses.embed) : null;
+  const embedder = a.uses.embed ? (d.embedderFor?.(a.uses.embed) ?? null) : null;
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   try {
@@ -47,13 +55,14 @@ export async function runMetered<T>(d: MeteredDeps, a: MeteredArgs, body: (m: Me
     throw mapReserveError(e);
   }
 
-  const perModel = new Map<string, { tokens: number; usd: number }>();
+  const perModel = new Map<string, { units: number; usd: number }>();
   let totalUsd = 0;
-  const add = async (model: string, tokens: number) => {
+  /** `units` are the price row's own units: thousands of tokens for models, items or pages for data searches. */
+  const add = async (model: string, units: number) => {
     const row = await d.costs.get(model);
-    const usd = costUsd(row, tokens / 1000);
-    const cur = perModel.get(model) ?? { tokens: 0, usd: 0 };
-    perModel.set(model, { tokens: cur.tokens + tokens, usd: cur.usd + usd });
+    const usd = costUsd(row, units);
+    const cur = perModel.get(model) ?? { units: 0, usd: 0 };
+    perModel.set(model, { units: cur.units + units, usd: cur.usd + usd });
     totalUsd += usd;
     if (totalUsd > COST_CAPS.JOB_USD_DEFAULT) {
       throw new AppError("VALIDATION_ERROR", "This check grew too large and was stopped. Nothing was charged.", 400);
@@ -81,7 +90,7 @@ export async function runMetered<T>(d: MeteredDeps, a: MeteredArgs, body: (m: Me
       const res = await retrying((signal) =>
         textProvider.generate({ model, system: `${req.system}\n\n${UNTRUSTED_DATA_RULE}`, user: req.user, maxOutputTokens: req.maxOutputTokens, temperature: req.temperature, jsonMode: req.json, signal }),
       );
-      await add(model, res.inputTokens + res.outputTokens);
+      await add(model, (res.inputTokens + res.outputTokens) / 1000);
       return res.text;
     },
     async embed(inputs) {
@@ -89,8 +98,11 @@ export async function runMetered<T>(d: MeteredDeps, a: MeteredArgs, body: (m: Me
       if (inputs.length === 0) return [];
       const model = a.uses.embed;
       const res = await retrying((signal) => embedder.embed(model, inputs, signal));
-      await add(model, res.tokens);
+      await add(model, res.tokens / 1000);
       return res.vectors;
+    },
+    async external(model, units) {
+      if (units > 0) await add(model, units);
     },
   };
 
@@ -109,7 +121,7 @@ export async function runMetered<T>(d: MeteredDeps, a: MeteredArgs, body: (m: Me
   // One usage row per model; the whole charge is attributed to the most expensive one so the rows add up.
   const rows = [...perModel.entries()].sort((x, y) => y[1].usd - x[1].usd);
   for (const [i, [model, m]] of rows.entries()) {
-    const rec: UsageRecord = { orgId: a.orgId, userId: a.userId, jobId: a.jobId, model, units: m.tokens / 1000, costUsd: m.usd, credits: i === 0 ? credits : 0 };
+    const rec: UsageRecord = { orgId: a.orgId, userId: a.userId, jobId: a.usageJobId ?? a.jobId, model, units: m.units, costUsd: m.usd, credits: i === 0 ? credits : 0 };
     await d.usage.record(rec);
   }
   return { value, credits, costUsd: totalUsd };

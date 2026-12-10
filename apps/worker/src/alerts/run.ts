@@ -1,4 +1,4 @@
-import { AppError } from "@growth-os/shared";
+import { AppError, type ChargeSource } from "@growth-os/shared";
 import {
   buildExplainPrompt,
   buildSpikePrompt,
@@ -8,6 +8,7 @@ import {
   validateClassification,
   type ClassifiedItem,
   type ClusterInput,
+  type Meter,
   type MeteredDeps,
   type WatchInfo,
 } from "@growth-os/ai";
@@ -101,6 +102,7 @@ const BATCH = 12;
 const MAX_EXPLAINS = 5;
 const ALERT_RELEVANCE = 85;
 const DAY_MS = 86_400_000;
+const aiEstimateUsd = (items: number) => 0.01 + Math.ceil(items / BATCH) * 0.01;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const round = (v: number[]) => v.slice(0, 1536).map((x) => Math.round(x * 1e5) / 1e5);
@@ -111,7 +113,8 @@ type Alertable = { id: string; title: string; summary: string | null; why_it_mat
  * One Trend Alerts check for one watch. The funnel, cheapest stage first:
  * collect -> drop links already seen, excluded words, old items -> relevance by meaning (embeddings) -> merge the same story
  * -> classify only the NEW stories (batched) -> explain only real alerts -> spike check -> rules -> delivery.
- * The AI part is billed once for the whole run, and a run with nothing new calls no model and costs nothing.
+ * The run is billed once. With free sources a run with nothing new calls no model and costs nothing; with paid sources
+ * the search itself is charged, because it was made.
  */
 export function alertsRunHandler(d: Deps): Handler {
   return async ({ job, heartbeat }) => {
@@ -128,8 +131,9 @@ export function alertsRunHandler(d: Deps): Handler {
     const sourceStatus: Record<string, { ok: boolean; items?: number; reason?: string }> = {};
     let found = 0;
     let newCount = 0;
-    try {
-      // 1. Collect from each source. One failing source never stops the others.
+
+    /** 1 and 2: read every source (one failing never stops the others), then the free filters. */
+    const gather = async (charge?: ChargeSource): Promise<HashedMention[]> => {
       const raw: RawMention[] = [];
       for (const source of watch.sources) {
         const c = d.collectors.get(source);
@@ -138,7 +142,7 @@ export function alertsRunHandler(d: Deps): Handler {
           continue;
         }
         try {
-          const got = await c.collect(watch);
+          const got = await c.collect(watch, charge);
           raw.push(...got);
           sourceStatus[source] = { ok: true, items: got.length };
         } catch (e) {
@@ -153,149 +157,163 @@ export function alertsRunHandler(d: Deps): Handler {
       found = raw.length;
       await heartbeat({ percent: 20, label: "Collected" });
 
-      // 2. Free filters
       const seen = await d.store.seenHashes(watch.id, [...new Set(raw.map((m) => (m.url ? urlHash(m.url) : "")).filter(Boolean))]);
       const filtered = filterItems({ items: raw, excludes: watch.excludes, lookbackHours: watch.lookback_hours, now: d.now(), seen });
       const fresh = [...filtered.kept].sort((a, b) => Date.parse(b.publishedAt ?? "0") - Date.parse(a.publishedAt ?? "0")).slice(0, MAX_ITEMS);
       newCount = fresh.length;
-      if (fresh.length === 0) {
+      return fresh;
+    };
+
+    /** 3 to 8: everything that uses a model, and saving what was found. */
+    const analyse = async (m: Meter, fresh: HashedMention[]): Promise<{ alerts: Alertable[]; kept: number }> => {
+      await heartbeat({ percent: 35, label: "Checking relevance" });
+      const info: WatchInfo = { name: watch.name, description: watch.description, keywords: watch.keywords, excludes: watch.excludes };
+
+      // 3. Relevance by meaning
+      const watchText = `${watch.name}. ${watch.description ?? ""} ${watch.keywords.join(", ")}`;
+      const vectors = await m.embed([watchText, ...fresh.map((x) => `${x.title}. ${x.snippet ?? ""}`.slice(0, 600))]);
+      const rel = relevanceFilter(fresh, vectors.slice(1), vectors[0]!, SIMILARITY_FLOOR);
+
+      // 4. One story from many outlets; stories we already have are only updated
+      const clusters = clusterItems(rel.kept.map((k) => ({ item: k.item, vector: k.vector })), SAME_STORY);
+      const existing = await d.store.recentEvents(watch.id, new Date(d.now().getTime() - 3 * DAY_MS).toISOString());
+      const known: { cluster: StoryCluster; eventId: string }[] = [];
+      const novel: StoryCluster[] = [];
+      for (const c of clusters) {
+        const id = matchExisting(c.centroid, existing, SAME_STORY);
+        if (id) known.push({ cluster: c, eventId: id });
+        else novel.push(c);
+      }
+      await heartbeat({ percent: 55, label: "Reading new stories" });
+
+      // 5. Classify only the new stories, batched
+      const classified = new Map<number, ClassifiedItem>();
+      for (let start = 0; start < novel.length; start += BATCH) {
+        const inputs: ClusterInput[] = novel.slice(start, start + BATCH).map((c, i) => ({
+          index: start + i,
+          title: c.primary.title,
+          snippets: c.members.map((x) => x.item.snippet || x.item.title).slice(0, 3),
+          sourceCount: c.sourceCount,
+        }));
+        const p = buildWatchClassifyPrompt(info, inputs);
+        let items: ClassifiedItem[] | null = null;
+        for (let attempt = 0; attempt < 2 && !items; attempt++) {
+          const text = await m.text({ system: p.system, user: p.user, maxOutputTokens: 2500, json: true });
+          try {
+            items = validateClassification(JSON.parse(stripCodeFences(text)), inputs, { threshold: watch.relevance_threshold });
+          } catch {
+            items = null;
+          }
+        }
+        if (!items) throw new AppError("PROVIDER_ERROR", "The AI returned an answer we could not use. Nothing was charged. Please try again.", 502);
+        for (const it of items) classified.set(it.index, it);
+      }
+
+      // 6. Explain only real alerts (rare, so a stronger explanation is affordable)
+      const stories: { cluster: StoryCluster; ev: NewEvent }[] = [];
+      for (const [index, it] of [...classified.entries()].sort((a, b) => a[0] - b[0])) {
+        const cluster = novel[index]!;
+        stories.push({
+          cluster,
+          ev: {
+            org_id: job.org_id,
+            brand_id: watch.brand_id,
+            watch_id: watch.id,
+            kind: "story",
+            title: it.title,
+            summary: it.summary || null,
+            primary_url: cluster.primary.url,
+            source_count: cluster.sourceCount,
+            relevance_score: it.relevance_score,
+            sentiment: it.sentiment,
+            positive_aspects: it.positive_aspects,
+            negative_aspects: it.negative_aspects,
+            importance: it.importance,
+            topic: it.topic || null,
+            why_it_matters: null,
+            is_alert: it.importance === "high" || it.relevance_score >= ALERT_RELEVANCE,
+            embedding: round(cluster.centroid),
+          },
+        });
+      }
+      let explained = 0;
+      for (const s of stories) {
+        if (!s.ev.is_alert || explained >= MAX_EXPLAINS) continue;
+        const p = buildExplainPrompt(info, { title: s.ev.title, snippets: s.cluster.members.map((x) => x.item.snippet || x.item.title) });
+        s.ev.why_it_matters = (await m.text({ system: p.system, user: p.user, maxOutputTokens: 300 })).trim().slice(0, 1800) || null;
+        explained++;
+      }
+      await heartbeat({ percent: 75, label: "Saving" });
+
+      // 7. Save: events first, then every new link (so it is never paid for again)
+      const nowIso = d.now().toISOString();
+      const alerts: Alertable[] = [];
+      const mentionRows: MentionRow[] = [];
+      const toRow = (it: HashedMention, eventId: string | null): MentionRow => ({
+        org_id: job.org_id, watch_id: watch.id, run_id: run.id, event_id: eventId, source: it.source, title: it.title.slice(0, 500),
+        snippet: it.snippet ? it.snippet.slice(0, 2000) : null, url: it.url.slice(0, 1000), url_hash: it.hash, published_at: it.publishedAt,
+      });
+      const placed = new Set<string>();
+      for (const s of stories) {
+        const id = await d.store.insertEvent(s.ev);
+        for (const mem of s.cluster.members) {
+          placed.add(mem.item.hash);
+          mentionRows.push(toRow(mem.item, id));
+        }
+        if (s.ev.is_alert) alerts.push({ id, title: s.ev.title, summary: s.ev.summary, why_it_matters: s.ev.why_it_matters, primary_url: s.ev.primary_url, importance: s.ev.importance, relevance_score: s.ev.relevance_score, sentiment: s.ev.sentiment, kind: "story" });
+      }
+      for (const k of known) {
+        await d.store.bumpEvent(k.eventId, k.cluster.sourceCount, nowIso);
+        for (const mem of k.cluster.members) {
+          placed.add(mem.item.hash);
+          mentionRows.push(toRow(mem.item, k.eventId));
+        }
+      }
+      for (const item of fresh) if (!placed.has(item.hash)) mentionRows.push(toRow(item, null));
+      await d.store.insertMentions(mentionRows);
+
+      // 8. Volume check against this watch's own normal
+      const day = nowIso.slice(0, 10);
+      const dayStart = `${day}T00:00:00.000Z`;
+      const todayCount = await d.store.relevantMentionsToday(watch.id, dayStart);
+      const history = await d.store.statsHistory(watch.id, day);
+      const spike = detectSpike(history, todayCount);
+      await d.store.upsertStats(job.org_id, watch.id, day, todayCount, spike.mean, spike.std);
+      if (spike.isSpike && !(await d.store.hasSpikeToday(watch.id, dayStart))) {
+        const titles = await d.store.recentTitles(watch.id, 15);
+        const p = buildSpikePrompt(info, { today: todayCount, mean: spike.mean }, titles);
+        const why = (await m.text({ system: p.system, user: p.user, maxOutputTokens: 300 })).trim().slice(0, 1800);
+        const spikeEv: NewEvent = {
+          org_id: job.org_id, brand_id: watch.brand_id, watch_id: watch.id, kind: "spike", title: `Mentions of "${watch.name}" jumped`,
+          summary: why || null, primary_url: null, source_count: 1, relevance_score: 95, sentiment: "neutral", positive_aspects: null, negative_aspects: null,
+          importance: "high", topic: "volume spike", why_it_matters: why || null, is_alert: true, embedding: [],
+        };
+        const id = await d.store.insertEvent(spikeEv);
+        alerts.push({ id, title: spikeEv.title, summary: spikeEv.summary, why_it_matters: spikeEv.why_it_matters, primary_url: null, importance: "high", relevance_score: 95, sentiment: "neutral", kind: "spike" });
+      }
+      return { alerts, kept: stories.length + known.length };
+    };
+
+    try {
+      const metering = { orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "run"), usageJobId: job.id, uses: { text: d.textModel, embed: d.embedModel } };
+      const searchUsd = watch.sources.reduce((sum, s) => sum + (d.collectors.get(s)?.estimateUsd?.(watch) ?? 0), 0);
+      let result: { value: { alerts: Alertable[]; kept: number }; credits: number } = { value: { alerts: [], kept: 0 }, credits: 0 };
+
+      if (searchUsd > 0) {
+        // Paid sources: credits are reserved BEFORE the search, and one charge covers the search and the reading of it.
+        result = await runMetered(d.metered, { ...metering, estimateUsd: searchUsd + aiEstimateUsd(MAX_ITEMS) }, async (m) => {
+          const fresh = await gather((model, units) => m.external(model, units));
+          return fresh.length ? analyse(m, fresh) : { alerts: [], kept: 0 };
+        });
+      } else {
+        const fresh = await gather();
+        if (fresh.length) result = await runMetered(d.metered, { ...metering, estimateUsd: aiEstimateUsd(fresh.length) }, (m) => analyse(m, fresh));
+      }
+
+      if (newCount === 0 && result.credits === 0) {
         await d.store.finishRun(run.id, job.org_id, { status: "done", sourceStatus, found, newItems: 0, kept: 0, alerts: 0, credits: 0 });
         return { output: { runId: run.id, newItems: 0, credits: 0 } };
       }
-      await heartbeat({ percent: 35, label: "Checking relevance" });
-
-      const info: WatchInfo = { name: watch.name, description: watch.description, keywords: watch.keywords, excludes: watch.excludes };
-      const estimateUsd = 0.01 + Math.ceil(fresh.length / BATCH) * 0.01;
-
-      const result = await runMetered(
-        d.metered,
-        { orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "run"), estimateUsd, uses: { text: d.textModel, embed: d.embedModel } },
-        async (m) => {
-          // 3. Relevance by meaning
-          const watchText = `${watch.name}. ${watch.description ?? ""} ${watch.keywords.join(", ")}`;
-          const vectors = await m.embed([watchText, ...fresh.map((x) => `${x.title}. ${x.snippet ?? ""}`.slice(0, 600))]);
-          const rel = relevanceFilter(fresh, vectors.slice(1), vectors[0]!, SIMILARITY_FLOOR);
-
-          // 4. One story from many outlets; stories we already have are only updated
-          const clusters = clusterItems(rel.kept.map((k) => ({ item: k.item, vector: k.vector })), SAME_STORY);
-          const existing = await d.store.recentEvents(watch.id, new Date(d.now().getTime() - 3 * DAY_MS).toISOString());
-          const known: { cluster: StoryCluster; eventId: string }[] = [];
-          const novel: StoryCluster[] = [];
-          for (const c of clusters) {
-            const id = matchExisting(c.centroid, existing, SAME_STORY);
-            if (id) known.push({ cluster: c, eventId: id });
-            else novel.push(c);
-          }
-          await heartbeat({ percent: 55, label: "Reading new stories" });
-
-          // 5. Classify only the new stories, batched
-          const classified = new Map<number, ClassifiedItem>();
-          for (let start = 0; start < novel.length; start += BATCH) {
-            const inputs: ClusterInput[] = novel.slice(start, start + BATCH).map((c, i) => ({
-              index: start + i,
-              title: c.primary.title,
-              snippets: c.members.map((x) => x.item.snippet || x.item.title).slice(0, 3),
-              sourceCount: c.sourceCount,
-            }));
-            const p = buildWatchClassifyPrompt(info, inputs);
-            let items: ClassifiedItem[] | null = null;
-            for (let attempt = 0; attempt < 2 && !items; attempt++) {
-              const text = await m.text({ system: p.system, user: p.user, maxOutputTokens: 2500, json: true });
-              try {
-                items = validateClassification(JSON.parse(stripCodeFences(text)), inputs, { threshold: watch.relevance_threshold });
-              } catch {
-                items = null;
-              }
-            }
-            if (!items) throw new AppError("PROVIDER_ERROR", "The AI returned an answer we could not use. Nothing was charged. Please try again.", 502);
-            for (const it of items) classified.set(it.index, it);
-          }
-
-          // 6. Explain only real alerts (rare, so a stronger explanation is affordable)
-          const stories: { cluster: StoryCluster; ev: NewEvent }[] = [];
-          for (const [index, it] of [...classified.entries()].sort((a, b) => a[0] - b[0])) {
-            const cluster = novel[index]!;
-            stories.push({
-              cluster,
-              ev: {
-                org_id: job.org_id,
-                brand_id: watch.brand_id,
-                watch_id: watch.id,
-                kind: "story",
-                title: it.title,
-                summary: it.summary || null,
-                primary_url: cluster.primary.url,
-                source_count: cluster.sourceCount,
-                relevance_score: it.relevance_score,
-                sentiment: it.sentiment,
-                positive_aspects: it.positive_aspects,
-                negative_aspects: it.negative_aspects,
-                importance: it.importance,
-                topic: it.topic || null,
-                why_it_matters: null,
-                is_alert: it.importance === "high" || it.relevance_score >= ALERT_RELEVANCE,
-                embedding: round(cluster.centroid),
-              },
-            });
-          }
-          let explained = 0;
-          for (const s of stories) {
-            if (!s.ev.is_alert || explained >= MAX_EXPLAINS) continue;
-            const p = buildExplainPrompt(info, { title: s.ev.title, snippets: s.cluster.members.map((x) => x.item.snippet || x.item.title) });
-            s.ev.why_it_matters = (await m.text({ system: p.system, user: p.user, maxOutputTokens: 300 })).trim().slice(0, 1800) || null;
-            explained++;
-          }
-          await heartbeat({ percent: 75, label: "Saving" });
-
-          // 7. Save: events first, then every new link (so it is never paid for again)
-          const nowIso = d.now().toISOString();
-          const alerts: Alertable[] = [];
-          const mentionRows: MentionRow[] = [];
-          const toRow = (it: HashedMention, eventId: string | null): MentionRow => ({
-            org_id: job.org_id, watch_id: watch.id, run_id: run.id, event_id: eventId, source: it.source, title: it.title.slice(0, 500),
-            snippet: it.snippet ? it.snippet.slice(0, 2000) : null, url: it.url.slice(0, 1000), url_hash: it.hash, published_at: it.publishedAt,
-          });
-          const placed = new Set<string>();
-          for (const s of stories) {
-            const id = await d.store.insertEvent(s.ev);
-            for (const mem of s.cluster.members) {
-              placed.add(mem.item.hash);
-              mentionRows.push(toRow(mem.item, id));
-            }
-            if (s.ev.is_alert) alerts.push({ id, title: s.ev.title, summary: s.ev.summary, why_it_matters: s.ev.why_it_matters, primary_url: s.ev.primary_url, importance: s.ev.importance, relevance_score: s.ev.relevance_score, sentiment: s.ev.sentiment, kind: "story" });
-          }
-          for (const k of known) {
-            await d.store.bumpEvent(k.eventId, k.cluster.sourceCount, nowIso);
-            for (const mem of k.cluster.members) {
-              placed.add(mem.item.hash);
-              mentionRows.push(toRow(mem.item, k.eventId));
-            }
-          }
-          for (const item of fresh) if (!placed.has(item.hash)) mentionRows.push(toRow(item, null));
-          await d.store.insertMentions(mentionRows);
-
-          // 8. Volume check against this watch's own normal
-          const day = nowIso.slice(0, 10);
-          const dayStart = `${day}T00:00:00.000Z`;
-          const todayCount = await d.store.relevantMentionsToday(watch.id, dayStart);
-          const history = await d.store.statsHistory(watch.id, day);
-          const spike = detectSpike(history, todayCount);
-          await d.store.upsertStats(job.org_id, watch.id, day, todayCount, spike.mean, spike.std);
-          if (spike.isSpike && !(await d.store.hasSpikeToday(watch.id, dayStart))) {
-            const titles = await d.store.recentTitles(watch.id, 15);
-            const p = buildSpikePrompt(info, { today: todayCount, mean: spike.mean }, titles);
-            const why = (await m.text({ system: p.system, user: p.user, maxOutputTokens: 300 })).trim().slice(0, 1800);
-            const spikeEv: NewEvent = {
-              org_id: job.org_id, brand_id: watch.brand_id, watch_id: watch.id, kind: "spike", title: `Mentions of "${watch.name}" jumped`,
-              summary: why || null, primary_url: null, source_count: 1, relevance_score: 95, sentiment: "neutral", positive_aspects: null, negative_aspects: null,
-              importance: "high", topic: "volume spike", why_it_matters: why || null, is_alert: true, embedding: [],
-            };
-            const id = await d.store.insertEvent(spikeEv);
-            alerts.push({ id, title: spikeEv.title, summary: spikeEv.summary, why_it_matters: spikeEv.why_it_matters, primary_url: null, importance: "high", relevance_score: 95, sentiment: "neutral", kind: "spike" });
-          }
-          return { alerts, kept: stories.length + known.length };
-        },
-      );
 
       // Bill the real cost against the watch's monthly budget; at the cap the watch stops by itself.
       const status = await d.store.recordSpend(watch.id, result.credits);

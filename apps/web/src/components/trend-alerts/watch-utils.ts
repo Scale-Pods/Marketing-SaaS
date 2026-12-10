@@ -11,7 +11,7 @@ export const FREQUENCY_LABELS: Record<number, string> = {
   1440: "Once a day",
 };
 
-export const WORKING_SOURCES = new Set(["Google News", "RSS"]);
+export const WORKING_SOURCES = new Set(["Google News", "RSS", "Reddit", "Web", "YouTube"]);
 
 export const WATCH_STATUS_META: Record<TrendWatchStatus, { label: string; tone: BadgeTone }> = {
   active: { label: "Active", tone: "green" },

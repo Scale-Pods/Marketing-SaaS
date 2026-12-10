@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, WATCH_FREQUENCIES, WATCH_SOURCES, estimateWatchMonthlyCredits, isAcceptableWebhookUrl } from "@growth-os/shared";
+import { AppError, WATCH_FREQUENCIES, WATCH_SOURCES, estimateWatchMonthlyCredits, estimateWatchSearchCredits, isAcceptableWebhookUrl } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
@@ -30,8 +30,24 @@ const watchFields = {
 
 /** What the customer is shown before turning a watch on. Pure and free to call. */
 export const estimateWatchAction = withOrgAction(
-  { ...OPTS, level: "view", input: z.object({ frequencyMinutes: frequency, monthlyBudgetCredits: z.number().int().min(1).max(10_000) }).strict() },
-  async (_ctx, i) => estimateWatchMonthlyCredits({ frequencyMinutes: i.frequencyMinutes, budget: i.monthlyBudgetCredits }),
+  {
+    ...OPTS,
+    level: "view",
+    input: z
+      .object({
+        frequencyMinutes: frequency,
+        monthlyBudgetCredits: z.number().int().min(1).max(10_000),
+        sources: z.array(z.enum(WATCH_SOURCES)).max(5).optional(),
+        keywordCount: z.number().int().min(0).max(10).optional(),
+      })
+      .strict(),
+  },
+  async (_ctx, i) =>
+    estimateWatchMonthlyCredits({
+      frequencyMinutes: i.frequencyMinutes,
+      budget: i.monthlyBudgetCredits,
+      searchCredits: estimateWatchSearchCredits(i.sources ?? [], i.keywordCount ?? 0),
+    }),
 );
 
 /** Create a watch plus a default "tell me in the app" rule, so a new watch is useful straight away. */
@@ -68,7 +84,8 @@ export const createWatchAction = withOrgAction({ ...OPTS, input: z.object({ bran
   const rule = await ctx.supabase.from("trend_rules").insert({ org_id: ctx.orgId, watch_id: data.id, name: "Tell me in the app", channel: "in_app", min_relevance: 70, min_importance: "medium", digest: "immediate" });
   if (rule.error) ctx.log.error("could not create the default rule", { watch_id: data.id, error: rule.error.message });
   revalidatePath("/trend-alerts");
-  return { watchId: data.id, estimate: estimateWatchMonthlyCredits({ frequencyMinutes: i.frequencyMinutes ?? 60, budget: i.monthlyBudgetCredits ?? 100 }) };
+  const searchCredits = estimateWatchSearchCredits(i.sources ?? ["Google News"], i.keywords.length);
+  return { watchId: data.id, estimate: estimateWatchMonthlyCredits({ frequencyMinutes: i.frequencyMinutes ?? 60, budget: i.monthlyBudgetCredits ?? 100, searchCredits }) };
 });
 
 const updateWatchInput = z

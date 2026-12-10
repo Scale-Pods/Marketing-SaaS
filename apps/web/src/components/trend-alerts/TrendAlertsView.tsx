@@ -168,7 +168,7 @@ export function TrendAlertsView({
             Watches ({watches.length})
           </h2>
           <p className="text-xs text-muted-foreground">
-            Monitor Google News and RSS feeds on a schedule with a strict monthly credit cap.
+            Monitor your sources on a schedule with a strict monthly credit cap.
           </p>
         </div>
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { Plus, X, Coins, AlertCircle } from "lucide-react";
-import { WATCH_FREQUENCIES, WATCH_SOURCES } from "@growth-os/shared";
+import { WATCH_FREQUENCIES, WATCH_LIMITS, WATCH_SOURCES } from "@growth-os/shared";
 import type { Brand, TrendWatch } from "@growth-os/db";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -28,6 +28,8 @@ interface EstimateResult {
   typical: number;
   max: number;
   willStopAtBudget: boolean;
+  searchCredits: number;
+  budgetLastsDays: number;
 }
 
 const INPUT_CLASS =
@@ -196,6 +198,8 @@ export function WatchFormModal({
       void estimateWatchAction({
         frequencyMinutes: frequencyMinutes as 30 | 60 | 120 | 240 | 720 | 1440,
         monthlyBudgetCredits: validBudget,
+        sources: sources as Array<(typeof WATCH_SOURCES)[number]>,
+        keywordCount: keywords.length,
       }).then((res) => {
         if (!cancelled && res.ok) {
           setEstimate(res.data);
@@ -206,7 +210,7 @@ export function WatchFormModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, frequencyMinutes, monthlyBudgetCredits]);
+  }, [open, frequencyMinutes, monthlyBudgetCredits, sources, keywords.length]);
 
   function toggleSource(src: string) {
     if (!WORKING_SOURCES.has(src)) return;
@@ -510,9 +514,16 @@ export function WatchFormModal({
                 budget.
               </p>
               <p className="mt-0.5 text-muted-foreground">
-                Up to {estimate.checksPerMonth} checks/month. Checks that find nothing new cost 0
-                credits.
+                {estimate.searchCredits > 0
+                  ? `Up to ${estimate.checksPerMonth} checks/month. Reddit, Web and YouTube cost about ${estimate.searchCredits} credits on every check and search your first ${WATCH_LIMITS.keywords} keywords.`
+                  : `Up to ${estimate.checksPerMonth} checks/month. Checks that find nothing new cost 0 credits.`}
               </p>
+              {estimate.searchCredits > 0 && estimate.budgetLastsDays < 30 && (
+                <p className="mt-1 font-medium text-destructive">
+                  This budget lasts about {estimate.budgetLastsDays} day{estimate.budgetLastsDays === 1 ? "" : "s"}.
+                  Check less often or raise the budget to cover the month.
+                </p>
+              )}
             </div>
           </div>
         )}

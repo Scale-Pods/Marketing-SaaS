@@ -118,7 +118,7 @@ async function main() {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");
   });
-  const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS });
+  const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS, APIFY_TOKEN: process.env.APIFY_TOKEN });
   const HANDLERS: Partial<Record<JobQueueName, Handler>> = {
     [QUEUE_NAMES.SYSTEM_DUMMY]: dummyHandler,
     [QUEUE_NAMES.MEDIA_NORMALIZE]: mediaNormalizeHandler(db, objects),
@@ -145,7 +145,7 @@ async function main() {
       metered: buildMeteredDeps(db, process.env),
       textModel: model,
       embedModel: "text-embedding-3-small",
-      collectors: watchCollectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, ALERT_COLLECTORS: process.env.ALERT_COLLECTORS }),
+      collectors: watchCollectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, ALERT_COLLECTORS: process.env.ALERT_COLLECTORS, APIFY_TOKEN: process.env.APIFY_TOKEN }),
       post: (url, body) => safePostJson(url, body),
       now: () => new Date(),
       log,

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError } from "@growth-os/shared";
+import { AppError, estimateTrendScanCredits } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { startContentJob } from "@/lib/api/content-jobs";
 
@@ -37,7 +37,9 @@ export const startTrendScanAction = withOrgAction(
       .strict(),
   },
   async (ctx, i) => {
-    const r = await startContentJob(ctx, "trends.scan", i.brandId, { sources: i.sources ?? [], counts: i.counts ?? {} });
+    // No sources chosen means all of them (the database does the same).
+    const estimate = estimateTrendScanCredits(i.sources?.length ? i.sources : SOURCES, i.counts ?? {});
+    const r = await startContentJob(ctx, "trends.scan", i.brandId, { sources: i.sources ?? [], counts: i.counts ?? {} }, estimate);
     revalidatePath("/trends");
     return r;
   },

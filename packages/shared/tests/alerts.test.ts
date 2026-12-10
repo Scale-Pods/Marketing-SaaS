@@ -17,6 +17,14 @@ import { estimateWatchMonthlyCredits, WATCH_FREQUENCIES, isAcceptableWebhookUrl,
   assert.ok(capped.typical <= 50);
   assert.ok(capped.willStopAtBudget, "it is clear the watch will stop at the budget");
   assert.equal(estimateWatchMonthlyCredits({ frequencyMinutes: 1440, budget: 1000 }).willStopAtBudget, false);
+  // paid sources are charged on every check, so the budget runs out much sooner and the screen says when
+  const paid = estimateWatchMonthlyCredits({ frequencyMinutes: 1440, budget: 1000, searchCredits: 6 });
+  assert.equal(paid.typical, 30 * 6 + 10);
+  assert.equal(paid.max, 30 * 7);
+  assert.equal(paid.budgetLastsDays, 30);
+  const short = estimateWatchMonthlyCredits({ frequencyMinutes: 60, budget: 100, searchCredits: 6 });
+  assert.equal(short.willStopAtBudget, true);
+  assert.equal(short.budgetLastsDays, 1);
 }
 assert.deepEqual([...WATCH_FREQUENCIES], [30, 60, 120, 240, 720, 1440]);
 assert.ok(WATCH_SOURCES.includes("Google News") && WATCH_SOURCES.includes("RSS"));

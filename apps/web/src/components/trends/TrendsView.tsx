@@ -12,6 +12,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import type { Brand, TrendRun, TrendSignal } from "@growth-os/db";
+import { estimateTrendScanCredits } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -74,7 +75,10 @@ export function TrendsView({
     "Google Trends": 10,
   });
   const [jobByBrand, setJobByBrand] = useState<Record<string, string>>({});
-  const [estimateLabel, setEstimateLabel] = useState("About 4 credits");
+
+  const estimateLabel = selectedSources.length
+    ? `About ${estimateTrendScanCredits(selectedSources, counts)} credits`
+    : "Choose sources to see the cost";
 
   const latestRun = latestRunByBrand[selectedBrandId] ?? null;
 
@@ -161,9 +165,6 @@ export function TrendsView({
         return;
       }
 
-      if (typeof res.data.estimatedCredits === "number") {
-        setEstimateLabel(`About ${res.data.estimatedCredits} credits`);
-      }
       setJobByBrand((prev) => ({
         ...prev,
         [selectedBrandId]: res.data.jobId,
@@ -267,7 +268,7 @@ export function TrendsView({
               className="min-h-[40px]"
             >
               <Radar className="mr-1.5 h-4 w-4" />
-              Scan trends ({estimateLabel})
+              {selectedSources.length ? `Scan trends (${estimateLabel})` : "Scan trends"}
             </Button>
           </div>
         </form>

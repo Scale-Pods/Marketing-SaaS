@@ -400,6 +400,52 @@ async function main() {
     assert.match((m.run.source_status.Instagram as { reason: string }).reason, /not available|not connected/i);
   }
 
+  {
+    // paid sources: credits are reserved before searching and charged only when the scan succeeds
+    const paid = (source: string, ran: string[], fail?: string): TrendCollector => ({
+      source,
+      estimateUsd: () => 0.06,
+      async collect({ charge }) {
+        ran.push(source);
+        if (fail) throw new Error(fail);
+        await charge!("apify/reddit", 60); // 60 x 0.001 = 0.06 USD = 6 credits
+        return [{ source, topic: "Cobots in small plants", url: "https://x.example/1", meta: {} }];
+      },
+    });
+    const one = () => mem({ run: { id: "run-1", status: "pending", requested: ["Reddit"], completed: [], source_status: {}, summary: null, error: null } });
+    const run = (m: Mem, g: ReturnType<typeof gateway>, c: TrendCollector) => trendScanHandler({ store: store(m), gateway: g.deps, model: MODEL, collectors: new Map([["Reddit", c]]), log: quietLog })(hctx(job("trends.scan", {})));
+
+    const ran: string[] = [];
+    const ok = gateway(new FakeAi());
+    const before = ok.ledger.balance;
+    const m = one();
+    await run(m, ok, paid("Reddit", ran));
+    assert.equal(m.run.status, "completed");
+    assert.ok(before - ok.ledger.balance >= 7, "6 credits for the search plus the ranking");
+
+    const dead = gateway(new FakeAi());
+    await expectAppError(run(one(), dead, paid("Reddit", ran, "blocked")), /none of the sources/i);
+    assert.equal(dead.ledger.balance, 1_000_000, "nothing was charged");
+
+    const ai = new FakeAi();
+    ai.overrides.push({ match: /trending items/i, respond: () => new ProviderFailure("down", 503, false) });
+    const rankFails = gateway(ai);
+    const m2 = one();
+    await expectAppError(run(m2, rankFails, paid("Reddit", ran)));
+    assert.equal(m2.run.status, "failed");
+    assert.equal(rankFails.ledger.balance, 1_000_000, "the search is not charged when the customer gets nothing");
+
+    const poor = gateway(new FakeAi());
+    poor.deps.ledger.reserve = async () => {
+      throw new Error("INSUFFICIENT_CREDITS: balance 0 is below the 5 needed");
+    };
+    const never: string[] = [];
+    const m3 = one();
+    await expectAppError(run(m3, poor, paid("Reddit", never)), /credits/i);
+    assert.deepEqual(never, [], "no search without credits");
+    assert.equal(m3.run.status, "failed");
+  }
+
   process.stdout.write("✓ research handler tests PASSED\n");
 }
 

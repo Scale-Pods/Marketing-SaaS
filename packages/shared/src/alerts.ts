@@ -9,19 +9,31 @@ export const WATCH_SOURCES = ["Google News", "RSS", "Reddit", "Web", "YouTube"] 
 const MIN_PER_MONTH = 30 * 24 * 60;
 
 /**
- * The estimate shown BEFORE a watch is turned on. A check that finds nothing new costs nothing; one that finds new items
- * costs about 1 credit. We assume roughly 1 check in 3 finds something new ("typical") and show every check finding
- * something as the worst case ("max"). The monthly budget is the ceiling on both: the watch stops when it is reached.
+ * The estimate shown BEFORE a watch is turned on. With free sources a check that finds nothing new costs nothing, and one
+ * that finds new items costs about 1 credit: we assume 1 check in 3 finds something ("typical") and show every check
+ * finding something as the worst case ("max"). Paid sources add `searchCredits` to EVERY check, because the search is
+ * made whatever it finds. The monthly budget is the ceiling on both: the watch stops when it is reached.
  */
-export function estimateWatchMonthlyCredits(a: { frequencyMinutes: number; budget: number }): { checksPerMonth: number; typical: number; max: number; willStopAtBudget: boolean } {
+export function estimateWatchMonthlyCredits(a: { frequencyMinutes: number; budget: number; searchCredits?: number }): {
+  checksPerMonth: number;
+  typical: number;
+  max: number;
+  willStopAtBudget: boolean;
+  searchCredits: number;
+  /** How many days of normal use the budget covers (30 when it lasts the month). */
+  budgetLastsDays: number;
+} {
   const checks = Math.floor(MIN_PER_MONTH / a.frequencyMinutes);
-  const uncappedMax = checks;
-  const uncappedTypical = Math.ceil(checks / 3);
+  const search = Math.max(0, a.searchCredits ?? 0);
+  const uncappedMax = checks * (search + 1);
+  const uncappedTypical = checks * search + Math.ceil(checks / 3);
   return {
     checksPerMonth: checks,
     typical: Math.min(uncappedTypical, a.budget),
     max: Math.min(uncappedMax, a.budget),
     willStopAtBudget: uncappedMax > a.budget,
+    searchCredits: search,
+    budgetLastsDays: uncappedTypical > a.budget ? Math.max(1, Math.floor((a.budget / uncappedTypical) * 30)) : 30,
   };
 }
 

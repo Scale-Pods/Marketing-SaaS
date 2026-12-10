@@ -1,5 +1,5 @@
-import { AppError } from "@growth-os/shared";
-import { buildTrendRankingPrompt, generateJson, validateTrendRanking, type GatewayDeps, type RawTrendItem } from "@growth-os/ai";
+import { AppError, DEFAULT_TREND_COUNT, type ChargeSource } from "@growth-os/shared";
+import { buildTrendRankingPrompt, generateJson, runMetered, validateTrendRanking, type GatewayDeps, type RawTrendItem } from "@growth-os/ai";
 import type { Handler, Logger } from "../runner";
 import { childId } from "./ids";
 import type { TrendCollector } from "./collectors";
@@ -13,13 +13,13 @@ interface Deps {
   log: Logger;
 }
 
-const DEFAULT_COUNT = 10;
 const MIN_SCORE = 40;
 
 /**
  * Collect from each chosen source, rank everything once against the brand, and save the signals.
  * One source failing never fails the run: the result says which sources worked ("4 of 5 sources used").
  * If NOTHING could be collected the run fails with a reason, and the model is never called (no cost).
+ * Paid sources are one extra reservation: made BEFORE any search, settled only when the customer got their trends.
  */
 export function trendScanHandler(d: Deps): Handler {
   return async ({ job, heartbeat }) => {
@@ -30,52 +30,65 @@ export function trendScanHandler(d: Deps): Handler {
 
     const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
     const counts = ((job.input_ref ?? {}) as { counts?: Record<string, number> }).counts ?? {};
+    const countFor = (source: string) => Math.max(1, Math.min(50, Math.round(counts[source] ?? DEFAULT_TREND_COUNT)));
     await d.store.setRunRunning(run.id, job.org_id);
 
-    const status: Record<string, { ok: boolean; items?: number; reason?: string }> = {};
-    const items: RawTrendItem[] = [];
-    let i = 0;
-    for (const source of run.sources_requested) {
-      i++;
-      const collector = d.collectors.get(source);
-      if (!collector) {
-        status[source] = { ok: false, reason: "This source is not available yet." };
-      } else {
-        try {
-          const n = Math.max(1, Math.min(50, Math.round(counts[source] ?? DEFAULT_COUNT)));
-          const got = (await collector.collect({ ctx, count: n })).map((it) => ({ ...it, topic: it.topic.trim().slice(0, 500) })).filter((it) => it.topic);
-          items.push(...got);
-          status[source] = { ok: true, items: got.length };
-        } catch (e) {
-          // Recorded, not hidden: the run shows which source failed and why.
-          const reason = (e instanceof Error ? e.message : String(e)).slice(0, 200);
-          status[source] = { ok: false, reason };
-          d.log.warn("trend source failed", { job_id: job.id, org_id: job.org_id, source });
+    const scan = async (charge: ChargeSource) => {
+      const status: Record<string, { ok: boolean; items?: number; reason?: string }> = {};
+      const items: RawTrendItem[] = [];
+      let i = 0;
+      for (const source of run.sources_requested) {
+        i++;
+        const collector = d.collectors.get(source);
+        if (!collector) {
+          status[source] = { ok: false, reason: "This source is not available yet." };
+        } else {
+          try {
+            const got = (await collector.collect({ ctx, count: countFor(source), charge })).map((it) => ({ ...it, topic: it.topic.trim().slice(0, 500) })).filter((it) => it.topic);
+            items.push(...got);
+            status[source] = { ok: true, items: got.length };
+          } catch (e) {
+            // Recorded, not hidden: the run shows which source failed and why.
+            const reason = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+            status[source] = { ok: false, reason };
+            d.log.warn("trend source failed", { job_id: job.id, org_id: job.org_id, source });
+          }
         }
+        await heartbeat({ percent: Math.round((i / (run.sources_requested.length + 1)) * 100), label: `Collected ${source}` });
       }
-      await heartbeat({ percent: Math.round((i / (run.sources_requested.length + 1)) * 100), label: `Collected ${source}` });
-    }
 
-    const okSources = Object.entries(status).filter(([, s]) => s.ok).map(([k]) => k);
-    if (items.length === 0) {
-      const reasons = Object.entries(status).map(([k, s]) => `${k}: ${s.reason ?? "no results"}`).join("; ");
-      const message = `None of the sources returned anything (${reasons}). Nothing was charged.`.slice(0, 1000);
-      await d.store.failRun(run.id, job.org_id, message);
-      throw new AppError("PROVIDER_ERROR", message, 502);
-    }
+      const okSources = Object.entries(status).filter(([, s]) => s.ok).map(([k]) => k);
+      if (items.length === 0) {
+        const reasons = Object.entries(status).map(([k, s]) => `${k}: ${s.reason ?? "no results"}`).join("; ");
+        throw new AppError("PROVIDER_ERROR", `None of the sources returned anything (${reasons}). Nothing was charged.`.slice(0, 1000), 502);
+      }
 
-    try {
       const p = buildTrendRankingPrompt(ctx, items);
       const ranked = await generateJson(d.gateway, {
         orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "rank"), model: d.model, system: p.system, user: p.user, maxOutputTokens: 3000,
         validate: (v) => validateTrendRanking(v, items, { minScore: MIN_SCORE }),
       });
+      return { status, okSources, ranked: ranked.data };
+    };
+
+    try {
+      const estimateUsd = run.sources_requested.reduce((sum, s) => sum + (d.collectors.get(s)?.estimateUsd?.(countFor(s)) ?? 0), 0);
+      const done =
+        estimateUsd === 0
+          ? await scan(async () => {})
+          : (await runMetered(
+              d.gateway,
+              { orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "collect"), usageJobId: job.id, estimateUsd, uses: {} },
+              (m) => scan((model, units) => m.external(model, units)),
+            )).value;
+      // Written after the charge is settled, never before.
+      const { status, okSources, ranked } = done;
       const complete = okSources.length === run.sources_requested.length;
-      await d.store.finishRun(run.id, job.org_id, { status: complete ? "completed" : "partial", sourcesCompleted: okSources, sourceStatus: status, summary: ranked.data.summary || `${ranked.data.signals.length} relevant trends found.` }, ranked.data.signals);
+      await d.store.finishRun(run.id, job.org_id, { status: complete ? "completed" : "partial", sourcesCompleted: okSources, sourceStatus: status, summary: ranked.summary || `${ranked.signals.length} relevant trends found.` }, ranked.signals);
       await heartbeat({ percent: 100, label: "Done" });
-      return { output: { runId: run.id, signals: ranked.data.signals.length, sourcesUsed: okSources.length, sourcesRequested: run.sources_requested.length } };
+      return { output: { runId: run.id, signals: ranked.signals.length, sourcesUsed: okSources.length, sourcesRequested: run.sources_requested.length } };
     } catch (e) {
-      const reason = e instanceof AppError ? e.message : "Something went wrong while ranking the trends.";
+      const reason = e instanceof AppError ? e.message : "Something went wrong while collecting or ranking the trends.";
       await d.store.failRun(run.id, job.org_id, reason);
       throw e;
     }

@@ -1,10 +1,14 @@
-import type { BrandContext } from "@growth-os/shared";
+import type { BrandContext, ChargeSource } from "@growth-os/shared";
 import type { RawTrendItem } from "@growth-os/ai";
+import { apifyClient } from "../apify/client";
+import { apifyTrendCollectors } from "./apify-trends";
 
 /** One trend source (Reddit, YouTube, ...). Throws a readable error when it cannot be read: the scan keeps going without it. */
 export interface TrendCollector {
   readonly source: string;
-  collect(args: { ctx: BrandContext; count: number }): Promise<RawTrendItem[]>;
+  /** What fetching `count` items will cost us. Absent for free sources. */
+  estimateUsd?(count: number): number;
+  collect(args: { ctx: BrandContext; count: number; charge?: ChargeSource }): Promise<RawTrendItem[]>;
 }
 
 /** The sources the scan supports (same list the database accepts). */
@@ -36,14 +40,13 @@ export class FakeTrendCollector implements TrendCollector {
 }
 
 /**
- * Collectors available in this environment. Real collectors (Apify / search providers) are added here once their
- * keys exist. Until then only the sample collectors can be switched on, and only outside production.
+ * Collectors available in this environment: real ones when APIFY_TOKEN is set. Sample collectors (which cost nothing)
+ * can be switched on outside production only, and win over the key so local work never spends money by accident.
  */
-export function collectorsFromEnv(env: { NODE_ENV?: string; TREND_COLLECTORS?: string }): Map<string, TrendCollector> {
-  const map = new Map<string, TrendCollector>();
+export function collectorsFromEnv(env: { NODE_ENV?: string; TREND_COLLECTORS?: string; APIFY_TOKEN?: string }): Map<string, TrendCollector> {
   if (env.TREND_COLLECTORS === "fake") {
     if (env.NODE_ENV === "production") throw new Error("TREND_COLLECTORS=fake is not allowed in production.");
-    for (const s of TREND_SOURCES) map.set(s, new FakeTrendCollector(s));
+    return new Map<string, TrendCollector>(TREND_SOURCES.map((s) => [s, new FakeTrendCollector(s)]));
   }
-  return map;
+  return env.APIFY_TOKEN ? apifyTrendCollectors(apifyClient(env.APIFY_TOKEN)) : new Map<string, TrendCollector>();
 }

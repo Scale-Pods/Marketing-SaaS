@@ -407,6 +407,64 @@ async function main() {
     assert.ok(m.notices.some((n) => /monthly budget/i.test(n.title + (n.body ?? ""))), "the owner is told the watch stopped for budget");
   }
 
+  // ---- paid sources: the search itself costs money, so it is paid for in credits ----------------------
+  {
+    const paid = (items: RawMention[], fail?: string, ran: string[] = []): WatchCollector => ({
+      source: "Reddit",
+      estimateUsd: () => 0.07,
+      async collect(_w, charge) {
+        ran.push("ran");
+        if (fail) throw new Error(fail);
+        await charge!("apify/reddit", 100); // 100 x 0.0006 = 0.06 USD = 6 credits
+        return items;
+      },
+    });
+    const reddit = () => watch({ sources: ["Reddit"] });
+
+    // nothing new: no model is called, but the search that was made is still charged
+    const m = mem({ watch: reddit(), rules: [] });
+    m.seen.add(urlHash("https://verge.example/story"));
+    const ai = new Ai();
+    const a = build(m, ai, [paid([m1("verge", "Same old story")])]);
+    await a.handler(hctx);
+    assert.equal(m.finished?.status, "done");
+    assert.equal(ai.embedCalls + ai.texts.length, 0);
+    assert.equal(m.finished?.credits, 6);
+    assert.deepEqual(m.spend, [6], "counted against the watch's monthly budget");
+    assert.deepEqual(a.ledger.log.map((x) => x.split(":")[0]), ["reserve", "settle"]);
+
+    // new items: search and AI are one reservation and one charge
+    const m2 = mem({ watch: reddit(), rules: [] });
+    const b = build(m2, new Ai(), [paid([m1("verge", "OpenAI ships a faster image model")])]);
+    await b.handler(hctx);
+    assert.ok((m2.finished?.credits ?? 0) >= 7);
+    assert.deepEqual(b.ledger.log.map((x) => x.split(":")[0]), ["reserve", "settle"]);
+
+    // the search fails, or the AI fails after it: the customer pays nothing
+    for (const [collectorUnderTest, aiAnswer] of [[paid([], "The search took too long."), null], [paid([m1("verge", "OpenAI ships a faster image model")]), "not json"]] as const) {
+      const m3 = mem({ watch: reddit() });
+      const ai3 = new Ai();
+      if (aiAnswer) ai3.classify = () => aiAnswer;
+      const c = build(m3, ai3, [collectorUnderTest]);
+      await assert.rejects(c.handler(hctx), (e: unknown) => e instanceof AppError);
+      assert.equal(m3.finished?.status, "failed");
+      assert.equal(c.ledger.balance, 1000);
+      assert.deepEqual(m3.spend, []);
+    }
+
+    // not enough credits: refused BEFORE any money is spent on a search
+    const ran: string[] = [];
+    const m4 = mem({ watch: reddit() });
+    const poor = metered(new Ai());
+    poor.deps.ledger.reserve = async () => {
+      throw new Error("INSUFFICIENT_CREDITS: balance 0 is below the 17 needed");
+    };
+    const h4 = alertsRunHandler({ store: store(m4), metered: poor.deps, textModel: "gpt-4o-mini", embedModel: "text-embedding-3-small", collectors: new Map([["Reddit", paid([], undefined, ran)]]), post: async () => ({ ok: true, status: 200 }), now: () => NOW, log: quietLog });
+    await assert.rejects(h4(hctx), (e: unknown) => e instanceof AppError && e.code === "INSUFFICIENT_CREDITS");
+    assert.deepEqual(ran, []);
+    assert.equal(m4.finished?.status, "failed");
+  }
+
   // ---- housekeeping ------------------------------------------------------------------------------------------------
   {
     const m = mem({ runStatus: "done" });

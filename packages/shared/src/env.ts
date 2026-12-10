@@ -47,6 +47,8 @@ export const workerEnvSchema = z.object({
   SOCIAL_PROVIDER: z.string().optional(),
   // Default text model for research jobs (must have a price row in ai_cost_table).
   AI_DEFAULT_TEXT_MODEL: z.string().optional(),
+  // Apify key for Reddit, Instagram, YouTube and Google data. Without it those sources show as not available.
+  APIFY_TOKEN: z.string().optional(),
   // 'fake' switches on sample trend collectors (never in production).
   TREND_COLLECTORS: z.string().optional(),
   // 'fake' switches on sample sources for Trend Alerts watches (never in production).
