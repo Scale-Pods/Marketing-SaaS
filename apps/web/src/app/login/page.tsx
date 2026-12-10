@@ -10,6 +10,7 @@ import { Sparkles, AlertCircle, ArrowRight } from "lucide-react";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { GoogleButton } from "@/components/GoogleButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -101,8 +102,7 @@ function LoginForm() {
               Forgot password?
             </Link>
           </div>
-          <input
-            type="password"
+          <PasswordInput
             name="password"
             required
             autoComplete="current-password"
