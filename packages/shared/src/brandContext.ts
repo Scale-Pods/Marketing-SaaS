@@ -106,7 +106,7 @@ export function buildBrandContext(input: BrandContextInput): BrandContext {
     orgId: brand.org_id,
     name: brand.name,
     tagline: profile?.tagline ? profile.tagline.slice(0, 300) : "",
-    industry: profile?.industry ? profile.industry.slice(0, 120) : "Technology & Growth",
+    industry: (profile?.industry ?? "").trim().slice(0, 120),
     description: profile?.description ? profile.description.slice(0, 3000) : "",
     productsServices: profile?.products_services ? profile.products_services.slice(0, 3000) : "",
     audience: profile?.target_audience ? profile.target_audience.slice(0, 3000) : "Growth-oriented leaders and operators",

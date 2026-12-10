@@ -39,7 +39,9 @@ export function useJob(jobId: string | null) {
       }
     }
     const channel = supabase
-      .channel(`job:${jobId}`)
+      // Several parts of a page watch the same job. Each needs its own channel: reusing a name that is already
+      // subscribed makes the library throw, which took the whole page down.
+      .channel(`job:${jobId}:${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "jobs", filter: `id=eq.${jobId}` }, (payload) => {
         if (!cancelled) setJob(payload.new as Job);
       })

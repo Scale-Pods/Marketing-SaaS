@@ -6,6 +6,7 @@ import { format, formatDistanceToNow } from "date-fns";
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Coins,
   ExternalLink,
   Radar,
@@ -331,6 +332,8 @@ export function TrendsView({
                   {latestRun.sources_requested.map((src) => {
                     const st = latestRun.source_status?.[src];
                     const failed = st && st.ok === false;
+                    // No result yet: say so, and show no tick.
+                    const waiting = !st && (latestRun.status === "pending" || latestRun.status === "running");
                     return (
                       <div
                         key={src}
@@ -342,6 +345,8 @@ export function TrendsView({
                       >
                         {failed ? (
                           <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+                        ) : waiting ? (
+                          <Clock className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                         ) : (
                           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
                         )}
@@ -353,9 +358,7 @@ export function TrendsView({
                             </p>
                           ) : (
                             <p className="text-muted-foreground">
-                              {typeof st?.items === "number"
-                                ? `${st.items} items`
-                                : "Read successfully"}
+                              {waiting ? "Waiting" : typeof st?.items === "number" ? `${st.items} items` : "Read successfully"}
                             </p>
                           )}
                         </div>

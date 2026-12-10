@@ -143,6 +143,10 @@ async function trends() {
   const before = calls.length;
   for (const s of TREND_SOURCES) await assert.rejects(map.get(s)!.collect({ ctx: brand("  "), count: 5, charge: m.charge }), /industry/i);
   assert.equal(calls.length, before);
+  // a brand with no industry saved at all must not be searched with a made-up one (and charged for it)
+  const blank = buildBrandContext({ brand: { id: "brand-1", org_id: "org-1", name: "Acme", status: "active", created_at: "", updated_at: "" }, profile: null });
+  await assert.rejects(map.get("Reddit")!.collect({ ctx: blank, count: 5, charge: m.charge }), /industry/i);
+  assert.equal(calls.length, before);
 
   // a failed run charges nothing
   const failing = apifyTrendCollectors(fakeRun({ [REDDIT]: new Error("The search took too long.") }));
