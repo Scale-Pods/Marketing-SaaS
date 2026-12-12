@@ -9,8 +9,8 @@ import { ConnectedPlatforms } from "@/components/dashboard/ConnectedPlatforms";
 import Link from "next/link";
 import { Target, Plus } from "lucide-react";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
-
 export const dynamic = "force-dynamic";
+
 
 export default async function DashboardPage() {
   const ctx = await getAppContext();
@@ -60,7 +60,6 @@ export default async function DashboardPage() {
       userRole={ctx.role}
       features={ctx.features}
     >
-      {/* Page Header */}
       <PageHeader
         title="Welcome back to"
         serifWord="Growth OS"
