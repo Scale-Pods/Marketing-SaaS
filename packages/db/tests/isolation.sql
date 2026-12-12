@@ -231,6 +231,12 @@ begin
   insert into public.social_connect_states (org_id, brand_id, user_id, state_hash, expires_at) values
     (v_org_a, v_brand_a, isolation_test.id('a_owner'), repeat('a', 64), now() + interval '10 minutes'),
     (v_org_b, v_brand_b, isolation_test.id('b_owner'), repeat('b', 64), now() + interval '10 minutes');
+  insert into public.social_connections (org_id, brand_id, platform, account_id, account_name, status, connected_by) values
+    (v_org_a, v_brand_a, 'linkedin', 'li-a-1', 'Org A LinkedIn', 'connected', isolation_test.id('a_owner')),
+    (v_org_b, v_brand_b, 'linkedin', 'li-b-1', 'Org B LinkedIn', 'connected', isolation_test.id('b_owner'));
+  insert into public.oauth_states (state, org_id, user_id, brand_id, platform, expires_at) values
+    ('iso-oauth-state-a', v_org_a, isolation_test.id('a_owner'), v_brand_a, 'linkedin', now() + interval '10 minutes'),
+    ('iso-oauth-state-b', v_org_b, isolation_test.id('b_owner'), v_brand_b, 'linkedin', now() + interval '10 minutes');
   insert into isolation_test.ids values ('acct_a', v_acct_a), ('post_a', v_post_a);
 end;
 $$;
