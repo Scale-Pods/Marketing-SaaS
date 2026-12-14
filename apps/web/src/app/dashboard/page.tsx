@@ -1,4 +1,5 @@
 import { getAppContext } from "@/lib/app-context";
+import { createLogger } from "@growth-os/shared";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -12,6 +13,8 @@ import { Target, Plus } from "lucide-react";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
 export const dynamic = "force-dynamic";
 
+
+const log = createLogger({ service: "web", route: "dashboard" });
 
 export default async function DashboardPage() {
   const ctx = await getAppContext();
@@ -56,7 +59,7 @@ export default async function DashboardPage() {
   ]);
 
   if (connectionsRes.error) {
-    console.error("[dashboard] social_connections query failed", {
+    log.error("social_connections query failed", {
       code: connectionsRes.error.code,
       message: connectionsRes.error.message,
       brandId: brand?.id ?? null,

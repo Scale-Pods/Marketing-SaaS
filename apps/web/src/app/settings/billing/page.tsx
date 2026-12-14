@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { createLogger } from "@growth-os/shared";
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -20,6 +21,8 @@ const KIND_LABEL: Record<string, string> = {
   "video.generate": "Video Studio",
   "alerts.run": "Trend Alerts",
 };
+
+const log = createLogger({ service: "web", route: "settings-billing" });
 
 function featureLabel(kind: string): string {
   return KIND_LABEL[kind] ?? kind.split(".")[0]?.replace(/^./, (c) => c.toUpperCase()) ?? "Other";
@@ -54,7 +57,7 @@ export default async function BillingPage() {
   ]);
 
   if (oauthChannelsRes.error) {
-    console.error("[settings/billing] social_connections count failed", {
+    log.error("social_connections count failed", {
       code: oauthChannelsRes.error.code,
       message: oauthChannelsRes.error.message,
       orgId: org.id,
