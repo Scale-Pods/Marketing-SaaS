@@ -17,6 +17,7 @@ export const QUEUE_NAMES = {
   BILLING_RECONCILE: "billing.reconcile",
   BILLING_ENFORCE: "billing.enforce",
   SOCIAL_TOKEN_CHECK: "social.token_check",
+  SOCIAL_TOKEN_REFRESH: "social.token_refresh",
   SYSTEM_DUMMY: "system.dummy",
   SYSTEM_RESCUE: "system.rescue",
   SYSTEM_RECONCILE: "system.reconcile",

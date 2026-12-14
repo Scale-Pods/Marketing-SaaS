@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getProvider } from "../_shared/providers/index.ts";
+import { ProviderOAuthError } from "../_shared/providers/types.ts";
 
 const APP_URL = Deno.env.get("APP_URL")!; // e.g. http://localhost:5173
 
@@ -71,6 +72,9 @@ Deno.serve(async (req) => {
     return back({ connect: "success", platform: row.platform });
   } catch (e) {
     console.error("oauth-callback error:", (e as Error).message); // never log tokens
+    if (e instanceof ProviderOAuthError) {
+      return back({ connect: "error", reason: e.reason });
+    }
     return back({ connect: "error", reason: "server_error" });
   }
 });

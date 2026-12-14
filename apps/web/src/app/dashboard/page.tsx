@@ -6,6 +6,7 @@ import { DashboardMetrics } from "@/components/dashboard/DashboardMetrics";
 import { ThisWeekStrip } from "@/components/dashboard/ThisWeekStrip";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
 import { ConnectedPlatforms } from "@/components/dashboard/ConnectedPlatforms";
+import type { SocialConnectionRow } from "@/components/channels/ChannelsClient";
 import Link from "next/link";
 import { Target, Plus } from "lucide-react";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
@@ -29,18 +30,42 @@ export default async function DashboardPage() {
   const { data: postsData } = await postsQuery.order("created_at", { ascending: false });
   const posts = (postsData ?? []) as ScheduledPost[];
 
-  // 2. Fetch real social accounts
+  // 2. Fetch real social accounts & OAuth social_connections
   let accountsQuery = supabase
     .from("social_accounts")
     .select("*")
     .eq("org_id", org.id);
 
+  const connectionColumns =
+    "id, brand_id, platform, account_id, account_name, status, expires_at, scopes, created_at";
+  let connectionsQuery = supabase
+    .from("social_connections" as never)
+    .select(connectionColumns)
+    .neq("status", "disconnected");
+
   if (brand) {
     accountsQuery = accountsQuery.eq("brand_id", brand.id);
+    connectionsQuery = connectionsQuery.eq("brand_id", brand.id);
+  } else if (ctx.brands.length > 0) {
+    connectionsQuery = connectionsQuery.in("brand_id", ctx.brands.map((b) => b.id));
   }
 
-  const { data: accountsData } = await accountsQuery.order("created_at", { ascending: true });
-  const accounts = (accountsData ?? []) as SocialAccount[];
+  const [accountsRes, connectionsRes] = await Promise.all([
+    accountsQuery.order("created_at", { ascending: true }),
+    connectionsQuery.order("created_at", { ascending: true }),
+  ]);
+
+  if (connectionsRes.error) {
+    console.error("[dashboard] social_connections query failed", {
+      code: connectionsRes.error.code,
+      message: connectionsRes.error.message,
+      brandId: brand?.id ?? null,
+      orgId: org.id,
+    });
+  }
+
+  const accounts = (accountsRes.data ?? []) as SocialAccount[];
+  const connections = (connectionsRes.data ?? []) as unknown as SocialConnectionRow[];
   const accountsById = new Map(accounts.map((a) => [a.id, a]));
 
   // Calculate real counts from database
@@ -104,7 +129,7 @@ export default async function DashboardPage() {
 
         <div className="space-y-6">
           <RecentActivity posts={posts} accountsById={accountsById} />
-          <ConnectedPlatforms accounts={accounts} />
+          <ConnectedPlatforms accounts={accounts} connections={connections} />
         </div>
       </div>
     </AppShell>

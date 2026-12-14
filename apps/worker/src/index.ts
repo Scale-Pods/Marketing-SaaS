@@ -25,6 +25,7 @@ import { getSocialProvider } from "@growth-os/social";
 import { publishPost } from "./publish";
 import { supabaseHealthStore, supabasePublishStore } from "./publish-store";
 import { runHealthCheck } from "./health-check";
+import { refreshExpiringYouTubeTokens } from "./token-refresh";
 import { syncAccountAnalytics } from "./analytics";
 import { supabaseAnalyticsStore } from "./analytics-store";
 import { supabaseCommentStore } from "@growth-os/db";
@@ -167,6 +168,7 @@ async function main() {
     QUEUE_NAMES.PUBLISH_SCHEDULER,
     QUEUE_NAMES.PUBLISH_POST,
     QUEUE_NAMES.SOCIAL_TOKEN_CHECK,
+    QUEUE_NAMES.SOCIAL_TOKEN_REFRESH,
     QUEUE_NAMES.ALERTS_SCHEDULER,
     QUEUE_NAMES.ALERTS_DIGEST,
     QUEUE_NAMES.NOTIFY_SEND,
@@ -290,6 +292,15 @@ async function main() {
     log.info("channel health check done", summary);
   });
   await boss.schedule(QUEUE_NAMES.SOCIAL_TOKEN_CHECK, "0 4 * * *");
+
+  // Every 5 minutes: refresh YouTube OAuth access tokens expiring within 15 minutes.
+  await boss.work(QUEUE_NAMES.SOCIAL_TOKEN_REFRESH, async () => {
+    const summary = await refreshExpiringYouTubeTokens(db, process.env, log);
+    if (summary.refreshed + summary.expired + summary.errors > 0) {
+      log.info("youtube token refresh done", summary);
+    }
+  });
+  await boss.schedule(QUEUE_NAMES.SOCIAL_TOKEN_REFRESH, "*/5 * * * *");
 
   // ---- Analytics ---------------------------------------------------------------------------------
   const analyticsStore = supabaseAnalyticsStore(db);

@@ -7,6 +7,8 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { createManualContentAction, postNowAction, savePostsAction } from "@/app/publishing/actions";
+import { createClient } from "@/lib/supabase/client";
+import type { SocialConnectionRow } from "@/components/channels/ChannelsClient";
 import { PLATFORM_LIMITS, UPLOAD_RULES, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
 import type { SocialAccount } from "@growth-os/db";
 
@@ -23,6 +25,7 @@ export interface ComposerItem {
 
 interface PostComposerProps {
   accounts: SocialAccount[];
+  connections?: SocialConnectionRow[];
   brandId: string;
   brandName: string;
   item: ComposerItem | null;
@@ -31,6 +34,15 @@ interface PostComposerProps {
   canSubmitForReview: boolean;
   /** True only while this person is the one and only possible approver in the workspace. */
   canSelfApprove: boolean;
+}
+
+interface ComposerChannel {
+  kind: "account" | "connection";
+  id: string;
+  platform: string;
+  displayName: string;
+  usable: boolean;
+  statusHint: string | null;
 }
 
 interface Upload {
@@ -78,10 +90,33 @@ async function uploadFile(file: File, kind: (typeof PICKERS)[number]["upload"], 
   return confJson.data.assetId;
 }
 
-export function PostComposer({ accounts, brandId, brandName, item, approvalRequired, canSubmitForReview, canSelfApprove }: PostComposerProps) {
+export function PostComposer({ accounts, connections = [], brandId, brandName, item, approvalRequired, canSubmitForReview, canSelfApprove }: PostComposerProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [selectedIds, setSelectedIds] = useState<string[]>(() => accounts.filter((a) => a.status === "active").slice(0, 1).map((a) => a.id));
+  const channels: ComposerChannel[] = [
+    ...connections.map((c): ComposerChannel => ({
+      kind: "connection",
+      id: c.id,
+      platform: c.platform,
+      displayName: c.account_name || c.account_id,
+      usable: c.status === "connected" && c.platform === "linkedin",
+      statusHint:
+        c.status !== "connected"
+          ? "Reconnect to use"
+          : c.platform !== "linkedin"
+            ? "Publishing coming soon"
+            : null,
+    })),
+    ...accounts.map((a): ComposerChannel => ({
+      kind: "account",
+      id: a.id,
+      platform: a.platform,
+      displayName: a.display_name,
+      usable: a.status === "active",
+      statusHint: a.status !== "active" ? "Reconnect to use" : null,
+    })),
+  ];
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => channels.filter((c) => c.usable).slice(0, 1).map((c) => c.id));
   const [text, setText] = useState("");
   const [hashtagInput, setHashtagInput] = useState("");
   const [hashtags, setHashtags] = useState<string[]>([]);
@@ -108,7 +143,10 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
   const media: { kind: MediaKindKey; url: string | null }[] = item ? item.media : uploads.map((u) => ({ kind: u.kind, url: u.previewUrl }));
   const kinds = media.map((m) => m.kind);
 
-  const selected = accounts.filter((a) => selectedIds.includes(a.id));
+  const selected = channels.filter((c) => selectedIds.includes(c.id));
+  const selectedAccounts = selected.filter((c) => c.kind === "account");
+  const selectedConnections = selected.filter((c) => c.kind === "connection");
+  const hasOAuthSelection = selectedConnections.length > 0;
   const checks = selected.map((account) => {
     const platform = account.platform as PlatformKey;
     const rule = PLATFORM_LIMITS[platform];
@@ -120,8 +158,16 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
   const tooSoon = Boolean(when && minTime && when < minTime);
   const busy = isPending || uploading;
 
-  const canSaveDraft = !busy && selected.length > 0 && hasContent && !tooLong;
-  const canSend = canSaveDraft && allFit && !item?.blockedReason;
+  const canSaveDraft = !busy && selectedAccounts.length > 0 && !hasOAuthSelection && hasContent && !tooLong;
+  const canSchedule = canSaveDraft && allFit && !item?.blockedReason;
+  const canPostNow =
+    !busy &&
+    selected.length > 0 &&
+    hasContent &&
+    !tooLong &&
+    allFit &&
+    !item?.blockedReason &&
+    (!hasOAuthSelection || (caption.trim().length > 0 && media.length === 0));
 
   function addHashtag() {
     const tag = hashtagInput.trim().replace(/^#+/, "");
@@ -156,43 +202,62 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
     }
   }
 
-  /** Create the posts, one per channel. "Post now" saves drafts first, then releases each and reports each result. */
+  /** Create the posts, one per channel. "Post now" saves drafts first for legacy accounts, or invokes publish-post for OAuth connections. */
   function publish(mode: "draft" | "schedule" | "now") {
     startTransition(async () => {
-      const res = await savePostsAction({
-        brandId,
-        accountIds: selectedIds,
-        ...(item ? { contentItemId: item.id } : { caption: typedText, media: uploads.map((u) => ({ asset_id: u.assetId })) }),
-        mode: mode === "schedule" ? "schedule" : "draft",
-        ...(mode === "schedule" ? { scheduledFor: new Date(when).toISOString() } : {}),
-      });
-      if (!res.ok) return notify(res.error.message, "error");
-
-      if (mode !== "now") {
-        const n = res.data.postIds.length;
-        return setDone({
-          title: mode === "schedule" ? "Scheduled" : "Saved as draft",
-          detail:
-            mode === "schedule"
-              ? `${n} ${n === 1 ? "post" : "posts"} will go out on ${new Date(when).toLocaleString()}.`
-              : `${n} ${n === 1 ? "draft is" : "drafts are"} waiting in Publishing.`,
-          href: "/publishing",
-          linkLabel: "Go to Publishing",
-        });
-      }
-
+      let total = 0;
       const failures: string[] = [];
-      for (const id of res.data.postIds) {
-        const sent = await postNowAction({ id });
-        if (!sent.ok) failures.push(sent.error.message);
+
+      if (selectedAccounts.length > 0) {
+        const res = await savePostsAction({
+          brandId,
+          accountIds: selectedAccounts.map((a) => a.id),
+          ...(item ? { contentItemId: item.id } : { caption: typedText, media: uploads.map((u) => ({ asset_id: u.assetId })) }),
+          mode: mode === "schedule" ? "schedule" : "draft",
+          ...(mode === "schedule" ? { scheduledFor: new Date(when).toISOString() } : {}),
+        });
+        if (!res.ok) return notify(res.error.message, "error");
+
+        if (mode !== "now") {
+          const n = res.data.postIds.length;
+          return setDone({
+            title: mode === "schedule" ? "Scheduled" : "Saved as draft",
+            detail:
+              mode === "schedule"
+                ? `${n} ${n === 1 ? "post" : "posts"} will go out on ${new Date(when).toLocaleString()}.`
+                : `${n} ${n === 1 ? "draft is" : "drafts are"} waiting in Publishing.`,
+            href: "/publishing",
+            linkLabel: "Go to Publishing",
+          });
+        }
+
+        total += res.data.postIds.length;
+        for (const id of res.data.postIds) {
+          const sent = await postNowAction({ id });
+          if (!sent.ok) failures.push(sent.error.message);
+        }
       }
-      const total = res.data.postIds.length;
+
+      if (mode === "now" && selectedConnections.length > 0) {
+        const supabase = createClient();
+        for (const conn of selectedConnections) {
+          total += 1;
+          const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(
+            "publish-post",
+            { body: { connectionId: conn.id, text: caption.trim() } },
+          );
+          if (error || !data?.ok) {
+            failures.push(data?.error || error?.message || `Failed to publish to ${conn.displayName}.`);
+          }
+        }
+      }
+
       setDone(
         failures.length === 0
           ? { title: "Sending now", detail: `${total} ${total === 1 ? "post is" : "posts are"} on the way. Publishing shows the result.`, href: "/publishing", linkLabel: "Go to Publishing" }
           : {
               title: failures.length === total ? "Not sent" : "Some posts were not sent",
-              detail: `${failures.length} of ${total} could not be sent and stayed as drafts: ${[...new Set(failures)].join(" ")}`,
+              detail: `${failures.length} of ${total} could not be sent: ${[...new Set(failures)].join(" ")}`,
               href: "/publishing",
               linkLabel: "Go to Publishing",
             },
@@ -244,7 +309,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
               Manage channels
             </Link>
           </div>
-          {accounts.length === 0 ? (
+          {channels.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border/80 p-4 text-center text-xs text-muted-foreground">
               No channels connected for this brand.{" "}
               <Link href="/settings/channels" className="font-semibold text-primary hover:underline">
@@ -253,15 +318,14 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
-              {accounts.map((account) => {
+              {channels.map((account) => {
                 const isSelected = selectedIds.includes(account.id);
-                const usable = account.status === "active";
                 return (
                   <button
-                    key={account.id}
+                    key={`${account.kind}-${account.id}`}
                     type="button"
                     aria-pressed={isSelected}
-                    disabled={!usable}
+                    disabled={!account.usable}
                     onClick={() => setSelectedIds((prev) => (prev.includes(account.id) ? prev.filter((id) => id !== account.id) : [...prev, account.id]))}
                     className={`flex items-center justify-between gap-2.5 rounded-2xl border p-3.5 text-left transition-colors disabled:opacity-50 ${
                       isSelected ? "border-primary/60 bg-primary/10 ring-1 ring-primary/30" : "border-border/70 bg-panel/50 hover:border-border hover:bg-panel"
@@ -270,8 +334,8 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                     <span className="flex min-w-0 items-center gap-2.5">
                       <PlatformBadge platform={account.platform} size="sm" />
                       <span className="min-w-0">
-                        <span className="block truncate text-xs font-bold text-foreground">{account.display_name}</span>
-                        {!usable && <span className="block text-[10px] text-muted-foreground">Reconnect to use</span>}
+                        <span className="block truncate text-xs font-bold text-foreground">{account.displayName}</span>
+                        {account.statusHint && <span className="block text-[10px] text-muted-foreground">{account.statusHint}</span>}
                       </span>
                     </span>
                     <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isSelected ? "border-primary bg-primary text-ctaText" : "border-border"}`}>
@@ -479,14 +543,19 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                 />
                 {tooSoon && <p className="text-[11px] text-destructive">Choose a time at least 5 minutes from now.</p>}
               </div>
+              {hasOAuthSelection && (
+                <p className="text-[11px] text-muted-foreground">
+                  OAuth-connected channels currently support <strong>Post now</strong> for text posts (drafts and scheduling are not enabled for them yet).
+                </p>
+              )}
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Button type="button" variant="ghost" disabled={!canSaveDraft} onClick={() => publish("draft")} className="min-h-[40px] rounded-xl border border-border px-5 text-xs disabled:opacity-50">
                   Save draft
                 </Button>
-                <Button type="button" variant="ghost" disabled={!canSend} onClick={() => publish("now")} className="min-h-[40px] rounded-xl border border-border px-5 text-xs disabled:opacity-50">
+                <Button type="button" variant="ghost" disabled={!canPostNow} onClick={() => publish("now")} className="min-h-[40px] rounded-xl border border-border px-5 text-xs disabled:opacity-50">
                   Post now
                 </Button>
-                <Button type="button" loading={isPending} disabled={!canSend || !when || tooSoon} onClick={() => publish("schedule")} className="min-h-[40px] rounded-xl px-5 text-xs disabled:opacity-50 sm:flex-1">
+                <Button type="button" loading={isPending} disabled={!canSchedule || !when || tooSoon} onClick={() => publish("schedule")} className="min-h-[40px] rounded-xl px-5 text-xs disabled:opacity-50 sm:flex-1">
                   Schedule
                 </Button>
               </div>
@@ -502,10 +571,10 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
           <p className="card border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground">Select a channel to preview your post.</p>
         ) : (
           selected.map((account) => (
-            <div key={account.id} className="card space-y-3 border border-border/70 p-5">
+            <div key={`${account.kind}-${account.id}`} className="card space-y-3 border border-border/70 p-5">
               <div className="flex items-center gap-2.5 border-b border-border/40 pb-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">{brandName.slice(0, 2).toUpperCase()}</span>
-                <span className="text-xs font-bold text-foreground">{account.display_name}</span>
+                <span className="text-xs font-bold text-foreground">{account.displayName}</span>
                 <PlatformBadge platform={account.platform} size="sm" />
               </div>
               <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">{caption || <span className="italic text-muted-foreground/60">Your text appears here.</span>}</p>

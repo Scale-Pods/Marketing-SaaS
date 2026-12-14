@@ -61,6 +61,7 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   invalid_state: "That connection link was not valid. Please try again.",
   expired: "That connection link expired. Please try again.",
   missing_params: "Missing connection details. Please try again.",
+  no_channel: "No YouTube channel was found on that Google account.",
   server_error: "Something went wrong on the server. Please try again.",
 };
 
@@ -316,7 +317,10 @@ export function ChannelsClient({
                     const isExpired = conn.status === "expired";
                     const isError = conn.status === "error";
                     const isConnected = conn.status === "connected";
-                    const expiringSoon = isConnected && isExpiringSoon(conn.expires_at);
+                    const usesRefreshToken =
+                      CHANNEL_PLATFORMS[conn.platform as ChannelPlatformKey]?.usesRefreshToken ?? false;
+                    const expiringSoon =
+                      isConnected && !usesRefreshToken && isExpiringSoon(conn.expires_at);
                     const needsReconnect = isExpired || isError;
                     const connectedDate = new Date(conn.created_at).toLocaleDateString();
 

@@ -30,10 +30,21 @@ export default async function BillingPage() {
   const { supabase, org, brands } = ctx;
   const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
 
-  const [balRes, ledgerRes, channelsRes, membersRes, plansRes, limitsRes, subRes, invoicesRes, usageRes] = await Promise.all([
+  const brandIds = brands.map((b) => b.id);
+  const connectionsCountPromise =
+    brandIds.length > 0
+      ? supabase
+          .from("social_connections" as never)
+          .select("id", { count: "exact", head: true })
+          .in("brand_id", brandIds)
+          .neq("status", "disconnected")
+      : Promise.resolve({ count: 0, error: null });
+
+  const [balRes, ledgerRes, channelsRes, oauthChannelsRes, membersRes, plansRes, limitsRes, subRes, invoicesRes, usageRes] = await Promise.all([
     supabase.from("credit_balance").select("balance").eq("org_id", org.id).maybeSingle(),
     supabase.from("credit_ledger").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).limit(25),
     supabase.from("social_accounts").select("id", { count: "exact", head: true }).eq("org_id", org.id).neq("status", "disconnected"),
+    connectionsCountPromise,
     supabase.from("memberships").select("id", { count: "exact", head: true }).eq("org_id", org.id).in("status", ["active", "invited"]),
     supabase.from("plans").select("*").order("sort_order"),
     supabase.from("plan_limits").select("plan_id, key, value").in("key", ["brands", "channels", "seats", "credits_month"]),
@@ -41,6 +52,14 @@ export default async function BillingPage() {
     supabase.from("invoices").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).limit(24),
     supabase.from("ai_usage").select("credits, job_id").eq("org_id", org.id).gte("created_at", monthStart).limit(2000),
   ]);
+
+  if (oauthChannelsRes.error) {
+    console.error("[settings/billing] social_connections count failed", {
+      code: oauthChannelsRes.error.code,
+      message: oauthChannelsRes.error.message,
+      orgId: org.id,
+    });
+  }
 
   const balance = balRes.data?.balance ?? 0;
   const entries = (ledgerRes.data ?? []) as CreditLedgerEntry[];
@@ -83,7 +102,7 @@ export default async function BillingPage() {
 
   const currentUsage = {
     brands: brands.length,
-    channels: channelsRes.count ?? 0,
+    channels: (channelsRes.count ?? 0) + (oauthChannelsRes.count ?? 0),
     seats: membersRes.count ?? 1,
   };
 
