@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { createLogger } from "@growth-os/shared";
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { blockedReason } from "@/lib/publish-rules";
@@ -12,6 +13,7 @@ import type { ContentItemMedia, SocialAccount } from "@growth-os/db";
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const log = createLogger({ service: "web", route: "publishing-new" });
 
 export default async function NewPostPage({ searchParams }: { searchParams: Promise<{ item?: string | string[] }> }) {
   const ctx = await getAppContext();
@@ -76,7 +78,7 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
         .order("created_at", { ascending: true }),
     ]);
     if (connectionsRes.error) {
-      console.error("[publishing/new] social_connections query failed", {
+      log.error("social_connections query failed", {
         code: connectionsRes.error.code,
         message: connectionsRes.error.message,
         brandId,
