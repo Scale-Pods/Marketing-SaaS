@@ -17,12 +17,9 @@ export const QUEUE_NAMES = {
   BILLING_RECONCILE: "billing.reconcile",
   BILLING_ENFORCE: "billing.enforce",
   SOCIAL_TOKEN_CHECK: "social.token_check",
-<<<<<<< Updated upstream
-=======
   SOCIAL_TOKEN_REFRESH: "social.token_refresh",
   META_TOKEN_HEALTH: "meta.token_health",
   META_PENDING_CLEANUP: "meta.pending_cleanup",
->>>>>>> Stashed changes
   SYSTEM_DUMMY: "system.dummy",
   SYSTEM_RESCUE: "system.rescue",
   SYSTEM_RECONCILE: "system.reconcile",

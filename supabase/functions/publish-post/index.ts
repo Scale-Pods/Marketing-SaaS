@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
 import { requireBrandAccess } from "../_shared/auth.ts";
+import { ensureFreshAccessToken } from "../_shared/token-refresh.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -33,10 +34,10 @@ Deno.serve(async (req) => {
 
     const admin = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-    // 3. Look up the LinkedIn connection and verify brand publishing access
+    // 3. Look up the connection and verify brand publishing access
     const { data: conn, error: connErr } = await admin
       .from("social_connections")
-      .select("id, brand_id, platform, account_id, status, token_secret_id, expires_at")
+      .select("id, brand_id, platform, account_id, status, token_secret_id, refresh_secret_id, expires_at")
       .eq("id", connectionId)
       .maybeSingle();
 
@@ -44,20 +45,11 @@ Deno.serve(async (req) => {
     const access = await requireBrandAccess(admin, userClient, user.id, conn.brand_id, "publish");
     if (!access.ok) return json({ error: access.error }, access.status);
     if (conn.platform !== "linkedin") return json({ error: "Unsupported platform" }, 400);
-    if (conn.status !== "connected") return json({ error: "Reconnect needed" }, 400);
-    if (!conn.token_secret_id) return json({ error: "Token missing" }, 400);
-    if (conn.expires_at && new Date(conn.expires_at) <= new Date()) {
-      return json({ error: "Reconnect needed" }, 401);
-    }
 
-    // 4. Read the token from Vault via SECURITY DEFINER RPC (never exposed to browser or logged)
-    const { data: decryptedSecret, error: secErr } = await admin.rpc(
-      "get_social_secret",
-      { p_secret_id: conn.token_secret_id }
-    );
-
-    const accessToken = typeof decryptedSecret === "string" ? decryptedSecret : null;
-    if (secErr || !accessToken) return json({ error: "Token missing" }, 500);
+    // 4. Ensure we have a fresh access token (auto-refreshes if a refresh token exists)
+    const tokenRes = await ensureFreshAccessToken(admin, conn);
+    if (!tokenRes.ok) return json({ error: tokenRes.error }, tokenRes.status);
+    const accessToken = tokenRes.accessToken;
 
     // 5. Publish text post to LinkedIn Posts API
     const authorUrn = `urn:li:person:${conn.account_id}`;

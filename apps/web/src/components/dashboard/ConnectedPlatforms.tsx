@@ -6,12 +6,16 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Badge } from "@/components/ui/Badge";
 import { Share2, Plus } from "lucide-react";
 import type { SocialAccount } from "@growth-os/db";
+import type { SocialConnectionRow } from "@/components/channels/ChannelsClient";
 
 interface ConnectedPlatformsProps {
   accounts: SocialAccount[];
+  connections?: SocialConnectionRow[];
 }
 
-export function ConnectedPlatforms({ accounts }: ConnectedPlatformsProps) {
+export function ConnectedPlatforms({ accounts, connections = [] }: ConnectedPlatformsProps) {
+  const totalCount = accounts.length + connections.length;
+
   return (
     <Card className="space-y-4">
       <div className="flex items-center justify-between">
@@ -24,7 +28,7 @@ export function ConnectedPlatforms({ accounts }: ConnectedPlatformsProps) {
         </Link>
       </div>
 
-      {accounts.length === 0 ? (
+      {totalCount === 0 ? (
         <EmptyState
           icon={<Share2 className="w-6 h-6" />}
           title="No channels connected"
@@ -41,6 +45,49 @@ export function ConnectedPlatforms({ accounts }: ConnectedPlatformsProps) {
         />
       ) : (
         <div className="space-y-2.5">
+          {connections.map((conn) => {
+            const isConnected = conn.status === "connected";
+            const needsReconnect = conn.status === "expired" || conn.status === "error";
+
+            return (
+              <div
+                key={`conn-${conn.id}`}
+                className="p-3.5 rounded-2xl border border-border/70 bg-gradient-to-r from-card to-card/90 hover:border-primary/40 hover:shadow-md transition-all flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlatformBadge platform={conn.platform} size="sm" />
+                  <div className="truncate">
+                    <div className="text-xs font-bold text-foreground truncate">
+                      {conn.account_name || conn.account_id}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground capitalize font-medium">
+                      {conn.platform}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="shrink-0">
+                  {isConnected && (
+                    <Badge tone="green" className="text-[10px] px-2 py-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                      Active
+                    </Badge>
+                  )}
+                  {needsReconnect && (
+                    <Badge tone="orange" className="text-[10px] px-2 py-0.5">
+                      Needs reconnect
+                    </Badge>
+                  )}
+                  {!isConnected && !needsReconnect && (
+                    <Badge tone="grey" className="text-[10px] px-2 py-0.5">
+                      Disconnected
+                    </Badge>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
           {accounts.map((account) => {
             const isNeedsReconnect = account.status === "needs_reconnect";
             const isActive = account.status === "active";

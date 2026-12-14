@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
 import { requireBrandAccess } from "../_shared/auth.ts";
+import { getProvider } from "../_shared/providers/index.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -42,7 +43,27 @@ Deno.serve(async (req) => {
     const access = await requireBrandAccess(admin, userClient, user.id, conn.brand_id, "manage");
     if (!access.ok) return json({ error: access.error }, access.status);
 
-    // 4. Delete Vault secrets (LinkedIn has no public OAuth2 revoke endpoint in official docs)
+    // 4. Revoke at provider if supported (e.g. Google/YouTube), then delete Vault secrets
+    const revokeSecretId = conn.refresh_secret_id ?? conn.token_secret_id;
+    if (revokeSecretId) {
+      try {
+        const provider = getProvider(conn.platform);
+        if (provider.revokeToken) {
+          const { data: secret } = await admin.rpc("get_social_secret", {
+            p_secret_id: revokeSecretId,
+          });
+          if (typeof secret === "string" && secret.length > 0) {
+            await provider.revokeToken(secret);
+          }
+        }
+      } catch (revokeErr) {
+        console.warn(
+          "disconnect-channel revoke warning:",
+          (revokeErr as Error).message,
+        );
+      }
+    }
+
     const secretIds = [conn.token_secret_id, conn.refresh_secret_id].filter(
       (id): id is string => typeof id === "string" && id.length > 0,
     );
