@@ -108,3 +108,6 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
 - **Trend Alerts: done 2026-12-15, not yet committed.** Watch form and rules form use the shared input style; source rows, chips,
   tabs and icon buttons use panel and ghost-button styles; error and info notes are panels. Checked empty state and the New watch
   dialog in dark; watch cards and stories not seen (no watch data locally).
+- **Strategy: done 2026-12-15, not yet committed.** Form inputs use the shared style; signal pickers, section tabs, strategy item
+  cards, credit pills and error notes are panels. Checked the empty page and new-strategy form in dark; generated strategy
+  sections and competitor cards not seen (no data locally).

@@ -119,7 +119,7 @@ export function CompetitorSuggestions({
                 </div>
 
                 {c.status === "suggested" && (
-                  <div className="flex flex-wrap gap-2 border-t border-border/50 pt-3">
+                  <div className="flex flex-wrap gap-2 pt-3">
                     <Button
                       onClick={() => handleDecision(c, true)}
                       loading={isRowBusy}
