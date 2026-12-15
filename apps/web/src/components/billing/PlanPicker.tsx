@@ -140,7 +140,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
   return (
     <section className="space-y-4">
       {(subscription?.status === "past_due" || subscription?.status === "halted") && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive">
+        <div role="alert" className="flex items-start gap-2 panel !bg-destructive/10 p-3.5 text-xs text-destructive">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
           <p>
             <strong>Your last payment failed.</strong> AI generation is paused
@@ -150,7 +150,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
         </div>
       )}
       {currentPlanId === "free" && (
-        <div role="status" className="flex items-start gap-2 rounded-xl border border-border bg-fill-tertiary p-3.5 text-xs text-foreground">
+        <div role="status" className="flex items-start gap-2 panel p-3.5 text-xs text-foreground">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
           <p>This workspace is read-only. Everything you made is safe. Pick a plan below to create and publish again.</p>
         </div>
@@ -159,7 +159,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
       <Card className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-foreground">Current plan: {currentPlan?.name ?? currentPlanId}</span>
+            <span className="text-sm font-semibold text-foreground">Current plan: {currentPlan?.name ?? currentPlanId}</span>
             <Badge tone={badge.tone}>{badge.label}</Badge>
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -203,7 +203,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
           <p className="text-xs text-muted-foreground">Prices include GST handling by Razorpay. Cancel any time.</p>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-xl border border-glass-border bg-card p-1" role="group" aria-label="Billing interval">
+        <div className="panel inline-flex items-center gap-1 p-1" role="group" aria-label="Billing interval">
           {([false, true] as const).map((isYearly) => (
             <button
               key={String(isYearly)}
@@ -238,10 +238,10 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
                   : `Upgrade to ${plan.name}`;
 
           return (
-            <Card key={plan.id} className={`flex flex-col justify-between gap-5 p-5 ${recommended ? "border-primary ring-1 ring-primary/30" : ""}`}>
+            <Card key={plan.id} className={`flex flex-col justify-between gap-5 p-5 ${recommended ? "ring-1 ring-primary/60" : ""}`}>
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-base font-bold text-foreground">{plan.name}</h3>
+                  <h3 className="text-base font-semibold text-foreground">{plan.name}</h3>
                   {isCurrent ? (
                     <Badge tone="blue">Current</Badge>
                   ) : recommended ? (
@@ -262,7 +262,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
                   </p>
                 </div>
 
-                <ul className="space-y-2 border-t border-glass-border pt-3">
+                <ul className="space-y-2 pt-3">
                   {plan.features.map((feat) => (
                     <li key={feat} className="flex items-start gap-2 text-xs text-foreground">
                       <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
@@ -302,7 +302,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
                   : "Upgrading starts as soon as the payment is confirmed. The provider charges only the difference for the rest of this period."}
             </p>
 
-            <div className="space-y-1 rounded-xl border border-glass-border bg-panel/60 p-3.5">
+            <div className="panel space-y-1 !p-3.5">
               <p className="font-semibold text-foreground">What changes</p>
               <p className="text-muted-foreground">
                 Monthly credits: {currentPlan?.monthlyCredits?.toLocaleString() ?? "—"} &rarr; {targetPlan.monthlyCredits?.toLocaleString() ?? "Unlimited"}
@@ -311,7 +311,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
             </div>
 
             {isDowngrade && blockers.length > 0 && (
-              <div role="alert" className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-destructive">
+              <div role="alert" className="space-y-2 panel !bg-destructive/10 p-3.5 text-destructive">
                 <p className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="h-4 w-4 flex-shrink-0" />
                   Remove these first to fit the {targetPlan.name} plan limits:
@@ -324,7 +324,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
               </div>
             )}
 
-            <div className="flex justify-end gap-2 border-t border-glass-border pt-3">
+            <div className="flex justify-end gap-2 pt-3">
               <Button type="button" variant="ghost" onClick={() => setTargetPlan(null)} disabled={isPending} className="min-h-[40px]">
                 Cancel
               </Button>

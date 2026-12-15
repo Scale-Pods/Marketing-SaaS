@@ -42,7 +42,7 @@ export function YourDataView({ workspaceName, userEmail }: YourDataViewProps) {
     <div className="space-y-6">
       <Card className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
         <div className="space-y-1.5">
-          <h2 className="text-base font-bold text-foreground">Export all data</h2>
+          <h2 className="text-base font-semibold text-foreground">Export all data</h2>
           <p className="max-w-xl text-xs leading-relaxed text-muted-foreground">
             Download a complete archive of your brands, content items, scheduled posts, trend watches, and audit logs. It arrives as a{" "}
             <strong className="text-foreground">.zip</strong> link sent to{" "}
@@ -68,7 +68,7 @@ export function YourDataView({ workspaceName, userEmail }: YourDataViewProps) {
             <AlertTriangle className="h-5 w-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-base font-bold text-foreground">
+            <h2 className="text-base font-semibold text-foreground">
               Delete this workspace
             </h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -91,7 +91,7 @@ export function YourDataView({ workspaceName, userEmail }: YourDataViewProps) {
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
             placeholder={workspaceName}
-            className="min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
+            className="input w-full"
           />
         </div>
 

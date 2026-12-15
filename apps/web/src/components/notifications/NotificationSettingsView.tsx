@@ -104,7 +104,7 @@ export function NotificationSettingsView({ initialPrefs, emailOffForAccount = fa
     <Card className="space-y-5 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             Notification preferences
           </h2>
           <p className="text-xs text-muted-foreground">
@@ -124,7 +124,7 @@ export function NotificationSettingsView({ initialPrefs, emailOffForAccount = fa
       </div>
 
       {emailOffForAccount && (
-        <p role="note" className="rounded-xl border border-glass-border bg-panel/60 p-3 text-xs text-muted-foreground">
+        <p role="note" className="panel !p-3 text-xs text-muted-foreground">
           Email notifications are switched off for your whole account, so no emails are sent whatever you choose below.
         </p>
       )}
@@ -138,7 +138,7 @@ export function NotificationSettingsView({ initialPrefs, emailOffForAccount = fa
           return (
             <div
               key={item.type}
-              className="flex flex-col justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 px-4 py-3 sm:flex-row sm:items-center"
+              className="panel flex flex-col justify-between gap-3 !px-4 !py-3 sm:flex-row sm:items-center"
             >
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-foreground">
@@ -156,10 +156,10 @@ export function NotificationSettingsView({ initialPrefs, emailOffForAccount = fa
                   aria-checked={inApp}
                   aria-label={`In-app notifications for ${item.label}`}
                   onClick={() => toggle(item.type, "inApp")}
-                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     inApp
-                      ? "border-primary/40 bg-primary/15 text-primary"
-                      : "border-glass-border bg-background/60 text-muted-foreground"
+                      ? "bg-primary/15 text-primary ring-1 ring-primary/40"
+                      : "panel !px-3 !py-1.5 text-muted-foreground"
                   }`}
                 >
                   <Bell className="h-3.5 w-3.5" />
@@ -172,10 +172,10 @@ export function NotificationSettingsView({ initialPrefs, emailOffForAccount = fa
                   aria-checked={email}
                   aria-label={`Email notifications for ${item.label}`}
                   onClick={() => toggle(item.type, "email")}
-                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     email
-                      ? "border-primary/40 bg-primary/15 text-primary"
-                      : "border-glass-border bg-background/60 text-muted-foreground"
+                      ? "bg-primary/15 text-primary ring-1 ring-primary/40"
+                      : "panel !px-3 !py-1.5 text-muted-foreground"
                   }`}
                 >
                   <Mail className="h-3.5 w-3.5" />

@@ -47,27 +47,27 @@ export function PostDrilldownDrawer({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-glass-border bg-panel/60 p-3">
+          <div className="panel !p-3">
             <p className="text-[11px] text-muted-foreground">Total engagement</p>
-            <p className="mt-1 font-mono text-lg font-bold text-foreground">
+            <p className="mt-1 font-mono text-lg font-semibold text-foreground">
               {post.engagement.toLocaleString()}
             </p>
           </div>
-          <div className="rounded-xl border border-glass-border bg-panel/60 p-3">
+          <div className="panel !p-3">
             <p className="text-[11px] text-muted-foreground">Likes</p>
-            <p className="mt-1 font-mono text-lg font-bold text-foreground">
+            <p className="mt-1 font-mono text-lg font-semibold text-foreground">
               {post.likes.toLocaleString()}
             </p>
           </div>
-          <div className="rounded-xl border border-glass-border bg-panel/60 p-3">
+          <div className="panel !p-3">
             <p className="text-[11px] text-muted-foreground">Comments</p>
-            <p className="mt-1 font-mono text-lg font-bold text-foreground">
+            <p className="mt-1 font-mono text-lg font-semibold text-foreground">
               {post.comments.toLocaleString()}
             </p>
           </div>
-          <div className="rounded-xl border border-glass-border bg-panel/60 p-3">
+          <div className="panel !p-3">
             <p className="text-[11px] text-muted-foreground">Views / reach</p>
-            <p className="mt-1 font-mono text-lg font-bold text-foreground">
+            <p className="mt-1 font-mono text-lg font-semibold text-foreground">
               {post.views.toLocaleString()}
             </p>
           </div>

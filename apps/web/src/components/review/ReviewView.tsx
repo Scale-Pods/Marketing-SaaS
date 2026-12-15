@@ -184,7 +184,7 @@ export function ReviewView({
 
   return (
     <div className="space-y-6">
-      <Card className="space-y-4 bg-gradient-to-br from-card via-card to-primary/5 p-4 sm:p-5">
+      <Card className="space-y-4 p-4 sm:p-5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1">
             <label htmlFor="review-brand" className="text-xs font-semibold text-foreground">
@@ -197,7 +197,7 @@ export function ReviewView({
                 setSelectedBrandId(e.target.value);
                 setSelectedIds([]);
               }}
-              className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full"
             >
               {brands.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -215,7 +215,7 @@ export function ReviewView({
               id="review-platform"
               value={platformFilter}
               onChange={(e) => setPlatformFilter(e.target.value)}
-              className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full capitalize"
             >
               {PLATFORMS.map((p) => (
                 <option key={p} value={p} className="capitalize">
@@ -233,7 +233,7 @@ export function ReviewView({
               id="review-type"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full capitalize"
             >
               {TYPES.map((t) => (
                 <option key={t} value={t} className="capitalize">
@@ -251,7 +251,7 @@ export function ReviewView({
               id="review-status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full"
             >
               {STATUSES.map((s) => (
                 <option key={s.key} value={s.key}>
@@ -274,7 +274,7 @@ export function ReviewView({
         </label>
 
         {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 panel !bg-primary/10 !px-4 !py-2.5">
             <span className="text-xs font-semibold text-foreground">
               {selectedIds.length} selected
               {inReviewIds.length !== selectedIds.length && (
@@ -327,14 +327,12 @@ export function ReviewView({
             return (
               <Card
                 key={item.id}
-                className={`group flex flex-col justify-between overflow-hidden p-0 transition-all duration-200 ${
-                  checked
-                    ? "border-primary ring-2 ring-primary/40"
-                    : "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+                className={`group flex flex-col justify-between overflow-hidden p-0 ${
+                  checked ? "ring-2 ring-primary/60" : ""
                 }`}
               >
                 <div className="relative">
-                  <label className="absolute left-3 top-3 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg bg-background/85 backdrop-blur-sm border border-border/60">
+                  <label className="absolute left-3 top-3 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg bg-background/85 backdrop-blur-sm">
                     <input
                       type="checkbox"
                       checked={checked}
@@ -350,7 +348,7 @@ export function ReviewView({
                     className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     {item.type === "caption" ? (
-                      <div className="flex h-48 flex-col justify-end border-b border-border/50 bg-gradient-to-br from-fill-tertiary via-card to-primary/5 p-4 pt-12">
+                      <div className="flex h-48 flex-col justify-end bg-fill-tertiary p-4 pt-12">
                         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-primary">
                           <FileText className="h-4 w-4" />
                           <span>Caption</span>
@@ -360,7 +358,7 @@ export function ReviewView({
                         </p>
                       </div>
                     ) : imgUrl ? (
-                      <div className="h-48 overflow-hidden border-b border-border/50 bg-fill-tertiary">
+                      <div className="h-48 overflow-hidden bg-fill-tertiary">
                         <img
                           src={imgUrl}
                           alt={item.title ?? "Review asset"}
@@ -368,7 +366,7 @@ export function ReviewView({
                         />
                       </div>
                     ) : (
-                      <div className="flex h-48 items-center justify-center border-b border-border/50 bg-fill-tertiary text-muted-foreground">
+                      <div className="flex h-48 items-center justify-center bg-fill-tertiary text-muted-foreground">
                         {item.type === "carousel" ? (
                           <Layers className="h-7 w-7" />
                         ) : (

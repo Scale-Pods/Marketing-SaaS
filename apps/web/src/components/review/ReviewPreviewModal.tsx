@@ -344,7 +344,7 @@ export function ReviewPreviewModal({
               <span className="text-xs font-semibold text-muted-foreground">
                 Platform preview
               </span>
-              <div className="inline-flex rounded-xl border border-border bg-background p-1">
+              <div className="panel inline-flex !p-1">
                 <button
                   type="button"
                   aria-pressed={mockup === "instagram"}
@@ -372,9 +372,9 @@ export function ReviewPreviewModal({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-sm">
-              <div className="flex items-center gap-2.5 border-b border-border/50 px-4 py-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+            <div className="card overflow-hidden !p-0">
+              <div className="flex items-center gap-2.5 px-4 py-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
                   {brandName.slice(0, 2).toUpperCase()}
                 </div>
                 <div className="min-w-0">
@@ -489,12 +489,12 @@ export function ReviewPreviewModal({
                     ? "Add feedback for edits (sent to the person who submitted it)…"
                     : "A note for the reviewer, or what the AI should change…"
                 }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="input w-full"
               />
             </div>
 
             {canRevise && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-fill-tertiary/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 panel !p-3">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
                   <Coins className="h-3.5 w-3.5" />
                   About 1 credit
@@ -533,7 +533,7 @@ export function ReviewPreviewModal({
                     id="review-reviewer"
                     value={reviewerId}
                     onChange={(e) => setReviewerId(e.target.value)}
-                    className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="input w-full"
                   >
                     <option value="">Anyone who can approve</option>
                     {reviewers
@@ -555,17 +555,17 @@ export function ReviewPreviewModal({
             {inReview && (
               <div className="space-y-2">
                 {makerBlocked && (
-                  <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                  <p role="note" className="panel !p-3 text-xs text-muted-foreground">
                     {isMaker ? "You sent this for review" : "You wrote or last changed this post"}, so someone else has to approve it.
                   </p>
                 )}
                 {access.selfApprove && (isMaker || wroteIt) && (
-                  <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                  <p role="note" className="panel !p-3 text-xs text-muted-foreground">
                     Nobody else in this workspace can approve, so you may approve your own post. The history will say so.
                   </p>
                 )}
                 {!makerBlocked && access.level < 3 && (
-                  <p role="note" className="rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                  <p role="note" className="panel !p-3 text-xs text-muted-foreground">
                     Waiting for a reviewer. You can comment below.
                   </p>
                 )}
@@ -599,7 +599,7 @@ export function ReviewPreviewModal({
               </div>
             )}
 
-            <div className="space-y-3 border-t border-border/60 pt-4">
+            <div className="space-y-3 pt-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Attachments ({attachments.length})
               </h3>
@@ -610,7 +610,7 @@ export function ReviewPreviewModal({
               ) : (
                 <ul className="space-y-1.5">
                   {attachments.map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background px-3 py-2 text-xs">
+                    <li key={a.id} className="flex items-center justify-between gap-2 panel !px-3 !py-2 text-xs">
                       <span className="flex min-w-0 items-center gap-2">
                         {a.kind === "link" ? <LinkIcon className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Paperclip className="h-3.5 w-3.5 shrink-0 text-primary" />}
                         {a.url ? (
@@ -651,7 +651,7 @@ export function ReviewPreviewModal({
                       onChange={(e) => setLinkName(e.target.value)}
                       placeholder="Name (optional)"
                       maxLength={200}
-                      className="min-h-[40px] w-32 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="input !w-32 !text-xs"
                     />
                     <label htmlFor="attach-link-url" className="sr-only">Link address</label>
                     <input
@@ -661,7 +661,7 @@ export function ReviewPreviewModal({
                       onChange={(e) => setLinkUrl(e.target.value)}
                       placeholder="https://"
                       maxLength={500}
-                      className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="input min-w-0 flex-1 !text-xs"
                     />
                     <Button type="submit" variant="ghost" disabled={isPending || uploading || !linkUrl.trim()} className="min-h-[40px]">
                       <LinkIcon className="mr-1.5 h-4 w-4" />
@@ -686,7 +686,7 @@ export function ReviewPreviewModal({
               )}
             </div>
 
-            <div className="space-y-3 border-t border-border/60 pt-4">
+            <div className="space-y-3 pt-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Comments &amp; activity ({comments.length})
               </h3>
@@ -703,7 +703,7 @@ export function ReviewPreviewModal({
                   {comments.map((c) => (
                     <div
                       key={c.id}
-                      className="rounded-xl border border-border/50 bg-background p-3 text-xs"
+                      className="panel !p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-foreground">
@@ -731,7 +731,7 @@ export function ReviewPreviewModal({
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
                   placeholder="Write a comment…"
-                  className="min-h-[40px] flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="input flex-1 !text-xs"
                 />
                 <Button
                   type="submit"

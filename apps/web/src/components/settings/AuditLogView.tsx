@@ -17,8 +17,7 @@ interface AuditLogViewProps {
 
 const PAGE_SIZE = 20;
 
-const INPUT_CLASS =
-  "min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+const INPUT_CLASS = "input w-full !text-xs";
 
 export function AuditLogView({
   canView,
@@ -170,7 +169,7 @@ export function AuditLogView({
               return (
                 <div
                   key={log.id}
-                  className="flex flex-col justify-between gap-2 rounded-xl border border-glass-border bg-panel/50 px-4 py-3 text-xs sm:flex-row sm:items-center"
+                  className="panel flex flex-col justify-between gap-2 !px-4 !py-3 text-xs sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -200,7 +199,7 @@ export function AuditLogView({
           </div>
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-glass-border pt-3 text-xs">
+            <div className="flex items-center justify-between pt-3 text-xs">
               <span className="text-muted-foreground">
                 Page {safePage} of {totalPages} ({filtered.length} events)
               </span>

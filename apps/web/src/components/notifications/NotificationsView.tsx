@@ -63,7 +63,7 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-glass-border bg-panel/60 p-1">
+          <div className="panel inline-flex !p-1">
             <button
               type="button"
               aria-pressed={readFilter === "all"}
@@ -95,7 +95,7 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
               aria-label="Filter by notification type"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-glass-border bg-panel/60 px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input !text-xs"
             >
               {types.map((t) => (
                 <option key={t} value={t}>
@@ -121,7 +121,7 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
           )}
           <Link
             href="/settings/notifications"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-glass-border bg-panel/60 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="panel inline-flex min-h-[40px] items-center gap-1.5 !px-3.5 !py-2 text-xs font-semibold text-foreground hover:bg-fill-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Settings className="h-4 w-4 text-primary" />
             Preferences
@@ -146,12 +146,12 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
             return (
               <div
                 key={item.id}
-                className={`flex flex-col justify-between gap-3 rounded-xl border border-glass-border px-4 py-3.5 sm:flex-row sm:items-center ${
-                  unread ? "bg-primary/5" : "bg-panel/50"
+                className={`panel flex flex-col justify-between gap-3 !px-4 !py-3.5 sm:flex-row sm:items-center ${
+                  unread ? "!bg-primary/10" : ""
                 }`}
               >
                 <div className="flex min-w-0 items-start gap-3">
-                  <div className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-glass-border bg-fill-tertiary text-primary">
+                  <div className="panel mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center !p-0 text-primary">
                     <Bell className="h-4 w-4" />
                   </div>
                   <div className="min-w-0 space-y-1">
@@ -181,7 +181,7 @@ export function NotificationsView({ notifications }: NotificationsViewProps) {
                   {item.link && (
                     <Link
                       href={item.link}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-glass-border bg-background/60 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-panel"
+                      className="panel inline-flex min-h-[36px] items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-fill-secondary"
                     >
                       Open
                       <ExternalLink className="h-3 w-3" />

@@ -112,16 +112,16 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
       case "failed":
         return "bg-destructive/15 text-destructive border-destructive/30 hover:bg-destructive/25 shadow-sm";
       default:
-        return "bg-fill-tertiary text-muted-foreground border-border/70 hover:bg-fill-secondary";
+        return "bg-fill-tertiary text-muted-foreground border-transparent hover:bg-fill-secondary";
     }
   };
 
   return (
     <div className="space-y-6">
       {/* Top Controls: Month switcher, Timezone, and Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 card p-4">
         <div className="flex items-center gap-3">
-          <div className="flex items-center rounded-xl border border-border bg-panel p-1">
+          <div className="panel flex items-center !p-1">
             <button
               onClick={handlePrevMonth}
               title="Previous Month"
@@ -144,14 +144,14 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
             </button>
           </div>
 
-          <h2 className="text-lg md:text-xl font-bold text-foreground">
+          <h2 className="text-lg md:text-xl font-semibold text-foreground">
             {monthName}
           </h2>
         </div>
 
         {/* Timezone badge & New Post button */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-panel px-3 py-1.5 rounded-xl border border-border/60">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground panel !px-3 !py-1.5">
             <Globe className="w-3.5 h-3.5 text-secondary" />
             <span className="font-mono text-[11px]">{timeZone}</span>
           </div>
@@ -184,16 +184,16 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
       ) : (
         <>
           {/* DESKTOP / TABLET MONTH GRID (Hidden on phones < 640px) */}
-          <div className="hidden sm:block rounded-2xl border border-border/60 bg-card overflow-hidden shadow-sm">
+          <div className="hidden sm:block card overflow-hidden !p-0">
             {/* Weekday headers */}
-            <div className="grid grid-cols-7 border-b border-border/60 bg-panel/60 text-center text-xs font-bold text-muted-foreground py-2.5">
+            <div className="grid grid-cols-7 bg-fill-tertiary text-center text-xs font-semibold text-muted-foreground py-2.5">
               {dayHeaders.map((dh) => (
                 <div key={dh}>{dh}</div>
               ))}
             </div>
 
             {/* Day Cells Matrix */}
-            <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-border/40">
+            <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-border/30">
               {/* Empty leading cells */}
               {Array.from({ length: firstDayOfWeek }).map((_, i) => (
                 <div
@@ -223,7 +223,7 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
                       <span
                         className={`text-xs font-semibold rounded-md px-1.5 py-0.5 ${
                           isToday
-                            ? "bg-primary text-background font-bold"
+                            ? "bg-primary text-ctaText font-semibold"
                             : "text-foreground"
                         }`}
                       >
@@ -289,11 +289,11 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
               return (
                 <div
                   key={`mobile-day-${dayNum}`}
-                  className="card p-4 space-y-2.5 border border-border/60"
+                  className="card p-4 space-y-2.5"
                 >
-                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
+                  <div className="flex items-center justify-between pb-2">
                     <div className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-lg bg-primary/10 text-primary font-bold text-xs flex items-center justify-center">
+                      <span className="w-7 h-7 rounded-lg bg-primary/10 text-primary font-semibold text-xs flex items-center justify-center">
                         {dayNum}
                       </span>
                       <span className="text-xs font-semibold text-foreground">
@@ -347,14 +347,14 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
         >
           <div className="space-y-4 pt-2">
             {/* Header info */}
-            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-panel/60 border border-border/60">
+            <div className="flex items-center justify-between gap-3 panel !p-3">
               <div className="flex items-center gap-2.5">
                 <PlatformBadge
                   platform={selectedPost.account?.platform || "linkedin"}
                   size="md"
                 />
                 <div>
-                  <div className="text-xs font-bold text-foreground">
+                  <div className="text-xs font-semibold text-foreground">
                     {selectedPost.account?.display_name || "Connected Channel"}
                   </div>
                   <div className="text-[10px] text-muted-foreground capitalize">
@@ -381,8 +381,8 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
 
             {/* Error Message if failed */}
             {selectedPost.status === "failed" && (
-              <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs space-y-1">
-                <div className="flex items-center gap-1.5 font-bold">
+              <div className="panel !bg-destructive/10 !p-3.5 text-destructive text-xs space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold">
                   <AlertCircle className="w-4 h-4" />
                   <span>Dispatch Failed</span>
                 </div>
@@ -398,13 +398,13 @@ export function CalendarView({ posts, currentMonth }: CalendarViewProps) {
               <div className="text-xs font-semibold text-muted-foreground mb-1.5">
                 Post Caption
               </div>
-              <div className="p-3.5 rounded-xl border border-border/60 bg-panel text-xs text-foreground whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+              <div className="panel !p-3.5 text-xs text-foreground whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
                 {selectedPost.caption || "No caption provided."}
               </div>
             </div>
 
             {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
+            <div className="flex items-center justify-end gap-2 pt-2">
               <Link
                 href="/publishing"
                 className="text-xs font-medium px-3.5 py-2 rounded-xl text-primary hover:underline inline-flex items-center gap-1"

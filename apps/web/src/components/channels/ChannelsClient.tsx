@@ -111,10 +111,10 @@ export function ChannelsClient({
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
       {/* Friendly query banner alerts */}
       {connected && (
-        <div className="p-4 rounded-2xl bg-primary/10 border border-primary/25 text-primary text-sm flex items-center gap-3">
+        <div className="p-4 panel !bg-primary/10 text-primary text-sm flex items-center gap-3">
           <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
           <div>
-            <span className="font-bold">Channel connected successfully!</span>
+            <span className="font-semibold">Channel connected successfully!</span>
             <p className="text-xs text-muted-foreground mt-0.5">
               Your channel is active and ready for scheduled releases.
             </p>
@@ -123,10 +123,10 @@ export function ChannelsClient({
       )}
 
       {errorParam && (
-        <div className="p-4 rounded-2xl bg-destructive/10 border border-destructive/25 text-destructive text-sm flex items-center gap-3">
+        <div className="p-4 panel !bg-destructive/10 text-destructive text-sm flex items-center gap-3">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
           <div>
-            <span className="font-bold">Connection failed</span>
+            <span className="font-semibold">Connection failed</span>
             <p className="text-xs mt-0.5">
               {ERROR_MESSAGES[errorParam] || "Something went wrong. Please try again."}
             </p>
@@ -138,7 +138,7 @@ export function ChannelsClient({
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold text-foreground">Active Channels</h2>
+            <h2 className="text-lg font-semibold text-foreground">Active Channels</h2>
             <p className="text-xs text-muted-foreground">
               Social platforms and distribution endpoints connected to your brands.
             </p>
@@ -151,11 +151,11 @@ export function ChannelsClient({
           return (
             <div
               key={brand.id}
-              className="card overflow-hidden border border-border/60 space-y-4 p-5 md:p-6"
+              className="card overflow-hidden space-y-4 p-5 md:p-6"
             >
-              <div className="flex items-center justify-between border-b border-border/40 pb-3">
+              <div className="flex items-center justify-between pb-3">
                 <div className="flex items-center gap-2.5">
-                  <span className="text-sm font-bold text-foreground">{brand.name}</span>
+                  <span className="text-sm font-semibold text-foreground">{brand.name}</span>
                   <Badge tone="grey" className="text-[10px] px-2 py-0.5">
                     {brandAccounts.length} {brandAccounts.length === 1 ? "channel" : "channels"}
                   </Badge>
@@ -185,7 +185,7 @@ export function ChannelsClient({
                         <div className="flex items-center gap-3 min-w-0">
                           <PlatformBadge platform={account.platform} size="md" />
                           <div className="truncate">
-                            <div className="text-xs font-bold text-foreground truncate">
+                            <div className="text-xs font-semibold text-foreground truncate">
                               {account.display_name}
                             </div>
                             <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
@@ -247,9 +247,9 @@ export function ChannelsClient({
       </div>
 
       {/* Grid of Connect Buttons */}
-      <div className="card p-6 border border-border/70 bg-gradient-to-b from-card to-card/90 shadow-md space-y-4">
+      <div className="card p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary" />
             <span>Connect New Channel</span>
           </h3>
@@ -269,7 +269,7 @@ export function ChannelsClient({
                 type="button"
                 disabled={!targetBrandId || isConnecting}
                 onClick={() => targetBrandId && handleConnect(item.platform, targetBrandId)}
-                className="p-4 rounded-2xl border border-border/70 bg-panel/60 hover:bg-panel hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col items-center justify-center gap-2 text-center group disabled:opacity-50"
+                className="panel !p-4 hover:bg-fill-secondary transition-colors flex flex-col items-center justify-center gap-2 text-center group disabled:opacity-50"
               >
                 <PlatformBadge platform={item.platform} size="md" />
                 <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">

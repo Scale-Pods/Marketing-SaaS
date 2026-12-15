@@ -29,13 +29,13 @@ export default async function SettingsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl mx-auto mb-6">
         <Link
           href="/settings/team"
-          className="card p-6 hover:border-primary/50 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-4 group bg-gradient-to-b from-card to-card/90"
+          className="card p-6 flex items-start gap-4 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/25 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-inner shrink-0">
+          <div className="panel w-11 h-11 !p-0 flex items-center justify-center text-primary shrink-0">
             <Users className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
               <span>Team & access</span>
               <span className="text-xs">&rarr;</span>
             </h3>
@@ -46,13 +46,13 @@ export default async function SettingsPage() {
         </Link>
         <Link
           href="/settings/platform"
-          className="card p-6 hover:border-secondary/50 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-4 group bg-gradient-to-b from-card to-card/90"
+          className="card p-6 flex items-start gap-4 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-secondary/20 to-secondary/5 border border-secondary/25 flex items-center justify-center text-secondary group-hover:scale-110 transition-transform shadow-inner shrink-0">
+          <div className="panel w-11 h-11 !p-0 flex items-center justify-center text-secondary shrink-0">
             <Activity className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground group-hover:text-secondary transition-colors flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground group-hover:text-secondary transition-colors flex items-center gap-1.5">
               <span>Platform status</span>
               <span className="text-xs">&rarr;</span>
             </h3>
@@ -63,13 +63,13 @@ export default async function SettingsPage() {
         </Link>
         <Link
           href="/settings/billing"
-          className="card p-6 hover:border-primary/50 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-4 group bg-gradient-to-b from-card to-card/90"
+          className="card p-6 flex items-start gap-4 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/25 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-inner shrink-0">
+          <div className="panel w-11 h-11 !p-0 flex items-center justify-center text-primary shrink-0">
             <CreditCard className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
               <span>Credits &amp; billing</span>
               <span className="text-xs">&rarr;</span>
             </h3>
@@ -80,13 +80,13 @@ export default async function SettingsPage() {
         </Link>
         <Link
           href="/settings/notifications"
-          className="card p-6 hover:border-primary/50 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-4 group bg-gradient-to-b from-card to-card/90"
+          className="card p-6 flex items-start gap-4 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/25 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-inner shrink-0">
+          <div className="panel w-11 h-11 !p-0 flex items-center justify-center text-primary shrink-0">
             <Bell className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
               <span>Notifications</span>
               <span className="text-xs">&rarr;</span>
             </h3>
@@ -97,13 +97,13 @@ export default async function SettingsPage() {
         </Link>
         <Link
           href="/settings/security"
-          className="card p-6 hover:border-primary/50 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-4 group bg-gradient-to-b from-card to-card/90"
+          className="card p-6 flex items-start gap-4 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/25 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-inner shrink-0">
+          <div className="panel w-11 h-11 !p-0 flex items-center justify-center text-primary shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
               <span>Security &amp; audit log</span>
               <span className="text-xs">&rarr;</span>
             </h3>
@@ -114,13 +114,13 @@ export default async function SettingsPage() {
         </Link>
         <Link
           href="/settings/data"
-          className="card p-6 hover:border-primary/50 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-4 group bg-gradient-to-b from-card to-card/90"
+          className="card p-6 flex items-start gap-4 group"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/25 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-inner shrink-0">
+          <div className="panel w-11 h-11 !p-0 flex items-center justify-center text-primary shrink-0">
             <Database className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
               <span>Your data</span>
               <span className="text-xs">&rarr;</span>
             </h3>

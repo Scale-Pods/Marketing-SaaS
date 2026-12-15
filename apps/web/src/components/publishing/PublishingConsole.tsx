@@ -116,7 +116,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
   return (
     <div className="space-y-6">
       {openPostMissing && (
-        <p role="alert" className="rounded-xl border border-glass-border bg-panel/60 p-3 text-xs text-muted-foreground">
+        <p role="alert" className="panel !p-3 text-xs text-muted-foreground">
           That post is no longer here. It may have been deleted, or it belongs to another workspace.
         </p>
       )}
@@ -125,17 +125,17 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
       {ready.length > 0 && (
         <section aria-labelledby="ready-heading" className="space-y-3">
           <div>
-            <h2 id="ready-heading" className="text-sm font-bold text-foreground">
+            <h2 id="ready-heading" className="text-sm font-semibold text-foreground">
               Ready to publish
             </h2>
             <p className="text-xs text-muted-foreground">{approvalRequired ? "Approved posts that are not scheduled yet." : "Finished posts that are not scheduled yet."}</p>
           </div>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {ready.map((r) => (
-              <li key={r.id} className="card flex flex-col justify-between gap-3 border border-border/60 p-4">
+              <li key={r.id} className="card flex flex-col justify-between gap-3 p-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-bold text-foreground">{r.title}</span>
+                    <span className="truncate text-xs font-semibold text-foreground">{r.title}</span>
                     <Badge tone={r.status === "approved" ? "green" : "blue"} className="capitalize">
                       {r.status}
                     </Badge>
@@ -153,8 +153,8 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
       )}
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-3">
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-panel border border-border/60 overflow-x-auto max-w-full">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
+        <div className="flex items-center gap-1.5 panel !p-1 overflow-x-auto max-w-full">
           {(
             [
               { key: "all", label: "All", count: counts.all },
@@ -171,7 +171,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                 onClick={() => setActiveTab(tab.key)}
                 className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                   isActive
-                    ? "bg-primary text-background shadow-sm"
+                    ? "bg-primary text-ctaText"
                     : "text-muted-foreground hover:text-foreground hover:bg-fill-tertiary"
                 }`}
               >
@@ -179,7 +179,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] ${
                     isActive
-                      ? "bg-background/20 text-background"
+                      ? "bg-black/15 text-ctaText"
                       : "bg-fill-secondary text-muted-foreground"
                   }`}
                 >
@@ -240,14 +240,14 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                   setWhen("");
                   setSelectedPost(post);
                 }}
-                className="card p-5 hover:border-primary/40 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between group space-y-4 bg-gradient-to-b from-card to-card/90"
+                className="card p-5 cursor-pointer flex flex-col justify-between group space-y-4"
               >
                 <div className="space-y-3.5">
                   {/* Top Bar: Platform & Status */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <PlatformBadge platform={post.account?.platform || "linkedin"} size="sm" />
-                      <span className="text-xs font-bold text-foreground truncate">
+                      <span className="text-xs font-semibold text-foreground truncate">
                         {post.account?.display_name || "Channel"}
                       </span>
                     </div>
@@ -255,7 +255,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                   </div>
 
                   {/* Image Placeholder */}
-                  <div className="w-full h-36 rounded-xl bg-panel/70 border border-border/70 flex items-center justify-center text-muted-foreground relative overflow-hidden group-hover:border-primary/30 transition-all shadow-inner">
+                  <div className="w-full h-36 panel !p-0 flex items-center justify-center text-muted-foreground relative overflow-hidden">
                     {hasMedia ? (
                       <div className="flex items-center gap-2 text-xs text-foreground font-medium">
                         <ImageIcon className="w-5 h-5 text-primary" />
@@ -276,7 +276,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                 </div>
 
                 {/* Footer Time & Error hint */}
-                <div className="pt-2.5 border-t border-border/40 flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                <div className="pt-2.5 flex items-center justify-between text-[11px] text-muted-foreground font-mono">
                   <div className="flex items-center gap-1.5 font-sans">
                     <Clock className="w-3.5 h-3.5 text-muted-foreground/70" />
                     <span>{mounted ? formattedTime : ""}</span>
@@ -307,14 +307,14 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
         >
           <div className="space-y-5 pt-2">
             {/* Header info */}
-            <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-panel/60 border border-border/60">
+            <div className="flex items-center justify-between gap-3 panel !p-3.5">
               <div className="flex items-center gap-2.5">
                 <PlatformBadge
                   platform={selectedPost.account?.platform || "linkedin"}
                   size="md"
                 />
                 <div>
-                  <div className="text-xs font-bold text-foreground">
+                  <div className="text-xs font-semibold text-foreground">
                     {selectedPost.account?.display_name || "Connected Channel"}
                   </div>
                   <div className="text-[10px] text-muted-foreground capitalize">
@@ -328,8 +328,8 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
 
             {/* Error Message if failed */}
             {selectedPost.status === "failed" && (
-              <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs space-y-1.5">
-                <div className="flex items-center gap-1.5 font-bold text-sm">
+              <div className="panel !bg-destructive/10 !p-4 text-destructive text-xs space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold text-sm">
                   <AlertCircle className="w-4 h-4" />
                   <span>Delivery Failure Reason</span>
                 </div>
@@ -343,7 +343,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
 
             {/* Why a post came off the schedule */}
             {selectedPost.status !== "failed" && selectedPost.last_error_message && (
-              <p role="note" className="flex items-start gap-1.5 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
+              <p role="note" className="flex items-start gap-1.5 panel !bg-destructive/10 !p-3 text-xs text-destructive">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 {selectedPost.last_error_message}
               </p>
@@ -354,14 +354,14 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
               <div className="text-xs font-semibold text-muted-foreground mb-1.5">
                 Caption
               </div>
-              <div className="p-4 rounded-xl border border-border/60 bg-panel text-xs text-foreground whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
+              <div className="panel !p-4 text-xs text-foreground whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
                 {selectedPost.caption || "No caption text"}
               </div>
             </div>
 
             {/* Live Link if post_url exists */}
             {selectedPost.post_url && (
-              <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-between gap-3">
+              <div className="panel !bg-primary/10 !p-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Live on platform</span>
@@ -379,7 +379,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
             )}
 
             {/* Actions for different states */}
-            <div className="space-y-3 border-t border-border/40 pt-4">
+            <div className="space-y-3 pt-2">
               <div className="text-xs text-muted-foreground">
                 {selectedPost.scheduled_for
                   ? `Scheduled: ${new Date(selectedPost.scheduled_for).toLocaleString()}`
@@ -402,14 +402,14 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                       type="datetime-local"
                       value={when}
                       onChange={(e) => setWhen(e.target.value)}
-                      className="min-h-[40px] rounded-xl border border-border bg-panel px-3 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="input font-mono !text-xs"
                     />
                   </label>
                   <button
                     type="button"
                     disabled={actionPending || !when}
                     onClick={() => handleSchedule(selectedPost.id)}
-                    className="btn-ghost inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border px-3.5 text-xs disabled:opacity-50"
+                    className="btn-ghost min-h-[40px] !px-3.5 text-xs disabled:opacity-50"
                   >
                     <Calendar className="h-3.5 w-3.5 text-secondary" />
                     {selectedPost.status === "scheduled" ? "Reschedule" : "Schedule"}
@@ -447,7 +447,7 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                     type="button"
                     disabled={actionPending}
                     onClick={() => void run(() => cancelPostAction({ id: selectedPost.id }), "The post has been canceled.")}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-destructive/20 px-3.5 text-xs text-destructive hover:bg-destructive/10"
+                    className="btn-ghost min-h-[40px] !px-3.5 text-xs !text-destructive hover:!bg-destructive/10"
                   >
                     <XCircle className="h-3.5 w-3.5" />
                     Cancel post

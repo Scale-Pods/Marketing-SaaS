@@ -23,7 +23,7 @@ export function PlatformBarChart({ data }: { data: PlatformMetricPoint[] }) {
   return (
     <Card className="space-y-4 p-5">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           Engagement by platform
         </h2>
         <BarChart3 className="h-4 w-4 text-primary" />
@@ -85,7 +85,7 @@ export function TrendLineChart({ data }: { data: TrendMetricPoint[] }) {
   return (
     <Card className="space-y-4 p-5">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           Trend over time
           <span className="ml-2 text-[11px] font-normal text-muted-foreground">by the day each post went out</span>
         </h2>

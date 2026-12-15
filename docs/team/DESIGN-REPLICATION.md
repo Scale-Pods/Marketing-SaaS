@@ -120,3 +120,11 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
 - **Video Studio: done 2026-12-15, not yet committed.** Shared input style, panel option and style tiles with a green ring when
   chosen, panel storyboard shots and cost note, flat on/off toggles, glass cost dialog. Checked the first step in dark; storyboard,
   player and cost dialog not seen (making one costs credits).
+- **Creative Review: done 2026-12-15, not yet committed.** Filter bar uses the shared input style; review cards, the bulk-action
+  bar, the preview modal's post mock-up, note boxes, attachment rows and comment inputs use the glass styles. Checked the filter
+  bar and empty state in dark; cards and the preview modal not seen (no content to review locally).
+- **Calendar, Publishing, Analytics and Settings: done 2026-12-15, not yet committed.** Calendar: glass controls and grid, flat
+  status chips. Publishing: panel tabs and cards, ghost buttons, shared input. Analytics: shared inputs, panel rows and drawer
+  tiles. Settings: hub cards with panel icon boxes, plus Channels, Billing plan picker, Notifications, Team access matrix, Audit
+  log and Your data. Checked Calendar, Publishing (with data), Analytics, Settings hub, Notifications, Billing and Channels in
+  dark; the post drawer, Team, Audit log and Your data pages not seen.

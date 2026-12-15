@@ -107,11 +107,11 @@ export function AccessMatrix({
     <Card className="mt-6 space-y-5 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary">
+          <div className="panel flex h-10 w-10 flex-shrink-0 items-center justify-center !p-0 text-primary">
             <Shield className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-foreground">
+            <h2 className="text-base font-semibold text-foreground">
               Feature access matrix
             </h2>
             <p className="text-xs text-muted-foreground">
@@ -127,7 +127,7 @@ export function AccessMatrix({
             <span
               key={l.value}
               title={l.hint}
-              className="rounded-full border border-glass-border bg-fill-tertiary/60 px-2.5 py-1"
+              className="panel !rounded-full !px-2.5 !py-1"
             >
               <strong className="text-foreground">{l.label}:</strong>{" "}
               {l.hint.split(": ")[1]}
@@ -161,7 +161,7 @@ export function AccessMatrix({
 
           {/* Monthly credit cap row */}
           <div
-            className="grid items-center gap-3 rounded-xl border border-glass-border bg-panel/70 px-4 py-3 text-xs"
+            className="panel grid items-center gap-3 !px-4 !py-3 text-xs"
             style={{
               gridTemplateColumns: `minmax(180px, 1.2fr) repeat(${members.length}, minmax(150px, 1fr))`,
             }}
@@ -191,7 +191,7 @@ export function AccessMatrix({
                     }}
                     placeholder="Unlimited"
                     aria-label={`Monthly credit cap for ${m.name || m.email}`}
-                    className="min-h-[36px] w-28 rounded-lg border border-glass-border bg-background/60 px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="input w-28 !text-xs !min-h-[36px] !px-2.5 !py-1"
                   />
                 ) : (
                   <span className="text-muted-foreground">Unlimited</span>
@@ -204,7 +204,7 @@ export function AccessMatrix({
           {features.map((f) => (
             <div
               key={f.feature}
-              className="grid items-center gap-3 rounded-xl border border-glass-border bg-panel/50 px-4 py-2.5 text-xs transition-colors hover:bg-panel/80"
+              className="panel grid items-center gap-3 !px-4 !py-2.5 text-xs transition-colors hover:bg-fill-secondary"
               style={{
                 gridTemplateColumns: `minmax(180px, 1.2fr) repeat(${members.length}, minmax(150px, 1fr))`,
               }}
@@ -237,7 +237,7 @@ export function AccessMatrix({
                             e.target.value as FeatureLevelOption,
                           )
                         }
-                        className="min-h-[36px] w-full max-w-[160px] rounded-lg border border-glass-border bg-background/60 px-2.5 py-1 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="input w-full max-w-[160px] !text-xs !min-h-[36px] !px-2.5 !py-1"
                       >
                         {LEVELS.map((l) => (
                           <option key={l.value} value={l.value} title={l.hint}>
