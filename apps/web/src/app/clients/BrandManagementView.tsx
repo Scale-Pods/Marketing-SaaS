@@ -282,10 +282,10 @@ export function BrandManagementView({
       {statusMessage && (
         <div
           className={clsx(
-            "p-3.5 rounded-xl border text-xs flex items-center justify-between transition-all animate-in fade-in duration-200",
+            "panel !p-3.5 text-xs flex items-center justify-between animate-in fade-in duration-200",
             statusMessage.type === "success"
-              ? "bg-primary/10 border-primary/30 text-primary"
-              : "bg-destructive/10 border-destructive/30 text-destructive"
+              ? "!bg-primary/10 text-primary"
+              : "!bg-destructive/10 text-destructive"
           )}
         >
           <div className="flex items-center gap-2">
@@ -300,14 +300,14 @@ export function BrandManagementView({
       )}
 
       {/* Brand Top Bar & Switcher Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-gradient-to-r from-card via-card to-card/90 border border-border/80 shadow-md backdrop-blur-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 card p-4">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary/30 to-primary/10 border border-primary/35 text-primary flex items-center justify-center font-bold text-base shadow-sm ring-1 ring-primary/20 flex-shrink-0">
+          <div className="panel w-11 h-11 !p-0 text-primary flex items-center justify-center font-semibold text-base flex-shrink-0">
             {currentBrand.name.charAt(0).toUpperCase()}
           </div>
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="text-base font-bold text-foreground tracking-tight">
+              <span className="text-base font-semibold text-foreground tracking-tight">
                 {currentBrand.name}
               </span>
               <Badge tone="green">
@@ -328,7 +328,7 @@ export function BrandManagementView({
             <select
               value={currentBrand.id}
               onChange={(e) => switchBrandAction(e.target.value)}
-              className="px-3 py-1.5 rounded-xl border border-border/80 bg-panel text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary shadow-sm"
+              className="input !text-xs"
             >
               {brands.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -340,7 +340,7 @@ export function BrandManagementView({
 
           <button
             onClick={() => setShowNewBrandModal(true)}
-            className="btn-ghost text-xs px-3.5 py-2 flex items-center gap-1.5 border border-border/60 hover:border-primary/40 rounded-xl"
+            className="btn-ghost text-xs !px-3.5 !py-2 flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5 text-primary" />
             <span>Add Brand</span>
@@ -349,7 +349,7 @@ export function BrandManagementView({
       </div>
 
       {/* Tab Navigation Pill Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin border-b border-border/50">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
         {[
           { key: "profile", label: "Profile & Audience", icon: Building2 },
           { key: "kit", label: "Logo & Visual Kit", icon: Palette },
@@ -387,7 +387,7 @@ export function BrandManagementView({
           {activeTab === "profile" && (
             <Card className="space-y-5">
               <div>
-                <h2 className="text-base font-bold text-foreground">Business Profile & Target Audience</h2>
+                <h2 className="text-base font-semibold text-foreground">Business Profile & Target Audience</h2>
                 <p className="text-xs text-muted-foreground">
                   Foundational company knowledge that seeds all strategy, trend matching, and copy generation.
                 </p>
@@ -555,7 +555,7 @@ export function BrandManagementView({
           {activeTab === "kit" && (
             <Card className="space-y-5">
               <div>
-                <h2 className="text-base font-bold text-foreground">Visual Identity & Design Kit</h2>
+                <h2 className="text-base font-semibold text-foreground">Visual Identity & Design Kit</h2>
                 <p className="text-xs text-muted-foreground">
                   Custom colors, fonts, and assets applied automatically to all rendered graphics, carousels, and video clips.
                 </p>
@@ -584,7 +584,7 @@ export function BrandManagementView({
                 <div>
                   <label className="label mb-2 block font-semibold">6-Point Palette Swatches</label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    <div className="p-3 rounded-xl border border-border bg-panel space-y-1.5">
+                    <div className="panel !p-3 space-y-1.5">
                       <div className="text-[10px] font-semibold text-muted-foreground uppercase">Primary / CTA</div>
                       <div className="flex items-center gap-2">
                         <input
@@ -602,7 +602,7 @@ export function BrandManagementView({
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-xl border border-border bg-panel space-y-1.5">
+                    <div className="panel !p-3 space-y-1.5">
                       <div className="text-[10px] font-semibold text-muted-foreground uppercase">Secondary / Info</div>
                       <div className="flex items-center gap-2">
                         <input
@@ -620,7 +620,7 @@ export function BrandManagementView({
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-xl border border-border bg-panel space-y-1.5">
+                    <div className="panel !p-3 space-y-1.5">
                       <div className="text-[10px] font-semibold text-muted-foreground uppercase">Accent / Warm</div>
                       <div className="flex items-center gap-2">
                         <input
@@ -696,7 +696,7 @@ export function BrandManagementView({
           {activeTab === "voice" && (
             <Card className="space-y-5">
               <div>
-                <h2 className="text-base font-bold text-foreground">Brand Voice, Tone & Guardrails</h2>
+                <h2 className="text-base font-semibold text-foreground">Brand Voice, Tone & Guardrails</h2>
                 <p className="text-xs text-muted-foreground">
                   Define exact tone traits, prohibited words, approved calls to action, and hashtags.
                 </p>
@@ -804,7 +804,7 @@ export function BrandManagementView({
               <Card className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h2 className="text-base font-bold text-foreground">Approved Facts & Proof Points</h2>
+                    <h2 className="text-base font-semibold text-foreground">Approved Facts & Proof Points</h2>
                     <p className="text-xs text-muted-foreground">
                       Only verified claims in this repository may be cited by AI generation models.
                     </p>
@@ -815,7 +815,7 @@ export function BrandManagementView({
                   </Badge>
                 </div>
 
-                <label className="flex items-start gap-3 rounded-xl border border-border/80 bg-panel p-3.5 cursor-pointer">
+                <label className="panel flex items-start gap-3 !p-3.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={onlyCite}
@@ -831,7 +831,7 @@ export function BrandManagementView({
                 </label>
 
                 {/* Add new fact card */}
-                <form onSubmit={handleAddFact} className="p-3.5 rounded-xl bg-panel border border-border/80 space-y-3">
+                <form onSubmit={handleAddFact} className="panel !p-3.5 space-y-3">
                   <div className="text-xs font-semibold text-foreground">Add New Verified Fact</div>
                   <div>
                     <input
@@ -860,14 +860,14 @@ export function BrandManagementView({
                 {/* Facts List */}
                 <div className="space-y-2.5">
                   {facts.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-muted-foreground rounded-xl border border-dashed border-border">
+                    <div className="panel !p-8 text-center text-xs text-muted-foreground">
                       No approved facts added yet. Add verified statistics above to seed the AI fact-gate.
                     </div>
                   ) : (
                     facts.map((fact) => (
                       <div
                         key={fact.id}
-                        className="p-3.5 rounded-xl border border-border bg-panel flex items-start justify-between gap-3 group hover:border-primary/40 transition-colors"
+                        className="panel !p-3.5 flex items-start justify-between gap-3 group transition-colors"
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="text-xs font-semibold text-foreground flex items-center gap-2">
@@ -900,17 +900,17 @@ export function BrandManagementView({
             <Card className="space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-bold text-foreground">Content Pillars & Editorial Mix</h2>
+                  <h2 className="text-base font-semibold text-foreground">Content Pillars & Editorial Mix</h2>
                   <p className="text-xs text-muted-foreground">
                     Target mix of editorial themes for weekly content generation (Target: 100% total).
                   </p>
                 </div>
                 <span
                   className={clsx(
-                    "px-2.5 py-1 rounded-lg text-xs font-bold font-mono",
+                    "px-2.5 py-1 rounded-lg text-xs font-semibold font-mono",
                     totalPillarPct === 100
-                      ? "bg-primary/20 text-primary border border-primary/30"
-                      : "bg-destructive/20 text-destructive border border-destructive/30"
+                      ? "bg-primary/20 text-primary"
+                      : "bg-destructive/20 text-destructive"
                   )}
                 >
                   Total: {totalPillarPct}%
@@ -918,7 +918,7 @@ export function BrandManagementView({
               </div>
 
               {/* Add Pillar Form */}
-              <form onSubmit={handleAddPillar} className="p-3.5 rounded-xl bg-panel border border-border/80 space-y-3">
+              <form onSubmit={handleAddPillar} className="panel !p-3.5 space-y-3">
                 <div className="text-xs font-semibold text-foreground">Add Content Pillar</div>
                 <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-3">
                   <input
@@ -958,17 +958,17 @@ export function BrandManagementView({
               {/* Pillars List */}
               <div className="space-y-2.5">
                 {pillars.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-muted-foreground rounded-xl border border-dashed border-border">
+                  <div className="panel !p-8 text-center text-xs text-muted-foreground">
                     No custom pillars configured. Defaulting to standard HR / Sales / Ops / Marketing mix.
                   </div>
                 ) : (
                   pillars.map((pil) => (
                     <div
                       key={pil.id}
-                      className="p-3.5 rounded-xl border border-border bg-panel flex items-center justify-between gap-3"
+                      className="panel !p-3.5 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-foreground flex items-center gap-2">
+                        <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                           <span>{pil.name}</span>
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-fill-tertiary text-primary">
                             {pil.target_share_pct}%
@@ -995,14 +995,14 @@ export function BrandManagementView({
           {activeTab === "competitors" && (
             <Card className="space-y-5">
               <div>
-                <h2 className="text-base font-bold text-foreground">Competitor Intelligence Tracking</h2>
+                <h2 className="text-base font-semibold text-foreground">Competitor Intelligence Tracking</h2>
                 <p className="text-xs text-muted-foreground">
                   Track rival brands, social handles, and notes to feed comparative positioning and trend scanning.
                 </p>
               </div>
 
               {/* Add Competitor */}
-              <form onSubmit={handleAddCompetitor} className="p-3.5 rounded-xl bg-panel border border-border/80 space-y-3">
+              <form onSubmit={handleAddCompetitor} className="panel !p-3.5 space-y-3">
                 <div className="text-xs font-semibold text-foreground">Track New Competitor</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
@@ -1038,17 +1038,17 @@ export function BrandManagementView({
               {/* Competitors List */}
               <div className="space-y-2.5">
                 {competitors.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-muted-foreground rounded-xl border border-dashed border-border">
+                  <div className="panel !p-8 text-center text-xs text-muted-foreground">
                     No competitors listed yet. Add rival companies above.
                   </div>
                 ) : (
                   competitors.map((comp) => (
                     <div
                       key={comp.id}
-                      className="p-3.5 rounded-xl border border-border bg-panel flex items-center justify-between gap-3"
+                      className="panel !p-3.5 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-foreground flex items-center gap-2">
+                        <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                           <span>{comp.name}</span>
                           {comp.website_url && (
                             <a
@@ -1083,7 +1083,7 @@ export function BrandManagementView({
             <Card className="space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-bold text-foreground">Multi-Brand Management</h2>
+                  <h2 className="text-base font-semibold text-foreground">Multi-Brand Management</h2>
                   <p className="text-xs text-muted-foreground">
                     Switch between brands or add new client brands for your workspace.
                   </p>
@@ -1097,7 +1097,7 @@ export function BrandManagementView({
                 </button>
               </div>
 
-              <div className="p-3 rounded-xl border border-primary/20 bg-primary/10 text-xs flex items-center justify-between">
+              <div className="p-3 panel !bg-primary/10 text-xs flex items-center justify-between">
                 <span className="text-foreground">
                   Workspace Plan: <strong className="capitalize">{currentOrg.plan_id}</strong> · Currently using{" "}
                   <strong>{brands.length}</strong> brand(s).
@@ -1110,18 +1110,18 @@ export function BrandManagementView({
                   <div
                     key={b.id}
                     className={clsx(
-                      "p-4 rounded-xl border flex items-center justify-between gap-4 transition-all",
+                      "panel !p-4 flex items-center justify-between gap-4",
                       b.id === currentBrand.id
-                        ? "border-primary bg-primary/5 shadow-sm"
-                        : "border-border bg-panel hover:bg-panel/80"
+                        ? "ring-1 ring-primary/60 !bg-primary/10"
+                        : "hover:bg-fill-secondary"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-primary/20 border border-primary/30 text-primary flex items-center justify-center font-bold text-sm">
+                      <div className="w-9 h-9 rounded-xl bg-primary/20 text-primary flex items-center justify-center font-semibold text-sm">
                         {b.name.charAt(0).toUpperCase()}
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-foreground flex items-center gap-2">
+                        <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                           <span>{b.name}</span>
                           {b.id === currentBrand.id && (
                             <Badge tone="green">Current Active</Badge>
@@ -1154,7 +1154,7 @@ export function BrandManagementView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Eye className="w-4 h-4 text-primary" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Live Brand Preview
                 </h3>
               </div>
@@ -1181,11 +1181,11 @@ export function BrandManagementView({
             </div>
 
             {/* Post Card Render */}
-            <div className="p-4 rounded-2xl border border-border/80 bg-gradient-to-b from-card to-card/95 shadow-xl space-y-3.5 ring-1 ring-border/50">
+            <div className="card p-4 space-y-3.5">
               {/* Creator Header */}
               <div className="flex items-center gap-2.5">
                 <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shadow-sm flex-shrink-0 ring-2 ring-primary/30"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center font-semibold text-sm shadow-sm flex-shrink-0 ring-2 ring-primary/30"
                   style={{
                     backgroundColor: primaryColor,
                     color: "#0B1A08",
@@ -1194,7 +1194,7 @@ export function BrandManagementView({
                   {currentBrand.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-foreground truncate">{currentBrand.name}</div>
+                  <div className="text-xs font-semibold text-foreground truncate">{currentBrand.name}</div>
                   <div className="text-[10px] text-muted-foreground truncate">
                     {initialProfile?.tagline || "Autonomous Marketing OS"} · 1h
                   </div>
@@ -1210,7 +1210,7 @@ export function BrandManagementView({
                   Most marketing teams spend 15+ hours every week juggling prompts, tools, and publishing queues.
                 </p>
                 {facts.length > 0 && (
-                  <p className="p-2.5 rounded-xl border border-primary/20 bg-primary/5 text-[11px] text-foreground font-medium">
+                  <p className="panel !p-2.5 !bg-primary/10 text-[11px] text-foreground font-medium">
                     ✨ <strong className="text-primary font-semibold">Verified Benchmark:</strong> {facts[0].statement}.
                   </p>
                 )}
@@ -1229,7 +1229,7 @@ export function BrandManagementView({
               >
                 <div className="flex items-center justify-between">
                   <span
-                    className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm"
+                    className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm"
                     style={{ backgroundColor: primaryColor, color: "#0B1A08" }}
                   >
                     Framework
@@ -1239,7 +1239,7 @@ export function BrandManagementView({
 
                 <div className="space-y-1">
                   <div
-                    className="text-lg font-bold tracking-tight text-white"
+                    className="text-lg font-semibold tracking-tight text-white"
                     style={{ fontFamily: headingFont === "Instrument Serif" ? "var(--font-instrument-serif)" : "sans-serif" }}
                   >
                     {pillars[0]?.name || "Autonomous Growth OS"}
@@ -1256,7 +1256,7 @@ export function BrandManagementView({
               </div>
 
               {/* CTA & Hashtags */}
-              <div className="space-y-1.5 pt-1 border-t border-border/50">
+              <div className="space-y-1.5 pt-1">
                 <div className="text-xs font-semibold text-primary">
                   👉 {ctasInput.split("\n")[0] || "Book a 15-min demo"}
                 </div>
@@ -1277,10 +1277,10 @@ export function BrandManagementView({
 
       {/* Modal: Create New Brand */}
       {showNewBrandModal && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-md p-6 rounded-2xl border border-glass-border bg-card shadow-2xl space-y-4">
+        <div className="fixed inset-0 modal-overlay z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="modal-panel w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-foreground">Add New Brand</h3>
+              <h3 className="text-base font-semibold text-foreground">Add New Brand</h3>
               <button
                 onClick={() => setShowNewBrandModal(false)}
                 className="text-muted-foreground hover:text-foreground text-sm"

@@ -119,8 +119,8 @@ export default async function NewBrandPage() {
           subtitle={`Add an isolated brand to ${activeOrg.name}. Each brand holds its own profile, visual kit, voice guardrails, and verified facts.`}
         />
 
-        <Card className="space-y-5 border-border/80 shadow-lg">
-          <div className="p-3.5 rounded-xl border border-primary/25 bg-gradient-to-r from-primary/15 to-primary/5 text-xs flex items-center justify-between">
+        <Card className="space-y-5">
+          <div className="panel !p-3.5 !bg-primary/10 text-xs flex items-center justify-between">
             <span className="text-foreground">
               Current Plan: <strong className="capitalize">{activeOrg.plan_id}</strong> · Brands active:{" "}
               <strong>{brands.length}</strong>
@@ -144,7 +144,7 @@ export default async function NewBrandPage() {
             </div>
 
             <div className="pt-3 flex items-center justify-end gap-2.5">
-              <Link href="/clients" className="btn-ghost text-xs px-4 py-2 border border-border/60 hover:border-border rounded-xl">
+              <Link href="/clients" className="btn-ghost text-xs !px-4 !py-2">
                 Cancel
               </Link>
               <button type="submit" className="btn-primary text-xs px-5 py-2.5 flex items-center gap-2 shadow-sm">

@@ -223,7 +223,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
     return (
       <div role="status" className="card mx-auto max-w-lg space-y-3 p-8 text-center">
         <CheckCircle2 className="mx-auto h-8 w-8 text-primary" />
-        <h2 className="text-lg font-bold text-foreground">{done.title}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{done.title}</h2>
         <p className="text-sm text-muted-foreground">{done.detail}</p>
         <Link href={done.href} className="btn-primary inline-flex min-h-[40px] items-center rounded-xl px-5 text-sm">
           {done.linkLabel}
@@ -236,16 +236,16 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
     <div className="grid grid-cols-1 gap-8 pb-16 lg:grid-cols-[1.2fr_1fr]">
       <div className="space-y-6">
         {/* Channels */}
-        <fieldset className="card space-y-3 border border-border/60 p-5">
+        <fieldset className="card space-y-3 p-5">
           <legend className="sr-only">Channels</legend>
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">Channels</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground">Channels</h2>
             <Link href="/settings/channels" className="text-[11px] font-medium text-primary hover:underline">
               Manage channels
             </Link>
           </div>
           {accounts.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border/80 p-4 text-center text-xs text-muted-foreground">
+            <p className="panel !p-4 text-center text-xs text-muted-foreground">
               No channels connected for this brand.{" "}
               <Link href="/settings/channels" className="font-semibold text-primary hover:underline">
                 Connect a channel
@@ -263,14 +263,14 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                     aria-pressed={isSelected}
                     disabled={!usable}
                     onClick={() => setSelectedIds((prev) => (prev.includes(account.id) ? prev.filter((id) => id !== account.id) : [...prev, account.id]))}
-                    className={`flex items-center justify-between gap-2.5 rounded-2xl border p-3.5 text-left transition-colors disabled:opacity-50 ${
-                      isSelected ? "border-primary/60 bg-primary/10 ring-1 ring-primary/30" : "border-border/70 bg-panel/50 hover:border-border hover:bg-panel"
+                    className={`flex items-center justify-between gap-2.5 panel !p-3.5 text-left transition-colors disabled:opacity-50 ${
+                      isSelected ? "ring-1 ring-primary/60 !bg-primary/10" : "hover:bg-fill-secondary"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <PlatformBadge platform={account.platform} size="sm" />
                       <span className="min-w-0">
-                        <span className="block truncate text-xs font-bold text-foreground">{account.display_name}</span>
+                        <span className="block truncate text-xs font-semibold text-foreground">{account.display_name}</span>
                         {!usable && <span className="block text-[10px] text-muted-foreground">Reconnect to use</span>}
                       </span>
                     </span>
@@ -285,11 +285,11 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
         </fieldset>
 
         {/* Content */}
-        <div className="card space-y-3 border border-border/60 p-5">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">Post</h2>
+        <div className="card space-y-3 p-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground">Post</h2>
           {item ? (
             <>
-              <p className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/60 bg-panel p-3.5 text-sm leading-relaxed text-foreground">
+              <p className="panel max-h-72 overflow-y-auto whitespace-pre-wrap !p-3.5 text-sm leading-relaxed text-foreground">
                 {item.caption || "No text. This post is only its files."}
               </p>
               <p className="text-xs text-muted-foreground">
@@ -312,16 +312,16 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Write your post…"
-                className="w-full resize-y rounded-xl border border-border bg-panel p-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="input w-full resize-y text-sm leading-relaxed"
               />
-              <div className="space-y-2 border-t border-border/40 pt-2">
+              <div className="space-y-2 pt-2">
                 <label htmlFor="composer-hashtag" className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
                   <Hash className="h-3.5 w-3.5 text-primary" />
                   Hashtags
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {hashtags.map((tag) => (
-                    <span key={tag} className="inline-flex items-center gap-1 rounded-lg border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs text-primary">
+                    <span key={tag} className="inline-flex items-center gap-1 rounded-lg bg-primary/15 px-2.5 py-1 text-xs text-primary">
                       {tag}
                       <button type="button" aria-label={`Remove ${tag}`} onClick={() => setHashtags((prev) => prev.filter((t) => t !== tag))} className="hover:text-foreground">
                         <X className="h-3 w-3" />
@@ -342,12 +342,12 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                     }}
                     onBlur={addHashtag}
                     placeholder="Type a tag, press Enter"
-                    className="min-w-[160px] rounded-lg border border-border bg-panel px-2.5 py-1 text-xs text-foreground placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary/40"
+                    className="input min-w-[160px] !text-xs"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-border/40 pt-2">
+              <div className="space-y-2 pt-2">
                 <div className="flex flex-wrap gap-2">
                   {PICKERS.map((picker) => (
                     <button
@@ -355,7 +355,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                       type="button"
                       disabled={busy || uploads.length >= MAX_FILES}
                       onClick={() => pickFile(picker)}
-                      className="btn-ghost inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border px-3 text-xs disabled:opacity-50"
+                      className="btn-ghost min-h-[40px] !px-3 text-xs disabled:opacity-50"
                     >
                       <picker.Icon className="h-3.5 w-3.5 text-primary" />
                       {picker.label}
@@ -367,7 +367,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                 {uploads.length > 0 && (
                   <ul className="space-y-1.5">
                     {uploads.map((u) => (
-                      <li key={u.assetId} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-panel p-2 text-xs">
+                      <li key={u.assetId} className="panel flex items-center justify-between gap-2 !p-2 text-xs">
                         <span className="flex min-w-0 items-center gap-2">
                           <Paperclip className="h-3.5 w-3.5 shrink-0 text-primary" />
                           <span className="truncate font-medium text-foreground">{u.name}</span>
@@ -389,12 +389,12 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
           )}
 
           {checks.length > 0 && (
-            <div className="space-y-2 rounded-xl border border-glass-border bg-fill-quaternary p-3">
+            <div className="panel space-y-2 !p-3">
               <ul className="flex flex-wrap gap-2">
                 {checks.map((c) => (
-                  <li key={c.account.id} className="flex items-center justify-between gap-1.5 rounded-lg border border-border/60 bg-panel p-2 text-[11px] text-foreground">
+                  <li key={c.account.id} className="panel flex items-center justify-between gap-1.5 !p-2 text-[11px] text-foreground">
                     <span className="whitespace-nowrap">{PLATFORM_LIMITS[c.account.platform as PlatformKey]?.label ?? c.account.platform}</span>
-                    <span className={`shrink-0 font-mono ${caption.length > c.max ? "font-bold text-destructive" : ""}`}>
+                    <span className={`shrink-0 font-mono ${caption.length > c.max ? "font-semibold text-destructive" : ""}`}>
                       {caption.length} / {c.max.toLocaleString("en")}
                     </span>
                   </li>
@@ -414,17 +414,17 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
         </div>
 
         {/* Actions */}
-        <div className="card space-y-4 border border-border/60 p-5">
+        <div className="card space-y-4 p-5">
           {reviewFirst ? (
             <>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">Approval first</h2>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground">Approval first</h2>
               <p className="text-xs text-muted-foreground">
                 {canSelfApprove
                   ? "On your plan a post is approved before it is published. Nobody else can approve in this workspace, so you may approve your own; the history will say so."
                   : "On your plan a post is approved by someone else before it is published. After approval you choose the channels and time."}
               </p>
               <div className="flex flex-col gap-3 sm:flex-row">
-                <Button type="button" variant="ghost" disabled={busy || !hasContent} onClick={() => sendToReview("save")} className="min-h-[40px] rounded-xl border border-border px-5 text-xs">
+                <Button type="button" variant="ghost" disabled={busy || !hasContent} onClick={() => sendToReview("save")} className="min-h-[40px] !px-5 text-xs">
                   Save for later
                 </Button>
                 {canSelfApprove ? (
@@ -444,9 +444,9 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
             </>
           ) : (
             <>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">When</h2>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground">When</h2>
               {item?.blockedReason && (
-                <p role="note" className="flex items-start gap-1.5 rounded-xl border border-border/60 bg-fill-tertiary/50 p-3 text-xs text-muted-foreground">
+                <p role="note" className="panel flex items-start gap-1.5 !p-3 text-xs text-muted-foreground">
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>
                     {item.blockedReason}{" "}
@@ -473,17 +473,17 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                   min={minTime}
                   value={when}
                   onChange={(e) => setWhen(e.target.value)}
-                  className={`w-full rounded-xl border bg-panel px-3.5 py-2.5 font-mono text-xs text-foreground focus:outline-none focus:ring-2 ${
-                    tooSoon ? "border-destructive focus:ring-destructive/40" : "border-border focus:ring-primary/40"
+                  className={`input w-full font-mono !text-xs ${
+                    tooSoon ? "ring-2 ring-destructive/60" : ""
                   }`}
                 />
                 {tooSoon && <p className="text-[11px] text-destructive">Choose a time at least 5 minutes from now.</p>}
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
-                <Button type="button" variant="ghost" disabled={!canSaveDraft} onClick={() => publish("draft")} className="min-h-[40px] rounded-xl border border-border px-5 text-xs disabled:opacity-50">
+                <Button type="button" variant="ghost" disabled={!canSaveDraft} onClick={() => publish("draft")} className="min-h-[40px] !px-5 text-xs disabled:opacity-50">
                   Save draft
                 </Button>
-                <Button type="button" variant="ghost" disabled={!canSend} onClick={() => publish("now")} className="min-h-[40px] rounded-xl border border-border px-5 text-xs disabled:opacity-50">
+                <Button type="button" variant="ghost" disabled={!canSend} onClick={() => publish("now")} className="min-h-[40px] !px-5 text-xs disabled:opacity-50">
                   Post now
                 </Button>
                 <Button type="button" loading={isPending} disabled={!canSend || !when || tooSoon} onClick={() => publish("schedule")} className="min-h-[40px] rounded-xl px-5 text-xs disabled:opacity-50 sm:flex-1">
@@ -497,20 +497,20 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
 
       {/* Preview */}
       <div className="space-y-4">
-        <h2 className="text-sm font-bold text-foreground">Preview</h2>
+        <h2 className="text-sm font-semibold text-foreground">Preview</h2>
         {selected.length === 0 ? (
-          <p className="card border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground">Select a channel to preview your post.</p>
+          <p className="card p-8 text-center text-xs text-muted-foreground">Select a channel to preview your post.</p>
         ) : (
           selected.map((account) => (
-            <div key={account.id} className="card space-y-3 border border-border/70 p-5">
-              <div className="flex items-center gap-2.5 border-b border-border/40 pb-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">{brandName.slice(0, 2).toUpperCase()}</span>
-                <span className="text-xs font-bold text-foreground">{account.display_name}</span>
+            <div key={account.id} className="card space-y-3 p-5">
+              <div className="flex items-center gap-2.5 pb-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{brandName.slice(0, 2).toUpperCase()}</span>
+                <span className="text-xs font-semibold text-foreground">{account.display_name}</span>
                 <PlatformBadge platform={account.platform} size="sm" />
               </div>
               <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">{caption || <span className="italic text-muted-foreground/60">Your text appears here.</span>}</p>
               {media[0] && (
-                <div className="relative overflow-hidden rounded-xl border border-border/60 bg-panel">
+                <div className="panel relative overflow-hidden">
                   {media[0].kind === "image" && media[0].url ? (
                     <img src={media[0].url} alt="First attached file" className="max-h-80 w-full object-cover" />
                   ) : media[0].kind === "video" && media[0].url ? (

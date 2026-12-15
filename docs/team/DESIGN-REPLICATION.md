@@ -128,3 +128,7 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
   tiles. Settings: hub cards with panel icon boxes, plus Channels, Billing plan picker, Notifications, Team access matrix, Audit
   log and Your data. Checked Calendar, Publishing (with data), Analytics, Settings hub, Notifications, Billing and Channels in
   dark; the post drawer, Team, Audit log and Your data pages not seen.
+- **Business, Post Composer and Content Factory: done 2026-12-15, not yet committed.** Business (brand management): glass header
+  and brand card, panel rows for facts, pillars and competitors, glass Add brand dialog. Composer: panel channel picker, shared
+  inputs, flat buttons, preview cards. Content Factory: panel filter chips and tiles, ghost buttons, glass Make-this-week panel.
+  Checked Business, Content library and the Composer in dark; the other Business tabs, dialogs and the library cards not seen.

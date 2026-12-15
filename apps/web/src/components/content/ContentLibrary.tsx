@@ -61,7 +61,7 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
               className={`min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 statusFilter === st
                   ? "bg-primary text-ctaText"
-                  : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                  : "panel text-muted-foreground hover:text-foreground"
               }`}
             >
               {st.replace("_", " ")}
@@ -79,7 +79,7 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
               className={`min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 typeFilter === t
                   ? "bg-primary text-ctaText"
-                  : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                  : "panel text-muted-foreground hover:text-foreground"
               }`}
             >
               {t}
@@ -112,10 +112,10 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
             return (
               <Card
                 key={item.id}
-                className="group flex flex-col justify-between gap-0 overflow-hidden bg-gradient-to-b from-card to-card/90 p-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg"
+                className="group flex flex-col justify-between gap-0 overflow-hidden p-0"
               >
                 {item.type === "caption" ? (
-                  <div className="flex h-48 flex-col justify-between border-b border-border/50 bg-gradient-to-br from-fill-tertiary via-card to-primary/5 p-5">
+                  <div className="flex h-48 flex-col justify-between p-5">
                     <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                       <FileText className="h-4 w-4" />
                       <span>Caption post</span>
@@ -125,7 +125,7 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
                     </p>
                   </div>
                 ) : imgUrl ? (
-                  <div className="h-48 overflow-hidden border-b border-border/50 bg-fill-tertiary">
+                  <div className="h-48 overflow-hidden bg-fill-tertiary">
                     <img
                       src={imgUrl}
                       alt={item.title ?? "Generated content"}
@@ -133,7 +133,7 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
                     />
                   </div>
                 ) : (
-                  <div className="flex h-48 items-center justify-center border-b border-border/50 bg-gradient-to-br from-fill-tertiary to-card text-muted-foreground">
+                  <div className="flex h-48 items-center justify-center text-muted-foreground">
                     {item.type === "carousel" ? (
                       <Layers className="h-8 w-8" />
                     ) : (
@@ -171,7 +171,7 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
                   {canOfferPublishing(item.status, item.approved_at, approvalRequired) && (
                     <Link
                       href={`/publishing/new?item=${item.id}`}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="btn-ghost min-h-[40px] !px-3 text-xs hover:!text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <Send className="h-3.5 w-3.5" />
                       Schedule
