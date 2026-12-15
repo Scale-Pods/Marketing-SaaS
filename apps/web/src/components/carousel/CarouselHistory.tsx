@@ -44,7 +44,7 @@ export function CarouselHistory({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-bold tracking-tight text-foreground">
+        <h2 className="text-base font-medium tracking-tight text-foreground">
           Recent carousels ({carousels.length})
         </h2>
         <span className="text-xs text-muted-foreground">Click to reopen</span>
@@ -66,14 +66,12 @@ export function CarouselHistory({
               className="group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl"
             >
               <Card
-                className={`flex h-full flex-col justify-between gap-3 bg-gradient-to-b from-card to-card/90 p-4 transition-all duration-200 ${
-                  selected
-                    ? "border-primary ring-1 ring-primary/40 shadow-md"
-                    : "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+                className={`flex h-full flex-col justify-between gap-3 p-4 ${
+                  selected ? "ring-1 ring-primary/60" : ""
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-fill-tertiary">
+                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden panel !p-0">
                     {thumbUrl ? (
                       <img
                         src={thumbUrl}
@@ -94,7 +92,7 @@ export function CarouselHistory({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 pt-2.5 text-xs">
                   <Badge tone={meta.tone}>{meta.label}</Badge>
                   <span className="text-muted-foreground">
                     {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}

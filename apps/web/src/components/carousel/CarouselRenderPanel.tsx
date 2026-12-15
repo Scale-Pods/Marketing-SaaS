@@ -93,14 +93,14 @@ export function CarouselRenderPanel({
     : undefined;
 
   return (
-    <Card className="space-y-6 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-4">
+    <Card className="space-y-6 p-5 sm:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
         <div className="flex items-start gap-3.5">
-          <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-inner">
+          <div className="panel flex h-11 w-11 flex-shrink-0 items-center justify-center !p-0 text-primary">
             <Play className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold tracking-tight text-foreground">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
               3. Render &amp; export
             </h2>
             <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
@@ -113,7 +113,7 @@ export function CarouselRenderPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="flex min-h-[52px] items-center gap-2.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2.5 text-xs">
+        <label className="flex min-h-[52px] items-center gap-2.5 panel ring-1 ring-primary/60 !bg-primary/10 !px-3.5 !py-2.5 text-xs">
           <input type="checkbox" checked disabled className="h-4 w-4 accent-primary" />
           <div>
             <p className="font-semibold text-foreground">Images (PNG)</p>
@@ -121,7 +121,7 @@ export function CarouselRenderPanel({
           </div>
         </label>
 
-        <label className="flex min-h-[52px] cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs hover:bg-fill-tertiary">
+        <label className="flex min-h-[52px] cursor-pointer items-center gap-2.5 panel !px-3.5 !py-2.5 text-xs hover:bg-fill-secondary">
           <input
             type="checkbox"
             checked={exportPdf}
@@ -135,7 +135,7 @@ export function CarouselRenderPanel({
           </div>
         </label>
 
-        <label className="flex min-h-[52px] cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs hover:bg-fill-tertiary">
+        <label className="flex min-h-[52px] cursor-pointer items-center gap-2.5 panel !px-3.5 !py-2.5 text-xs hover:bg-fill-secondary">
           <input
             type="checkbox"
             checked={exportMp4}
@@ -151,7 +151,7 @@ export function CarouselRenderPanel({
       </div>
 
       {carousel.status === "rendering" && carousel.progress && (
-        <div className="rounded-xl border border-border/60 bg-fill-tertiary p-3.5 text-xs">
+        <div className="panel !p-3.5 text-xs">
           <div className="flex items-center justify-between font-semibold text-foreground">
             <span>{carousel.progress.stage ?? "Rendering slides…"}</span>
             <span>
@@ -179,7 +179,7 @@ export function CarouselRenderPanel({
             href={pdfUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:bg-fill-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="btn-ghost min-h-[40px] !px-4 !py-2 text-xs"
           >
             <Download className="h-4 w-4 text-primary" />
             Download PDF
@@ -188,7 +188,7 @@ export function CarouselRenderPanel({
       </div>
 
       {carousel.status === "done" && renderedSlides.length > 0 && (
-        <div className="space-y-4 border-t border-border/50 pt-5">
+        <div className="space-y-4 pt-2">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {renderedSlides.map((sl) => {
               const thumbUrl = signedUrls[sl.thumb_path] ?? signedUrls[sl.png_path];
@@ -198,7 +198,7 @@ export function CarouselRenderPanel({
               return (
                 <div
                   key={sl.idx}
-                  className="overflow-hidden rounded-2xl border border-border bg-background"
+                  className="panel overflow-hidden !p-0"
                 >
                   {thumbUrl ? (
                     <button
@@ -248,7 +248,7 @@ export function CarouselRenderPanel({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             {savedContentId ? (
               <Link
                 href="/content"
