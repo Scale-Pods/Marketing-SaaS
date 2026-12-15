@@ -191,7 +191,7 @@ export function OnboardingWizard({
   ];
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between p-4 sm:p-8 selection:bg-primary/20 selection:text-primary relative overflow-hidden">
+    <div className="min-h-screen text-foreground flex flex-col justify-between p-4 sm:p-8 selection:bg-primary/20 selection:text-primary relative overflow-hidden">
       {/* Ambient background glow */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-primary/10 blur-[130px] rounded-full pointer-events-none -z-10" />
 

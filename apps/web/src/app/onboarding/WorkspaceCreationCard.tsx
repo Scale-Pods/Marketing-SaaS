@@ -62,7 +62,7 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+    <div className="min-h-screen flex items-center justify-center p-4 ">
       <div className="w-full max-w-lg p-8 rounded-2xl border border-border bg-card shadow-2xl backdrop-blur-sm">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary mb-4 border border-primary/20">

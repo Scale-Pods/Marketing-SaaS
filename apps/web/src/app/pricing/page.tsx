@@ -29,7 +29,7 @@ async function loadPublicPlans() {
 export default async function PricingPage() {
   const plans = await loadPublicPlans();
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
+    <div className="min-h-screen flex flex-col text-foreground">
       <LandingNav />
       <main className="flex-1">
         <PublicPricingView plans={plans} />

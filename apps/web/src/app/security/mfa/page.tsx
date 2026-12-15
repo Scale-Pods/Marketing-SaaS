@@ -16,7 +16,7 @@ export default async function MfaPage() {
   if (aal?.currentLevel === "aal2") redirect("/dashboard");
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4 bg-background">
+    <main className="min-h-screen flex items-center justify-center p-4 ">
       <div className="w-full max-w-md p-8 rounded-2xl border border-border bg-card shadow-2xl space-y-4">
         <h1 className="text-2xl font-bold tracking-tight">Two-factor authentication</h1>
         <p className="text-sm text-muted-foreground">

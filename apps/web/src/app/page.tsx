@@ -6,7 +6,7 @@ import { LandingFooter } from "@/components/landing/LandingFooter";
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground transition-colors selection:bg-primary/20 selection:text-primary">
+    <div className="min-h-screen flex flex-col text-foreground transition-colors selection:bg-primary/20 selection:text-primary">
       <LandingNav />
       <main className="flex-1">
         <LandingHero />

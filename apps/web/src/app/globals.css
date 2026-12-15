@@ -2,47 +2,117 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+   ScalePods Growth OS: design system.
+   Frosted "liquid glass" surfaces on the brand palette. Replicated from the internal
+   ScalePods Growth OS tool (see docs/team/DESIGN-REPLICATION.md).
+   Fonts are self-hosted from /public/fonts (OFL): Inter for text, Instrument Serif italic
+   for the accent word in hero headings.
+   ========================================================================== */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Inter-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Inter-Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/Inter-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/Inter-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/Inter-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/InstrumentSerif-Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/InstrumentSerif-Regular.woff2") format("woff2");
+}
+
+/* --- Tokens: dark (default), "cyber navy" ------------------------------------ */
 :root {
   color-scheme: dark;
   --bg-page: #04070D;
-  --bg-card: #090D15;
-  --bg-panel: #0E1320;
-  --bg-layer3: #161D2E;
+  --bg-card: #080A0E;
+  --bg-panel: #10131C;
+  --bg-layer3: #191D2A;
   --accent-green: #B1D997;
   --accent-blue: #63A5E7;
   --accent-orange: #CC6B49;
   --alt-bg-green: #0B1A08;
 
   --bg-page-rgb: 4 7 13;
-  --bg-card-rgb: 9 13 21;
-  --bg-panel-rgb: 14 19 32;
+  --bg-card-rgb: 8 10 14;
+  --bg-panel-rgb: 16 19 28;
   --accent-green-rgb: 177 217 151;
   --accent-blue-rgb: 99 165 231;
   --accent-orange-rgb: 204 107 73;
   --alt-bg-green-rgb: 11 26 8;
 
   --text-primary-rgb: 255 255 255;
-  --text-primary: rgba(255, 255, 255, 0.94);
-  --text-secondary: rgba(255, 255, 255, 0.65);
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-secondary: rgba(255, 255, 255, 0.62);
   --text-muted: rgba(255, 255, 255, 0.42);
   --text-quaternary: rgba(255, 255, 255, 0.18);
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --fill-primary: rgba(255, 255, 255, 0.12);
-  --fill-secondary: rgba(255, 255, 255, 0.08);
-  --fill-tertiary: rgba(255, 255, 255, 0.05);
-  --fill-quaternary: rgba(255, 255, 255, 0.03);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --fill-primary: rgba(255, 255, 255, 0.14);
+  --fill-secondary: rgba(255, 255, 255, 0.1);
+  --fill-tertiary: rgba(255, 255, 255, 0.07);
+  --fill-quaternary: rgba(255, 255, 255, 0.045);
 
-  --glass-fill: rgba(10, 14, 22, 0.78);
-  --glass-fill-hover: rgba(16, 22, 34, 0.85);
-  --glass-blur: blur(28px) saturate(180%);
-  --glass-blur-lg: blur(48px) saturate(190%);
+  /* Liquid glass material */
+  --glass-fill: rgba(8, 10, 14, 0.72);
+  --glass-fill-hover: rgba(16, 19, 28, 0.8);
+  --glass-blur: blur(40px) saturate(180%);
+  --glass-blur-lg: blur(60px) saturate(180%);
   --glass-border: rgba(255, 255, 255, 0.09);
-  --glass-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --glass-shadow-hover: 0 12px 32px -4px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.16),
+    0 8px 16px rgba(0, 0, 0, 0.22),
+    0 24px 48px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --glass-shadow-hover:
+    0 4px 8px rgba(0, 0, 0, 0.18),
+    0 16px 32px rgba(0, 0, 0, 0.26),
+    0 40px 72px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 
-  --cta-text: #050E04;
-  --grid-line: rgba(177, 217, 151, 0.025);
+  --cta-text: #0B1A08;
+  --grid-line: rgba(177, 217, 151, 0.03);
+  --ambient-1: rgba(177, 217, 151, 0.26);
+  --ambient-2: rgba(99, 165, 231, 0.2);
 
   /* Tailwind mapping variables */
   --background: var(--bg-page);
@@ -59,6 +129,9 @@
   --destructive: var(--accent-orange);
 }
 
+/* --- Tokens: light, "mint alabaster" ------------------------------------------
+   Accents are the darker, text-safe greens and blues (kept from the SaaS build).
+   Whether to switch to the brand kit's #8FBC6A / #408CD6 is an open decision. */
 [data-theme="light"] {
   color-scheme: light;
   --bg-page: #F7FAF6;
@@ -90,14 +163,24 @@
   --fill-tertiary: rgba(10, 15, 22, 0.035);
   --fill-quaternary: rgba(10, 15, 22, 0.02);
 
-  --glass-fill: rgba(255, 255, 255, 0.92);
-  --glass-fill-hover: rgba(255, 255, 255, 0.98);
+  --glass-fill: rgba(255, 255, 255, 0.8);
+  --glass-fill-hover: rgba(255, 255, 255, 0.92);
   --glass-border: rgba(10, 15, 22, 0.09);
-  --glass-shadow: 0 1px 3px rgba(10, 15, 22, 0.04), 0 6px 18px -3px rgba(10, 15, 22, 0.06), inset 0 1px 0 rgba(255, 255, 255, 1);
-  --glass-shadow-hover: 0 3px 8px rgba(10, 15, 22, 0.05), 0 14px 28px -4px rgba(10, 15, 22, 0.09), inset 0 1px 0 rgba(255, 255, 255, 1);
+  --glass-shadow:
+    0 1px 2px rgba(10, 15, 22, 0.04),
+    0 4px 8px rgba(10, 15, 22, 0.06),
+    0 16px 32px rgba(10, 15, 22, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  --glass-shadow-hover:
+    0 2px 4px rgba(10, 15, 22, 0.06),
+    0 8px 16px rgba(10, 15, 22, 0.09),
+    0 28px 48px rgba(10, 15, 22, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 
   --cta-text: #FFFFFF;
   --grid-line: rgba(55, 99, 30, 0.04);
+  --ambient-1: rgba(143, 188, 106, 0.16);
+  --ambient-2: rgba(64, 140, 214, 0.13);
 
   --background: var(--bg-page);
   --foreground: var(--text-primary);
@@ -113,273 +196,358 @@
   --destructive: var(--accent-orange);
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgb(var(--accent-green-rgb) / 0.05), transparent 70%),
-    radial-gradient(circle at 95% 95%, rgb(var(--accent-blue-rgb) / 0.03), transparent 40%);
-  background-attachment: fixed;
+@layer base {
+  * {
+    border-color: var(--border-subtle);
+  }
+  html {
+    background-color: var(--background);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background-color: var(--background);
+    /* Ambient glow field: four large soft blobs of sage and blue behind every page. Shape
+       (radial-gradient) and placement (size / position) are separate so the positions can
+       drift slowly (see ambientDrift). Colours come from the theme tokens, so light mode
+       is handled too. Full-page wrappers must not paint their own solid background. */
+    background-image:
+      radial-gradient(ellipse closest-side, var(--ambient-1) 0%, transparent 70%),
+      radial-gradient(ellipse closest-side, var(--ambient-2) 0%, transparent 70%),
+      radial-gradient(ellipse closest-side, var(--ambient-2) 0%, transparent 70%),
+      radial-gradient(ellipse closest-side, var(--ambient-1) 0%, transparent 70%);
+    background-size: 140vw 80vh, 80vw 60vh, 65vw 55vh, 70vw 60vh;
+    background-position: 15% -5%, 85% 95%, 92% 8%, 25% 90%;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    color: var(--foreground);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+    font-weight: 400;
+    letter-spacing: -0.011em;
+    min-height: 100vh;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 700;
+    letter-spacing: -0.022em;
+    line-height: 1.21;
+  }
+  ::selection {
+    background: var(--accent-green);
+    color: var(--alt-bg-green);
+  }
+  /* macOS-style scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--fill-secondary);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--fill-primary);
+  }
 }
 
-/* Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-subtle);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--fill-primary);
+@layer components {
+  /* Floating card: no hard border, depth comes from blur, an inner outline and shadow. */
+  .card {
+    background: var(--glass-fill);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: none;
+    border-radius: 20px;
+    outline: 1px solid var(--glass-border);
+    outline-offset: -1px;
+    box-shadow: var(--glass-shadow);
+    isolation: isolate;
+    transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease;
+  }
+  a.card:hover,
+  button.card:hover,
+  .card[data-hover]:hover {
+    transform: translateY(-2px) scale(1.002);
+    box-shadow: var(--glass-shadow-hover);
+  }
+
+  /* Nested surface: a recessed frosted well, not a floating card. */
+  .panel {
+    background: var(--fill-tertiary);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: none;
+    border-radius: 14px;
+    outline: 1px solid var(--glass-border);
+    outline-offset: -1px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  /* Hero or ambient surface (auth panels, full-bleed heroes). */
+  .glass {
+    background: var(--glass-fill);
+    backdrop-filter: var(--glass-blur-lg);
+    -webkit-backdrop-filter: var(--glass-blur-lg);
+    outline: 1px solid var(--glass-border);
+    outline-offset: -1px;
+    box-shadow: var(--glass-shadow);
+  }
+
+  /* Badge: soft tint, no border, small radius, sentence case. */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 7px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    text-transform: capitalize;
+    background: rgb(var(--accent-green-rgb) / 0.15);
+    color: var(--accent-green);
+  }
+  .badge-blue {
+    background: rgb(var(--accent-blue-rgb) / 0.15);
+    color: var(--accent-blue);
+  }
+  .badge-orange {
+    background: rgb(var(--accent-orange-rgb) / 0.15);
+    color: var(--accent-orange);
+  }
+  .badge-grey {
+    background: var(--fill-tertiary);
+    color: var(--text-secondary);
+  }
+
+  /* Primary button: flat accent fill, press physics. */
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.625rem 1.125rem;
+    border-radius: 10px;
+    background: var(--accent-green);
+    color: var(--cta-text);
+    font-weight: 600;
+    font-size: 0.875rem;
+    letter-spacing: -0.011em;
+    transition: opacity 150ms ease, transform 100ms ease;
+  }
+  .btn-primary:hover {
+    opacity: 0.88;
+  }
+  .btn-primary:active {
+    transform: scale(0.97);
+    opacity: 0.78;
+  }
+  .btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.625rem 1.125rem;
+    border-radius: 10px;
+    background: var(--fill-tertiary);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    color: var(--text-primary);
+    border: none;
+    outline: 1px solid var(--glass-border);
+    outline-offset: -1px;
+    font-weight: 500;
+    font-size: 0.875rem;
+    letter-spacing: -0.011em;
+    transition: background 150ms ease, transform 100ms ease;
+  }
+  .btn-ghost:hover {
+    background: var(--fill-secondary);
+  }
+  .btn-ghost:active {
+    transform: scale(0.97);
+  }
+  .btn-ghost:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .input {
+    width: 100%;
+    padding: 0.625rem 0.875rem;
+    border-radius: 10px;
+    background: var(--fill-quaternary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.9375rem;
+    letter-spacing: -0.011em;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .input::placeholder {
+    color: var(--text-quaternary);
+  }
+  .input:focus {
+    outline: none;
+    border-color: var(--accent-green);
+    box-shadow: 0 0 0 3px rgb(var(--accent-green-rgb) / 0.22);
+  }
+  /* Native select popup: colour-scheme handles most browsers, this is the explicit fallback. */
+  select.input option {
+    background: var(--bg-card);
+    color: var(--text-primary);
+  }
+  .label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    letter-spacing: -0.006em;
+  }
+
+  /* Italic serif accent word inside hero headings. */
+  .accent-serif {
+    font-family: "Instrument Serif", Georgia, serif;
+    font-style: italic;
+    font-weight: 400;
+    color: var(--accent-green);
+    letter-spacing: 0;
+  }
+
+  /* Sidebar: frosted rail with a hairline separator. */
+  .sidebar {
+    background: var(--glass-fill-hover);
+    backdrop-filter: var(--glass-blur-lg);
+    -webkit-backdrop-filter: var(--glass-blur-lg);
+    border-right: 1px solid var(--border-subtle);
+    transition: width 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 9px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.011em;
+    color: var(--text-secondary);
+    transition: background 130ms ease, color 130ms ease;
+  }
+  .nav-item:hover {
+    background: var(--fill-tertiary);
+    color: var(--text-primary);
+  }
+  .nav-item.active {
+    background: var(--accent-green);
+    color: var(--cta-text);
+    font-weight: 600;
+  }
+
+  /* Modal: glass sheet with a spring entry. */
+  .modal-overlay {
+    background: rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .modal-panel {
+    background: var(--glass-fill);
+    backdrop-filter: var(--glass-blur-lg);
+    -webkit-backdrop-filter: var(--glass-blur-lg);
+    border-radius: 28px;
+    outline: 1px solid var(--glass-border);
+    outline-offset: -1px;
+    box-shadow:
+      0 8px 16px rgba(0, 0, 0, 0.18),
+      0 32px 64px rgba(0, 0, 0, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    animation: modalEntry 320ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  /* Metric tile ambient glow: set --tile-accent inline per tile. */
+  .metric-tile {
+    position: relative;
+    overflow: hidden;
+  }
+  .metric-tile::before {
+    content: "";
+    position: absolute;
+    top: -40px;
+    right: -40px;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: var(--tile-accent, var(--accent-green));
+    opacity: 0.14;
+    filter: blur(40px);
+    pointer-events: none;
+    transition: opacity 250ms ease;
+  }
+  .metric-tile:hover::before {
+    opacity: 0.22;
+  }
+
+  /* Faint circuit grid overlay for hero panels. */
+  .grid-overlay {
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  /* Recharts: no axis lines, faint dashed grid only. */
+  .chart-clean .recharts-cartesian-axis-line,
+  .chart-clean .recharts-cartesian-axis-tick-line {
+    display: none;
+  }
+  .chart-clean .recharts-cartesian-grid-horizontal line,
+  .chart-clean .recharts-cartesian-grid-vertical line {
+    stroke: var(--border-subtle);
+    stroke-width: 0.5;
+    stroke-dasharray: 3 6;
+  }
 }
 
-/* Reference App Core Utilities */
-.card {
-  background: var(--glass-fill);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border-radius: 20px;
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-  isolation: isolate;
-  transition: transform 0.2s cubic-bezier(.34, 1.56, .64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+@keyframes modalEntry {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
-a.card:hover, button.card:hover, .card[data-hover]:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--glass-shadow-hover);
-  border-color: rgb(var(--accent-green-rgb) / 0.35);
+/* Slow ambient drift for the background glow: a barely perceptible 90 s cycle so the app
+   reads as quietly alive. It alternates, so there is no jump at the seam. Off for people who
+   ask for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  body {
+    animation: ambientDrift 90s ease-in-out infinite alternate;
+  }
 }
-
-.panel {
-  background: var(--fill-tertiary);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-radius: 14px;
-  border: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.65rem;
-  border-radius: 9999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  background: rgb(var(--accent-green-rgb) / 0.12);
-  color: var(--accent-green);
-  border: 1px solid rgb(var(--accent-green-rgb) / 0.25);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-
-.badge-blue {
-  background: rgb(var(--accent-blue-rgb) / 0.12);
-  color: var(--accent-blue);
-  border: 1px solid rgb(var(--accent-blue-rgb) / 0.25);
-}
-
-.badge-orange {
-  background: rgb(var(--accent-orange-rgb) / 0.12);
-  color: var(--accent-orange);
-  border: 1px solid rgb(var(--accent-orange-rgb) / 0.25);
-}
-
-.badge-grey {
-  background: var(--fill-tertiary);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.625rem 1.25rem;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgb(var(--accent-green-rgb)), rgb(var(--accent-green-rgb) / 0.88));
-  color: var(--cta-text);
-  font-weight: 600;
-  font-size: 0.875rem;
-  letter-spacing: -0.011em;
-  box-shadow: 0 2px 8px -1px rgb(var(--accent-green-rgb) / 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-[data-theme="light"] .btn-primary {
-  background: linear-gradient(135deg, #37631E, #2B4E17);
-  color: #FFFFFF;
-  box-shadow: 0 2px 8px -1px rgba(55, 99, 30, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-
-.btn-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px -2px rgb(var(--accent-green-rgb) / 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  opacity: 0.96;
-}
-
-.btn-primary:active {
-  transform: translateY(0.5px) scale(0.98);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.btn-primary:disabled {
-  opacity: 0.45;
-  transform: none;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-
-.btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.625rem 1.25rem;
-  border-radius: 12px;
-  background: var(--fill-tertiary);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-  color: var(--text-primary);
-  border: 1px solid var(--glass-border);
-  font-weight: 500;
-  font-size: 0.875rem;
-  letter-spacing: -0.011em;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.btn-ghost:hover {
-  background: var(--fill-secondary);
-  border-color: rgb(var(--accent-green-rgb) / 0.3);
-  transform: translateY(-1px);
-  color: var(--text-primary);
-}
-
-.btn-ghost:active {
-  transform: translateY(0.5px) scale(0.98);
-}
-
-.btn-ghost:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.input {
-  width: 100%;
-  padding: 0.625rem 0.875rem;
-  border-radius: 12px;
-  background: var(--fill-quaternary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
-  font-size: 0.875rem;
-  letter-spacing: -0.011em;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
-}
-
-.input:focus {
-  outline: none;
-  background: var(--fill-tertiary);
-  border-color: var(--accent-green);
-  box-shadow: 0 0 0 3px rgb(var(--accent-green-rgb) / 0.18);
-}
-
-.label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
-}
-
-.accent-serif {
-  font-family: "Instrument Serif", Georgia, serif;
-  font-style: italic;
-  font-weight: 400;
-  color: var(--accent-green);
-  letter-spacing: 0;
-}
-
-.sidebar {
-  background: var(--glass-fill);
-  backdrop-filter: var(--glass-blur-lg);
-  -webkit-backdrop-filter: var(--glass-blur-lg);
-  border-right: 1px solid var(--glass-border);
-  transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.55rem 0.85rem;
-  border-radius: 11px;
-  font-size: 0.85rem;
-  font-weight: 500;
-  letter-spacing: -0.011em;
-  color: var(--text-secondary);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.nav-item:hover {
-  background: var(--fill-tertiary);
-  color: var(--text-primary);
-  transform: translateX(2px);
-}
-
-.nav-item.active {
-  background: linear-gradient(135deg, rgb(var(--accent-green-rgb)), rgb(var(--accent-green-rgb) / 0.85));
-  color: var(--cta-text);
-  font-weight: 600;
-  box-shadow: 0 2px 10px -2px rgb(var(--accent-green-rgb) / 0.35);
-  transform: none;
-}
-
-[data-theme="light"] .nav-item.active {
-  background: linear-gradient(135deg, #37631E, #2B4E17);
-  color: #FFFFFF;
-  box-shadow: 0 2px 10px -2px rgba(55, 99, 30, 0.35);
-}
-
-.metric-tile {
-  position: relative;
-  overflow: hidden;
-  border-radius: 20px;
-}
-
-.metric-tile:before {
-  content: "";
-  position: absolute;
-  top: -30px;
-  right: -30px;
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  background: var(--tile-accent, var(--accent-green));
-  opacity: 0.12;
-  filter: blur(36px);
-  pointer-events: none;
-  transition: opacity 0.25s ease;
-}
-
-.metric-tile:hover:before {
-  opacity: 0.2;
-}
-
-.grid-overlay {
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 32px 32px;
+@keyframes ambientDrift {
+  0% {
+    background-position: 15% -5%, 85% 95%, 92% 8%, 25% 90%;
+  }
+  50% {
+    background-position: 22% 3%, 78% 87%, 82% 16%, 33% 82%;
+  }
+  100% {
+    background-position: 15% -5%, 85% 95%, 92% 8%, 25% 90%;
+  }
 }

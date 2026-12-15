@@ -11,7 +11,7 @@ interface LegalPageLayoutProps {
 
 export function LegalPageLayout({ title, headings }: LegalPageLayoutProps) {
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
+    <div className="min-h-screen flex flex-col text-foreground">
       <LandingNav />
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-12 sm:px-6">
         <div
