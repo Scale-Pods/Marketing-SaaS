@@ -138,3 +138,7 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
 - **Intelligence, Blog, Board and User Manual: done 2026-12-15, not yet committed.** Blog and Board share the "coming soon" card
   (glass, panel icon box and feature list); Intelligence uses the shared input and panel tabs; the manual's section cards,
   page links and badges are flat panels. Checked Blog, Intelligence and the manual in dark; Board uses the same card as Blog.
+- **Public pages: done 2026-12-15, not yet committed.** Landing (nav, hero, seven-step loop, feature cards, footer), pricing, help,
+  legal layout, cookie banner and the invite page: flat panels and glass cards, no hover lift, no borders or heavy shadows,
+  titles at semibold. Checked landing, pricing and help in dark; legal pages and the invite page not opened. All planned and
+  extra app screens are now restyled except login, sign-up and reset, which wait on the three open decisions.

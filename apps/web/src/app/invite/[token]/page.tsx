@@ -14,7 +14,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <main className="min-h-screen flex items-center justify-center p-6">
       <div className="panel max-w-md w-full space-y-4 p-8">
-        <h1 className="text-2xl font-bold">You have been invited</h1>
+        <h1 className="text-2xl font-semibold">You have been invited</h1>
         <p className="text-sm text-muted-foreground">
           Accept to join the workspace. You must be signed in with the email address the invitation was sent to, and
           that email must be verified.

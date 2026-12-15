@@ -87,7 +87,7 @@ function HelpContent() {
     <div className="mx-auto max-w-4xl space-y-10 px-4 py-12 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-3xl font-extrabold tracking-tight text-foreground">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
             Help &amp; <span className="accent-serif text-primary">getting started</span>
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -108,7 +108,7 @@ function HelpContent() {
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <BookOpen className="h-5 w-5 text-primary" />
-          <h2 className="text-lg font-bold text-foreground">
+          <h2 className="text-lg font-semibold text-foreground">
             Getting started in 15 minutes
           </h2>
         </div>
@@ -116,8 +116,8 @@ function HelpContent() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {GETTING_STARTED_STEPS.map((step) => (
             <Link key={step.title} href={step.href} className="block">
-              <Card className="h-full space-y-1.5 p-5 transition-colors hover:border-primary/40">
-                <h3 className="text-sm font-bold text-foreground">
+              <Card className="h-full space-y-1.5 p-5 transition-colors">
+                <h3 className="text-sm font-semibold text-foreground">
                   {step.title}
                 </h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
@@ -132,7 +132,7 @@ function HelpContent() {
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <HelpCircle className="h-5 w-5 text-primary" />
-          <h2 className="text-lg font-bold text-foreground">
+          <h2 className="text-lg font-semibold text-foreground">
             Frequently asked questions
           </h2>
         </div>
@@ -141,7 +141,7 @@ function HelpContent() {
           {FAQS.map((item) => (
             <details
               key={item.q}
-              className="group rounded-xl border border-glass-border bg-panel/60 p-4 text-xs"
+              className="panel group !p-4 text-xs"
             >
               <summary className="cursor-pointer font-semibold text-foreground">
                 {item.q}
@@ -171,7 +171,7 @@ function HelpContent() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
-              className="min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full"
             />
           </div>
 
@@ -186,7 +186,7 @@ function HelpContent() {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Tell us what is working well or what we should improve…"
-              className="w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full"
             />
           </div>
 

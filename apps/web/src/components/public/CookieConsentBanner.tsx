@@ -33,11 +33,11 @@ export function CookieConsentBanner() {
     <div
       role="region"
       aria-label="Cookie consent"
-      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-3xl rounded-2xl border border-glass-border bg-card/95 p-4 shadow-2xl backdrop-blur-xl sm:p-5"
+      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-3xl card p-4 sm:p-5"
     >
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-glass-border bg-fill-tertiary text-primary">
+          <div className="panel mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center text-primary">
             <Cookie className="h-4 w-4" />
           </div>
           <div className="space-y-1 text-xs">
@@ -55,7 +55,7 @@ export function CookieConsentBanner() {
           <button
             type="button"
             onClick={() => choose("essential")}
-            className="min-h-[40px] rounded-xl border border-glass-border bg-panel px-4 py-2 text-xs font-semibold text-foreground hover:bg-fill-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="panel min-h-[40px] !px-4 !py-2 text-xs font-semibold text-foreground hover:bg-fill-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Decline non-essential
           </button>

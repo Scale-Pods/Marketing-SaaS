@@ -16,13 +16,13 @@ export function LegalPageLayout({ title, headings }: LegalPageLayoutProps) {
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-12 sm:px-6">
         <div
           role="note"
-          className="flex items-center gap-2.5 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-xs font-semibold text-primary"
+          className="flex items-center gap-2.5 panel !bg-primary/10 px-4 py-3 text-xs font-semibold text-primary"
         >
           <AlertCircle className="h-4 w-4 flex-shrink-0" />
           <span>Draft: to be reviewed by our lawyer</span>
         </div>
 
-        <h1 className="text-3xl font-extrabold tracking-tight text-foreground">
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground">
           {title}
         </h1>
 
@@ -30,7 +30,7 @@ export function LegalPageLayout({ title, headings }: LegalPageLayoutProps) {
           {headings.map((h, idx) => (
             <div
               key={h}
-              className="border-b border-glass-border pb-3 last:border-b-0 last:pb-0"
+              className="pb-3 last:border-b-0 last:pb-0"
             >
               <h2 className="text-sm font-semibold text-foreground">
                 {idx + 1}. {h}

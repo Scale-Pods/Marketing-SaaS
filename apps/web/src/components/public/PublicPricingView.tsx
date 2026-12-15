@@ -14,7 +14,7 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-14 sm:px-6 lg:px-8">
       <div className="space-y-4 text-center">
         <Badge tone="blue">Simple, credit-based plans</Badge>
-        <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-5xl">
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-5xl">
           Pricing built for{" "}
           <span className="accent-serif text-primary">growing teams</span>
         </h1>
@@ -24,7 +24,7 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
 
         <div className="flex justify-center pt-2">
           <div
-            className="inline-flex items-center gap-1 rounded-xl border border-glass-border bg-card p-1"
+            className="inline-flex items-center gap-1 panel !p-1"
             role="group"
             aria-label="Billing interval"
           >
@@ -67,12 +67,12 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
             <Card
               key={plan.id}
               className={`flex flex-col justify-between gap-6 p-6 ${
-                recommended ? "border-primary ring-1 ring-primary/30" : ""
+                recommended ? "ring-1 ring-primary/60" : ""
               }`}
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-foreground">
+                  <h2 className="text-lg font-semibold text-foreground">
                     {plan.name}
                   </h2>
                   {recommended && (
@@ -86,7 +86,7 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
                 <p className="text-xs text-muted-foreground">{plan.tagline}</p>
 
                 <div>
-                  <span className="text-3xl font-extrabold text-foreground">
+                  <span className="text-3xl font-semibold text-foreground">
                     {formatMoney(price, plan.currency)}
                   </span>
                   <span className="text-xs text-muted-foreground">
@@ -98,7 +98,7 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
                   </p>
                 </div>
 
-                <ul className="space-y-2.5 border-t border-glass-border pt-4">
+                <ul className="space-y-2.5 pt-4">
                   {plan.features.map((feat) => (
                     <li
                       key={feat}
@@ -116,7 +116,7 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
                 className={`inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-opacity ${
                   recommended
                     ? "bg-primary text-ctaText hover:opacity-90"
-                    : "border border-glass-border bg-panel text-foreground hover:bg-fill-tertiary"
+                    : "panel text-foreground hover:bg-fill-secondary"
                 }`}
               >
                 <span>Get started</span>

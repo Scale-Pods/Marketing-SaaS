@@ -4,17 +4,17 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 
 export function LandingNav() {
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-xl">
+    <header className="sticky top-0 z-50 w-full bg-background/60 backdrop-blur-xl">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}
         <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
+          <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
             <Sparkles className="w-5 h-5" />
           </div>
           <div className="flex flex-col">
-            <span className="font-bold text-sm tracking-tight text-foreground flex items-center gap-1.5">
+            <span className="font-semibold text-sm tracking-tight text-foreground flex items-center gap-1.5">
               ScalePods
-              <span className="text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-primary/15 text-primary border border-primary/20">
+              <span className="text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-primary/15 text-primary">
                 OS
               </span>
             </span>
@@ -46,7 +46,7 @@ export function LandingNav() {
           </Link>
           <Link
             href="/signup"
-            className="btn-primary inline-flex items-center justify-center gap-1.5 text-xs md:text-sm font-medium px-4 py-2 rounded-xl shadow-sm hover:opacity-90 transition-opacity"
+            className="btn-primary inline-flex items-center justify-center gap-1.5 text-xs md:text-sm font-medium !px-4 !py-2"
           >
             <span>Create workspace</span>
             <ArrowRight className="w-3.5 h-3.5" />

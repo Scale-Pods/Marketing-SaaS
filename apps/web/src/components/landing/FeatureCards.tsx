@@ -51,15 +51,15 @@ const FEATURES: FeatureCardProps[] = [
 
 export function FeatureCards() {
   return (
-    <section id="features" className="py-20 md:py-28 border-t border-border/40 bg-card/20 relative">
+    <section id="features" className="py-20 md:py-28 bg-card/20 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-16">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-primary/25 bg-primary/10 text-primary text-xs font-medium mb-3">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/15 text-primary text-xs font-medium mb-3">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Built For Scale</span>
           </div>
-          <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-foreground">
+          <h2 className="text-3xl md:text-4xl font-semibold tracking-tight text-foreground">
             Architected for <span className="accent-serif italic font-normal text-primary">enterprise velocity</span>
           </h2>
           <p className="text-sm md:text-base text-muted-foreground mt-3">
@@ -75,25 +75,25 @@ export function FeatureCards() {
               feature.tone === "blue"
                 ? "text-secondary border-secondary/30 bg-secondary/10"
                 : feature.tone === "orange"
-                ? "text-destructive border-destructive/30 bg-destructive/10"
-                : "text-primary border-primary/30 bg-primary/10";
+                ? "text-destructive bg-destructive/10"
+                : "text-primary bg-primary/10";
 
             return (
               <div
                 key={feature.title}
-                className="card p-8 flex flex-col justify-between hover:border-primary/40 hover:shadow-xl hover:-translate-y-1 transition-all duration-200 group bg-gradient-to-b from-card to-card/90"
+                className="card p-8 flex flex-col justify-between group"
               >
                 <div>
                   <div className="flex items-center justify-between mb-6">
-                    <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center shadow-inner ${accentColor}`}>
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${accentColor}`}>
                       <Icon className="w-6 h-6" />
                     </div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-panel text-muted-foreground border border-border/70">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 panel !rounded-full text-muted-foreground">
                       {feature.tag}
                     </span>
                   </div>
 
-                  <h3 className="text-xl font-bold text-foreground mb-3 group-hover:text-primary transition-colors">
+                  <h3 className="text-xl font-semibold text-foreground mb-3 group-hover:text-primary transition-colors">
                     {feature.title}
                   </h3>
 
@@ -102,10 +102,10 @@ export function FeatureCards() {
                   </p>
                 </div>
 
-                <ul className="space-y-3 pt-6 border-t border-border/40">
+                <ul className="space-y-3 pt-6">
                   {feature.highlights.map((highlight, idx) => (
                     <li key={idx} className="flex items-start gap-2.5 text-xs text-foreground/80">
-                      <div className="w-4 h-4 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0 mt-0.5 text-primary">
+                      <div className="w-4 h-4 rounded-full bg-primary/15 flex items-center justify-center shrink-0 mt-0.5 text-primary">
                         <Check className="w-3 h-3" />
                       </div>
                       <span>{highlight}</span>
