@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Sparkles, ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, Mail } from "lucide-react";
+import { ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, Mail } from "lucide-react";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthLayout } from "@/components/auth/AuthLayout";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -29,23 +29,12 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Ambient background glows */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[550px] h-[320px] bg-primary/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-10 right-1/4 w-[350px] h-[220px] bg-secondary/10 rounded-full blur-[120px] pointer-events-none" />
+    <AuthLayout>
 
-      {/* Floating Theme Toggle */}
-      <div className="absolute top-6 right-6 z-20">
-        <ThemeToggle />
-      </div>
-
-      <div className="w-full max-w-md p-8 md:p-10 rounded-3xl border border-glass-border bg-card/90 shadow-2xl backdrop-blur-xl relative z-10">
+      <div className="w-full max-w-sm">
         {/* Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-primary/20 via-primary/15 to-primary/30 text-primary mb-4 border border-primary/30 shadow-md ring-4 ring-primary/5">
-            <Sparkles className="w-7 h-7" />
-          </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-foreground">Forgot password</h1>
+        <div className="mb-8">
+          <h1 className="text-2xl font-semibold tracking-tighter text-foreground">Forgot password</h1>
           <p className="text-muted-foreground text-sm mt-1.5">
             Enter your work email and we&apos;ll send you a link to reset your password.
           </p>
@@ -53,7 +42,7 @@ export default function ForgotPasswordPage() {
 
         {/* Success or Error banners */}
         {error && (
-          <div className="mb-6 p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center gap-2">
+          <div className="mb-6 panel !p-3 !bg-destructive/10 text-destructive text-sm flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
@@ -61,7 +50,7 @@ export default function ForgotPasswordPage() {
 
         {success ? (
           <div className="space-y-6">
-            <div className="p-4 rounded-xl bg-primary/10 border border-primary/20 text-primary text-sm flex items-start gap-3">
+            <div className="panel !p-4 !bg-primary/10 text-primary text-sm flex items-start gap-3">
               <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div>
                 <div className="font-semibold text-foreground">Reset link dispatched</div>
@@ -73,7 +62,7 @@ export default function ForgotPasswordPage() {
 
             <Link
               href="/login"
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-panel text-foreground border border-border font-medium hover:bg-fill-secondary transition-colors text-sm"
+              className="btn-ghost w-full justify-center gap-2 !py-2.5 text-sm"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Return to sign in</span>
@@ -82,7 +71,7 @@ export default function ForgotPasswordPage() {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              <label className="label mb-1.5 block">
                 Work Email
               </label>
               <div className="relative">
@@ -94,7 +83,7 @@ export default function ForgotPasswordPage() {
                   required
                   autoComplete="email"
                   placeholder="name@company.com"
-                  className="w-full px-3.5 py-2.5 pl-10 rounded-xl border border-border bg-panel text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                  className="input w-full !pl-10"
                 />
                 <Mail className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -106,11 +95,11 @@ export default function ForgotPasswordPage() {
               <button
                 type="submit"
                 disabled={pending || !email}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-primary text-background font-medium hover:opacity-90 transition-opacity disabled:opacity-50 text-sm shadow-md"
+                className="btn-primary w-full justify-center gap-2 !py-2.5 disabled:opacity-50 text-sm"
               >
                 {pending ? (
                   <span className="inline-flex items-center gap-2">
-                    <span className="w-4 h-4 border-2 border-background border-t-transparent rounded-full animate-spin" />
+                    <span className="w-4 h-4 border-2 border-ctaText border-t-transparent rounded-full animate-spin" />
                     Sending link...
                   </span>
                 ) : (
@@ -121,7 +110,7 @@ export default function ForgotPasswordPage() {
               </button>
             </div>
 
-            <div className="mt-6 text-center text-xs text-muted-foreground pt-4 border-t border-border/40">
+            <div className="mt-6 text-center text-xs text-muted-foreground pt-4">
               Remember your password?{" "}
               <Link
                 href="/login"
@@ -133,6 +122,6 @@ export default function ForgotPasswordPage() {
           </form>
         )}
       </div>
-    </div>
+    </AuthLayout>
   );
 }

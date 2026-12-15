@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Lock, ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, Check, X } from "lucide-react";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, Check, X } from "lucide-react";
+import { AuthLayout } from "@/components/auth/AuthLayout";
 
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState("");
@@ -39,23 +39,12 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Ambient background glows */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[550px] h-[320px] bg-primary/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-10 right-1/4 w-[350px] h-[220px] bg-secondary/10 rounded-full blur-[120px] pointer-events-none" />
+    <AuthLayout>
 
-      {/* Floating Theme Toggle */}
-      <div className="absolute top-6 right-6 z-20">
-        <ThemeToggle />
-      </div>
-
-      <div className="w-full max-w-md p-8 md:p-10 rounded-3xl border border-glass-border bg-card/90 shadow-2xl backdrop-blur-xl relative z-10">
+      <div className="w-full max-w-sm">
         {/* Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-primary/20 via-primary/15 to-primary/30 text-primary mb-4 border border-primary/30 shadow-md ring-4 ring-primary/5">
-            <Lock className="w-7 h-7" />
-          </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-foreground">Set new password</h1>
+        <div className="mb-8">
+          <h1 className="text-2xl font-semibold tracking-tighter text-foreground">Set new password</h1>
           <p className="text-muted-foreground text-sm mt-1.5">
             Create a secure password for your Growth OS account.
           </p>
@@ -63,7 +52,7 @@ export default function ResetPasswordPage() {
 
         {/* Global Errors */}
         {error && (
-          <div className="mb-6 p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center gap-2">
+          <div className="mb-6 panel !p-3 !bg-destructive/10 text-destructive text-sm flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
@@ -71,7 +60,7 @@ export default function ResetPasswordPage() {
 
         {success ? (
           <div className="space-y-6">
-            <div className="p-4 rounded-xl bg-primary/10 border border-primary/20 text-primary text-sm flex items-start gap-3">
+            <div className="panel !p-4 !bg-primary/10 text-primary text-sm flex items-start gap-3">
               <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div>
                 <div className="font-semibold text-foreground">Password updated successfully</div>
@@ -83,7 +72,7 @@ export default function ResetPasswordPage() {
 
             <Link
               href="/login"
-              className="w-full btn-primary flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-medium shadow-md text-sm"
+              className="btn-primary w-full justify-center gap-2 !py-2.5 text-sm"
             >
               <span>Continue to sign in</span>
               <ArrowRight className="w-4 h-4" />
@@ -92,7 +81,7 @@ export default function ResetPasswordPage() {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              <label className="label mb-1.5 block">
                 New Password
               </label>
               <input
@@ -103,12 +92,12 @@ export default function ResetPasswordPage() {
                 required
                 autoComplete="new-password"
                 placeholder="••••••••••••"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-panel text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                className="input w-full"
               />
             </div>
 
             {/* Strength Requirements Hints */}
-            <div className="p-3 rounded-xl bg-panel/60 border border-border/50 space-y-1.5 text-xs">
+            <div className="panel !p-3 space-y-1.5 text-xs">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
                 Password requirements:
               </div>
@@ -145,7 +134,7 @@ export default function ResetPasswordPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              <label className="label mb-1.5 block">
                 Confirm New Password
               </label>
               <input
@@ -156,7 +145,7 @@ export default function ResetPasswordPage() {
                 required
                 autoComplete="new-password"
                 placeholder="••••••••••••"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-panel text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                className="input w-full"
               />
               {confirmPassword.length > 0 && !passwordsMatch && (
                 <div className="text-[11px] text-destructive mt-1">Passwords do not match</div>
@@ -167,11 +156,11 @@ export default function ResetPasswordPage() {
               <button
                 type="submit"
                 disabled={pending || !isFormValid}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-primary text-background font-medium hover:opacity-90 transition-opacity disabled:opacity-50 text-sm shadow-md"
+                className="btn-primary w-full justify-center gap-2 !py-2.5 disabled:opacity-50 text-sm"
               >
                 {pending ? (
                   <span className="inline-flex items-center gap-2">
-                    <span className="w-4 h-4 border-2 border-background border-t-transparent rounded-full animate-spin" />
+                    <span className="w-4 h-4 border-2 border-ctaText border-t-transparent rounded-full animate-spin" />
                     Updating password...
                   </span>
                 ) : (
@@ -182,7 +171,7 @@ export default function ResetPasswordPage() {
               </button>
             </div>
 
-            <div className="mt-6 text-center text-xs text-muted-foreground pt-4 border-t border-border/40">
+            <div className="mt-6 text-center text-xs text-muted-foreground pt-4">
               <Link
                 href="/login"
                 className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground font-medium transition-colors"
@@ -194,6 +183,6 @@ export default function ResetPasswordPage() {
           </form>
         )}
       </div>
-    </div>
+    </AuthLayout>
   );
 }

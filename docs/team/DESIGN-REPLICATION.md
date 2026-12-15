@@ -142,3 +142,9 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
   legal layout, cookie banner and the invite page: flat panels and glass cards, no hover lift, no borders or heavy shadows,
   titles at semibold. Checked landing, pricing and help in dark; legal pages and the invite page not opened. All planned and
   extra app screens are now restyled except login, sign-up and reset, which wait on the three open decisions.
+- **Login, sign-up, forgot and reset password: done 2026-12-15, not yet committed.** New `components/auth/AuthLayout.tsx`: brand panel
+  on the left (real logo, headline, three points; no video yet), the form on the right with the theme switch; on phones only the
+  form shows with a small logo. Forms use the shared input, label and button styles; the Google button has the Google mark and
+  stays hidden until NEXT_PUBLIC_GOOGLE_AUTH is true. Open decisions, now low-stakes: the login video can be added later to the
+  left panel, and light mode keeps the current darker green. Checked login, sign-up and forgot password in dark, login in light
+  and on a phone; reset password and the Google button not seen.
