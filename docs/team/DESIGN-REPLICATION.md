@@ -117,3 +117,6 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
 - **Carousel Studio: done 2026-12-15, not yet committed.** Same treatment as AI Studio across its five components: shared input
   style, panel icon boxes, option rows, slide cards, rendered tiles, ghost icon buttons and a glass step bar. Checked the set-up
   step in dark; slide editor, render panel and history not seen (nothing generated locally, to avoid credit use).
+- **Video Studio: done 2026-12-15, not yet committed.** Shared input style, panel option and style tiles with a green ring when
+  chosen, panel storyboard shots and cost note, flat on/off toggles, glass cost dialog. Checked the first step in dark; storyboard,
+  player and cost dialog not seen (making one costs credits).

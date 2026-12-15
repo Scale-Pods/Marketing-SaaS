@@ -25,13 +25,13 @@ export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimat
   return (
     <Modal open={open} onClose={onClose} title="Make this video" size="md">
       <div className="space-y-4 text-xs">
-        <div className="space-y-2 rounded-xl border border-glass-border bg-panel/60 p-3.5">
+        <div className="space-y-2 panel !p-3.5">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
               <Coins className="h-4 w-4 text-primary" />
               Price of this run
             </span>
-            <span className="font-mono font-bold text-primary">
+            <span className="font-mono font-semibold text-primary">
               {loading
                 ? "Calculating…"
                 : estimate
@@ -55,7 +55,7 @@ export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimat
           </div>
         </div>
 
-        <div className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/10 p-3 text-foreground">
+        <div className="flex items-start gap-2 panel !bg-primary/10 !p-3 text-foreground">
           <ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
           <div>
             <p className="font-semibold">One video can never cost more than ${VIDEO_CEILING_USD}.</p>
@@ -67,17 +67,17 @@ export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimat
         </div>
 
         {estimate?.overCeiling && (
-          <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+          <p role="alert" className="panel !bg-destructive/10 !p-3 text-destructive">
             This would take the video over the ${VIDEO_CEILING_USD} limit. Use fewer or shorter shots, or a lower quality.
           </p>
         )}
         {error && (
-          <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+          <p role="alert" className="panel !bg-destructive/10 !p-3 text-destructive">
             {error}
           </p>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-glass-border pt-3">
+        <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy} className="min-h-[40px]">
             Cancel
           </Button>

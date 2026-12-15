@@ -40,8 +40,7 @@ interface VideoStudioViewProps {
   access: VideoAccess;
 }
 
-const INPUT_CLASS =
-  "min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+const INPUT_CLASS = "input w-full";
 
 const STATUS_LABEL: Record<VideoJob["status"], string> = {
   drafting: "Writing storyboard",
@@ -168,7 +167,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
   return (
     <div className="space-y-6">
       {access === "view" && (
-        <p role="status" className="flex items-center gap-2 rounded-xl border border-glass-border bg-panel/50 p-3 text-xs text-muted-foreground">
+        <p role="status" className="flex items-center gap-2 panel !p-3 text-xs text-muted-foreground">
           <Lock className="h-3.5 w-3.5" />
           You can look at videos here. Making one needs Edit or Full access to Video Studio.
         </p>
@@ -178,7 +177,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
         <Card className="space-y-5 p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
-              <h2 className="text-base font-bold text-foreground">1. How do you want to make it?</h2>
+              <h2 className="text-base font-medium text-foreground">1. How do you want to make it?</h2>
               <p className="text-xs text-muted-foreground">AI clips are paid and capped at ${VIDEO_CEILING_USD} per video. Motion graphics animate your carousel slides for free.</p>
             </div>
             {brands.length > 1 && (
@@ -221,7 +220,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                       type="button"
                       aria-pressed={selected}
                       onClick={() => pickType(vt.id)}
-                      className={`flex min-h-[68px] items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected ? "border-primary/60 bg-primary/10 text-foreground" : "border-glass-border bg-panel/50 text-foreground hover:bg-panel/80"}`}
+                      className={`flex min-h-[68px] items-start justify-between gap-2 panel !p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected ? "ring-1 ring-primary/60 bg-primary/10 text-foreground" : "text-foreground hover:bg-fill-secondary"}`}
                     >
                       <div className="min-w-0">
                         <p className={`text-xs font-semibold ${selected ? "text-primary" : ""}`}>{vt.label}</p>
@@ -290,7 +289,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="space-y-2 rounded-xl border border-glass-border bg-panel/50 p-3.5">
+                <div className="space-y-2 panel !p-3.5">
                   <SwitchRow icon={<Volume2 className="h-4 w-4 text-primary" />} label="Voiceover" on={voiceover} onChange={setVoiceover} />
                   {voiceover && (
                     <select aria-label="Voice" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} className={INPUT_CLASS}>
@@ -302,12 +301,12 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                     </select>
                   )}
                 </div>
-                <div className="rounded-xl border border-glass-border bg-panel/50 p-3.5">
+                <div className="panel !p-3.5">
                   <SwitchRow icon={<Music className="h-4 w-4 text-primary" />} label="Background music" on={music} onChange={setMusic} />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <div className="text-xs">
                   <p className="font-semibold text-foreground">
                     About {preview.credits} credits (${preview.totalUsd.toFixed(2)} / ₹{Math.round(preview.inr).toLocaleString("en-IN")}) for the whole video
@@ -338,7 +337,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setCarouselId(c.id)}
-                        className={`rounded-xl border p-3 text-left text-xs transition-colors ${selected ? "border-primary/60 bg-primary/10" : "border-glass-border bg-panel/50 hover:bg-panel/80"}`}
+                        className={`panel !p-3 text-left text-xs transition-colors ${selected ? "ring-1 ring-primary/60 bg-primary/10" : "hover:bg-fill-secondary"}`}
                       >
                         <p className="line-clamp-2 font-semibold text-foreground">{c.topic}</p>
                         <p className="mt-1 text-muted-foreground">
@@ -350,7 +349,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                 </div>
               )}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="space-y-2 rounded-xl border border-glass-border bg-panel/50 p-3.5">
+                <div className="space-y-2 panel !p-3.5">
                   <SwitchRow icon={<Volume2 className="h-4 w-4 text-primary" />} label="Voiceover (a few cents)" on={motionVoice} onChange={setMotionVoice} />
                   {motionVoice && (
                     <select aria-label="Voice" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} className={INPUT_CLASS}>
@@ -362,11 +361,11 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                     </select>
                   )}
                 </div>
-                <div className="rounded-xl border border-glass-border bg-panel/50 p-3.5">
+                <div className="panel !p-3.5">
                   <SwitchRow icon={<Music className="h-4 w-4 text-primary" />} label="Background music (a few cents)" on={motionMusic} onChange={setMotionMusic} />
                 </div>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <p className="text-xs text-muted-foreground">
                   {motionNeedsSpend ? "A voiceover or music costs a few cents and needs Full access." : "Free: no AI is used."}
                 </p>
@@ -382,7 +381,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
 
       {active && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-gradient-to-r from-card via-card to-primary/5 p-3.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 card p-3.5 sm:px-5">
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-foreground">{active.topic}</p>
               <p className="text-xs text-muted-foreground">
@@ -402,7 +401,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
       )}
 
       <Card className="space-y-3 p-5 sm:p-6">
-        <h2 className="text-base font-bold text-foreground">Your videos</h2>
+        <h2 className="text-base font-medium text-foreground">Your videos</h2>
         {brandVideos.length === 0 ? (
           <EmptyState icon={<Film className="h-5 w-5" />} title="No videos yet" hint="Videos you make appear here, with what each one cost." />
         ) : (
@@ -415,7 +414,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                     setBrandId(v.brand_id);
                     setActiveId(v.id);
                   }}
-                  className={`w-full rounded-xl border p-3 text-left text-xs transition-colors ${active?.id === v.id ? "border-primary/60 bg-primary/10" : "border-glass-border bg-panel/50 hover:bg-panel/80"}`}
+                  className={`w-full panel !p-3 text-left text-xs transition-colors ${active?.id === v.id ? "ring-1 ring-primary/60 bg-primary/10" : "hover:bg-fill-secondary"}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="line-clamp-1 font-semibold text-foreground">{v.topic}</span>
@@ -450,7 +449,7 @@ function ModeButton({ selected, onClick, title, badge, text }: { selected: boole
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`rounded-xl border p-4 text-left transition-colors ${selected ? "border-primary/60 bg-primary/10" : "border-glass-border bg-panel/50 hover:bg-panel/80"}`}
+      className={`panel !p-4 text-left transition-colors ${selected ? "ring-1 ring-primary/60 bg-primary/10" : "hover:bg-fill-secondary"}`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-foreground">{title}</span>
@@ -473,7 +472,7 @@ function SwitchRow({ icon, label, on, onChange }: { icon: React.ReactNode; label
         role="switch"
         aria-checked={on}
         onClick={() => onChange(!on)}
-        className={`min-h-[32px] rounded-lg border px-3 text-xs font-semibold ${on ? "border-primary/40 bg-primary/15 text-primary" : "border-glass-border bg-background/60 text-muted-foreground"}`}
+        className={`min-h-[32px] rounded-lg px-3 text-xs font-semibold ${on ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "panel !p-0 !px-3 text-muted-foreground"}`}
       >
         {on ? "On" : "Off"}
       </button>

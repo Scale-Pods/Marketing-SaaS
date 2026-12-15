@@ -15,8 +15,7 @@ import { VideoCostModal } from "./VideoCostModal";
 
 export type VideoAccess = "view" | "edit" | "full";
 
-const FIELD =
-  "w-full rounded-lg border border-glass-border bg-background/60 px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+const FIELD = "input w-full !min-h-0 !px-2.5 !py-1.5 !text-xs";
 
 const SHOT_STATUS: Record<VideoShot["status"], string> = { pending: "Waiting", generating: "Making it", done: "Made", failed: "Failed" };
 
@@ -36,7 +35,7 @@ export function VideoWorkPanel({ video, signedUrls, access, onChanged }: Props) 
   return (
     <div className="space-y-6">
       {video.status === "failed" && (
-        <div role="alert" className="flex items-start gap-2.5 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+        <div role="alert" className="flex items-start gap-2.5 panel !bg-destructive/10 !p-4 text-sm text-destructive">
           <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
           <div>
             <p className="font-semibold">This video did not finish</p>
@@ -74,7 +73,7 @@ function ShotProgress({ video }: { video: VideoJob }) {
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {video.shots.map((s) => (
-          <div key={s.idx} className="space-y-1 rounded-xl border border-glass-border bg-panel/50 p-3 text-xs">
+          <div key={s.idx} className="space-y-1 panel !p-3 text-xs">
             <div className="flex justify-between">
               <span className="font-medium text-foreground">Shot {s.idx + 1}</span>
               <span className="text-muted-foreground">{SHOT_STATUS[s.status]}</span>
@@ -111,7 +110,7 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
     <Card className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-foreground">Your video</h2>
+          <h2 className="text-base font-medium text-foreground">Your video</h2>
           <p className="text-xs text-muted-foreground">
             {video.outputs.seconds ? `${Math.round(video.outputs.seconds)} seconds` : ""}
             {video.outputs.width ? ` · ${video.outputs.width}×${video.outputs.height}` : ""}
@@ -133,12 +132,12 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
         </div>
       </div>
       {src ? (
-        <video src={src} poster={poster} controls playsInline className="max-h-[70vh] w-full max-w-xl rounded-2xl border border-glass-border bg-black" />
+        <video src={src} poster={poster} controls playsInline className="max-h-[70vh] w-full max-w-xl rounded-2xl bg-black" />
       ) : (
         <EmptyState icon={<Film className="h-5 w-5" />} title="The preview link has expired" hint="Reload the page to get a fresh link." />
       )}
       {video.copy.body && (
-        <div className="rounded-xl border border-glass-border bg-panel/50 p-3 text-xs text-foreground">
+        <div className="panel !p-3 text-xs text-foreground">
           <p className="mb-1 font-semibold">Post copy</p>
           <p className="whitespace-pre-wrap text-muted-foreground">{video.copy.body}</p>
         </div>
@@ -247,7 +246,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
     <Card className="space-y-5 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-foreground">Storyboard ({shots.length} shot{shots.length === 1 ? "" : "s"})</h2>
+          <h2 className="text-base font-medium text-foreground">Storyboard ({shots.length} shot{shots.length === 1 ? "" : "s"})</h2>
           <p className="text-xs text-muted-foreground">
             Describe what the camera sees. Words, logos and speech go in the on-screen text and voiceover, never in the scene.
           </p>
@@ -274,9 +273,9 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
         {shots.map((shot, i) => {
           const made = video.shots[i]?.status === "done";
           return (
-            <div key={shot.idx} className="space-y-2.5 rounded-xl border border-glass-border bg-panel/50 p-3.5">
+            <div key={shot.idx} className="space-y-2.5 panel !p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   Shot {i + 1}
                   {made && <Badge tone="green">Made</Badge>}
                 </span>
@@ -285,7 +284,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
                   value={shot.seconds}
                   disabled={!canEdit}
                   onChange={(e) => updateShot(i, { seconds: Number(e.target.value) as 4 | 6 | 8 })}
-                  className="min-h-[32px] rounded-lg border border-glass-border bg-background/60 px-2 text-xs text-foreground"
+                  className="input !min-h-[32px] !w-auto !px-2 !py-1 !text-xs"
                 >
                   <option value={4}>4s</option>
                   <option value={6}>6s</option>
@@ -321,8 +320,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 border-t border-glass-border pt-4 md:grid-cols-2">
-        <div className="space-y-3 rounded-xl border border-glass-border bg-panel/50 p-4">
+      <div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
+        <div className="space-y-3 panel !p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
               <Volume2 className="h-4 w-4 text-primary" />
@@ -344,7 +343,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 p-4">
+        <div className="flex items-center justify-between gap-3 panel !p-4">
           <div className="flex items-center gap-2.5">
             <Music className="h-4 w-4 text-primary" />
             <div>
@@ -356,7 +355,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         <p className="text-xs text-muted-foreground">
           {!canSpend ? "Making the video costs credits, so it needs Full access to Video Studio." : dirty ? "Save your changes before making the video." : `${toMake} of ${video.shots.length} shot${video.shots.length === 1 ? "" : "s"} still to make. You see the price first.`}
         </p>
@@ -396,7 +395,7 @@ function Toggle({ on, disabled, onChange }: { on: boolean; disabled?: boolean; o
       aria-checked={on}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={`min-h-[32px] rounded-lg border px-3 text-xs font-semibold disabled:opacity-60 ${on ? "border-primary/40 bg-primary/15 text-primary" : "border-glass-border bg-background/60 text-muted-foreground"}`}
+      className={`min-h-[32px] rounded-lg px-3 text-xs font-semibold disabled:opacity-60 ${on ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "panel !p-0 !px-3 text-muted-foreground"}`}
     >
       {on ? "On" : "Off"}
     </button>
