@@ -132,3 +132,6 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
   and brand card, panel rows for facts, pillars and competitors, glass Add brand dialog. Composer: panel channel picker, shared
   inputs, flat buttons, preview cards. Content Factory: panel filter chips and tiles, ghost buttons, glass Make-this-week panel.
   Checked Business, Content library and the Composer in dark; the other Business tabs, dialogs and the library cards not seen.
+- **Leads, Automations and Onboarding: done 2026-12-15, not yet committed.** Shared inputs, panel rows, flat on/off switches, glass
+  workspace card and wizard (progress bar without glow, panel colour pickers and summary rows). Checked Leads, Automations and
+  the first onboarding step in dark; later wizard steps, automation rows and lead rows not seen (no data locally).

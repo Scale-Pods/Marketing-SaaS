@@ -55,7 +55,7 @@ const STATUS_TONE: Record<LeadItem["dmStatus"], BadgeTone> = {
 const STATUS_LABEL: Record<LeadItem["dmStatus"], string> = { sent: "Sent", failed: "Failed", pending: "Pending", expired: "Expired" };
 
 const INPUT_CLASS =
-  "min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  "input w-full";
 const POLL_MS = 5000;
 // the worker looks once a minute, so wait a little over two
 const MAX_POLLS = 30;
@@ -171,7 +171,7 @@ export function LeadsView({
   return (
     <div className="space-y-6">
       {testData && (
-        <p className="rounded-xl border border-glass-border bg-panel/50 px-4 py-3 text-xs text-muted-foreground">
+        <p className="panel !px-4 !py-3 text-xs text-muted-foreground">
           This is a test channel: these people are made up and no real message is sent to anyone.
         </p>
       )}
@@ -179,7 +179,7 @@ export function LeadsView({
       {needsReconnect && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+          className="flex flex-wrap items-center justify-between gap-3 panel !bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 flex-shrink-0" />
@@ -192,7 +192,7 @@ export function LeadsView({
       )}
 
       {syncProblems.map((problem) => (
-        <p key={problem} role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+        <p key={problem} role="alert" className="panel !bg-destructive/10 px-4 py-3 text-xs text-destructive">
           Last comment sync failed: {problem}
         </p>
       ))}
@@ -302,7 +302,7 @@ export function LeadsView({
           {filtered.map((lead) => (
             <div
               key={lead.id}
-              className="flex flex-col justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 px-4 py-3 text-xs sm:flex-row sm:items-center"
+              className="panel flex flex-col justify-between gap-3 !px-4 !py-3 text-xs sm:flex-row sm:items-center"
             >
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">

@@ -45,7 +45,7 @@ interface AutomationsViewProps {
 }
 
 const INPUT_CLASS =
-  "min-h-[40px] w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  "input w-full";
 const MAX_KEYWORDS = 20;
 
 /** Add what was typed (commas separate) without repeating a word. */
@@ -180,14 +180,14 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
 
         <Link
           href="/leads"
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-glass-border bg-panel/60 px-4 py-2 text-xs font-semibold text-foreground hover:bg-panel"
+          className="panel inline-flex min-h-[40px] items-center gap-1.5 !px-4 !py-2 text-xs font-semibold text-foreground hover:bg-fill-secondary"
         >
           View captured leads &rarr;
         </Link>
       </div>
 
       {testData && (
-        <p className="rounded-xl border border-glass-border bg-panel/50 px-4 py-3 text-xs text-muted-foreground">
+        <p className="panel !px-4 !py-3 text-xs text-muted-foreground">
           This is a test channel: comments are made up and no real message is sent to anyone.
         </p>
       )}
@@ -195,7 +195,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
       {needsReconnect && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+          className="flex flex-wrap items-center justify-between gap-3 panel !bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 flex-shrink-0" />
@@ -211,7 +211,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
         {/* Builder */}
         <Card className="space-y-4 p-5 lg:col-span-6">
           <div>
-            <h2 className="text-base font-bold text-foreground">{editing ? "Edit comment automation" : "New comment automation"}</h2>
+            <h2 className="text-base font-semibold text-foreground">{editing ? "Edit comment automation" : "New comment automation"}</h2>
             <p className="text-xs text-muted-foreground">
               One automation per post. Each matching comment gets one message, within 7 days of the comment.
             </p>
@@ -261,7 +261,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
                   {keywords.map((kw) => (
                     <span
                       key={kw}
-                      className="inline-flex items-center gap-1 rounded-full border border-glass-border bg-fill-tertiary px-2.5 py-1 text-xs text-foreground"
+                      className="inline-flex items-center gap-1 panel !rounded-full !p-0 px-2.5 py-1 text-xs text-foreground"
                     >
                       {kw}
                       <button type="button" onClick={() => setKeywords((p) => p.filter((k) => k !== kw))} aria-label={`Remove ${kw}`}>
@@ -305,7 +305,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Hey! Here is the link you asked for…"
-                className="w-full rounded-xl border border-glass-border bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="input w-full"
               />
               <p className={`text-[11px] ${tooLong ? "text-destructive" : "text-muted-foreground"}`}>
                 {composed.length} of {DM_MAX_LENGTH} characters, link included
@@ -342,7 +342,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
               />
             </div>
 
-            <p className="rounded-xl border border-glass-border bg-panel/50 px-3 py-2 text-xs text-muted-foreground">
+            <p className="panel !px-3 !py-2 text-xs text-muted-foreground">
               Asking people to follow first (follow gate) is not available yet.
             </p>
 
@@ -355,7 +355,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
 
         {/* Rules list */}
         <Card className="space-y-4 p-5 lg:col-span-6">
-          <h2 className="text-base font-bold text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             Automations ({rules.filter((r) => r.enabled).length} on, {rules.length} total)
           </h2>
 
@@ -368,7 +368,7 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
           ) : (
             <div className="space-y-2.5">
               {rules.map((r) => (
-                <div key={r.id} className="flex items-start justify-between gap-3 rounded-xl border border-glass-border bg-panel/50 p-4 text-xs">
+                <div key={r.id} className="panel flex items-start justify-between gap-3 !p-4 text-xs">
                   <div className="min-w-0 space-y-1.5">
                     <p className="truncate text-sm font-semibold text-foreground">{r.postLabel}</p>
                     <div className="flex flex-wrap gap-1.5">
@@ -395,8 +395,8 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
                     disabled={isPending || !edit.allowed}
                     title={edit.reason ?? undefined}
                     onClick={() => handleToggle(r)}
-                    className={`min-h-[36px] flex-shrink-0 rounded-lg border px-3 py-1 font-semibold disabled:opacity-50 ${
-                      r.enabled ? "border-primary/40 bg-primary/15 text-primary" : "border-glass-border bg-background/60 text-muted-foreground"
+                    className={`min-h-[36px] flex-shrink-0 rounded-lg px-3 py-1 font-semibold disabled:opacity-50 ${
+                      r.enabled ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "panel !px-3 !py-1 text-muted-foreground"
                     }`}
                   >
                     {r.enabled ? "On" : "Off"}

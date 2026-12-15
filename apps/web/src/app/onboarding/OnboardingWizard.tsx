@@ -196,13 +196,13 @@ export function OnboardingWizard({
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-primary/10 blur-[130px] rounded-full pointer-events-none -z-10" />
 
       {/* Top Header */}
-      <div className="max-w-4xl w-full mx-auto flex items-center justify-between pb-6 border-b border-border/60">
+      <div className="max-w-4xl w-full mx-auto flex items-center justify-between pb-6">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary/25 to-primary/5 border border-primary/30 text-primary flex items-center justify-center font-bold text-sm shadow-sm ring-1 ring-primary/20">
+          <div className="panel w-9 h-9 !p-0 text-primary flex items-center justify-center font-semibold text-sm">
             S
           </div>
           <div>
-            <span className="font-bold tracking-tight text-foreground text-sm flex items-center gap-1.5">
+            <span className="font-semibold tracking-tight text-foreground text-sm flex items-center gap-1.5">
               ScalePods <span className="text-primary italic font-serif text-sm">Growth OS</span>
             </span>
             <span className="text-[11px] text-muted-foreground block">Onboarding Setup · Step {currentStep} of 6</span>
@@ -211,7 +211,7 @@ export function OnboardingWizard({
 
         <div className="text-xs text-muted-foreground hidden sm:flex items-center gap-2">
           <span>Workspace:</span>
-          <span className="px-2.5 py-1 rounded-md bg-panel border border-border/80 font-semibold text-foreground">{organization.name}</span>
+          <span className="panel !px-2.5 !py-1 !rounded-md font-semibold text-foreground">{organization.name}</span>
         </div>
       </div>
 
@@ -227,16 +227,16 @@ export function OnboardingWizard({
                   className={clsx(
                     "h-1.5 rounded-full transition-all duration-300",
                     isCompleted
-                      ? "bg-primary shadow-[0_0_8px_rgba(177,217,151,0.4)]"
+                      ? "bg-primary"
                       : isCurrent
-                      ? "bg-gradient-to-r from-primary to-primary/70 animate-pulse shadow-[0_0_12px_rgba(177,217,151,0.6)]"
+                      ? "bg-primary/70 animate-pulse"
                       : "bg-fill-tertiary"
                   )}
                 />
                 <span
                   className={clsx(
                     "text-[10px] hidden md:block truncate transition-colors",
-                    isCurrent ? "text-primary font-bold" : isCompleted ? "text-foreground/80 font-medium" : "text-muted-foreground"
+                    isCurrent ? "text-primary font-semibold" : isCompleted ? "text-foreground/80 font-medium" : "text-muted-foreground"
                   )}
                 >
                   {s.title}
@@ -250,7 +250,7 @@ export function OnboardingWizard({
       {/* Main Step Container */}
       <div className="max-w-3xl w-full mx-auto flex-1 flex flex-col justify-center py-4">
         {error && (
-          <div className="mb-4 p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
+          <div className="mb-4 panel !p-3 !bg-destructive/10 text-destructive text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
@@ -263,7 +263,7 @@ export function OnboardingWizard({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold mb-3">
                 <Building2 className="w-3.5 h-3.5" /> Step 1: Workspace Setup
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Welcome to Growth OS
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
@@ -329,7 +329,7 @@ export function OnboardingWizard({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold mb-3">
                 <Sparkles className="w-3.5 h-3.5" /> Step 2: Brand Profile
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Define your brand identity
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
@@ -337,7 +337,7 @@ export function OnboardingWizard({
               </p>
             </div>
 
-            <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/10 flex items-center justify-between">
+            <div className="p-3.5 panel !bg-primary/10 flex items-center justify-between">
               <div className="text-xs text-foreground">
                 Want AI to auto-fill this from your URL?
               </div>
@@ -442,7 +442,7 @@ export function OnboardingWizard({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold mb-3">
                 <Palette className="w-3.5 h-3.5" /> Step 3: Visual Identity
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Colours, typography & logo
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
@@ -465,10 +465,10 @@ export function OnboardingWizard({
               <div>
                 <label className="label mb-2 block font-semibold text-foreground">Primary Palette Swatches</label>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="p-3.5 rounded-xl border border-border/80 bg-panel/70 backdrop-blur-sm space-y-2 hover:border-primary/40 transition-colors">
+                  <div className="panel !p-3.5 space-y-2">
                     <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Primary / Accent</span>
                     <div className="flex items-center gap-2.5">
-                      <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-border shadow-inner">
+                      <div className="relative w-8 h-8 rounded-lg overflow-hidden ring-1 ring-border">
                         <input
                           type="color"
                           value={primaryColor}
@@ -480,10 +480,10 @@ export function OnboardingWizard({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl border border-border/80 bg-panel/70 backdrop-blur-sm space-y-2 hover:border-primary/40 transition-colors">
+                  <div className="panel !p-3.5 space-y-2">
                     <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Secondary</span>
                     <div className="flex items-center gap-2.5">
-                      <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-border shadow-inner">
+                      <div className="relative w-8 h-8 rounded-lg overflow-hidden ring-1 ring-border">
                         <input
                           type="color"
                           value={secondaryColor}
@@ -495,10 +495,10 @@ export function OnboardingWizard({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl border border-border/80 bg-panel/70 backdrop-blur-sm space-y-2 hover:border-primary/40 transition-colors">
+                  <div className="panel !p-3.5 space-y-2">
                     <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Accent Warm</span>
                     <div className="flex items-center gap-2.5">
-                      <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-border shadow-inner">
+                      <div className="relative w-8 h-8 rounded-lg overflow-hidden ring-1 ring-border">
                         <input
                           type="color"
                           value={accentColor}
@@ -567,7 +567,7 @@ export function OnboardingWizard({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold mb-3">
                 <Volume2 className="w-3.5 h-3.5" /> Step 4: Voice & Metric Safety
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Guardrails & verified facts
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
@@ -660,7 +660,7 @@ export function OnboardingWizard({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold mb-3">
                 <Share2 className="w-3.5 h-3.5" /> Step 5: Social Channels
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Connect publishing platforms
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
@@ -675,7 +675,7 @@ export function OnboardingWizard({
                 { name: "YouTube Channel", id: "youtube", note: "Google OAuth ready" },
                 { name: "Facebook Page", id: "facebook", note: "Meta Publishing queue" },
               ].map((ch) => (
-                <div key={ch.id} className="p-4 rounded-xl border border-border bg-panel flex items-center justify-between">
+                <div key={ch.id} className="panel !p-4 flex items-center justify-between">
                   <div className="space-y-0.5">
                     <PlatformBadge platform={ch.id} size="md" />
                     <div className="text-[10px] text-muted-foreground mt-1">{ch.note}</div>
@@ -718,7 +718,7 @@ export function OnboardingWizard({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold mb-3">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Step 6: Ready to Create
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Your marketing OS is active
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
@@ -734,13 +734,13 @@ export function OnboardingWizard({
                 { title: "Brand Voice & Fact-Gate Armed", desc: `Tone: ${toneWords.slice(0, 30)}...`, ok: true },
                 { title: "Cross-Tenant RLS & Isolation", desc: `Database level org_id=${organization.id.slice(0, 8)}...`, ok: true },
               ].map((item, i) => (
-                <div key={i} className="p-3.5 rounded-xl border border-border bg-panel flex items-center justify-between">
+                <div key={i} className="panel !p-3.5 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center">
                       <Check className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-foreground">{item.title}</div>
+                      <div className="text-xs font-semibold text-foreground">{item.title}</div>
                       <div className="text-[11px] text-muted-foreground">{item.desc}</div>
                     </div>
                   </div>
@@ -759,7 +759,7 @@ export function OnboardingWizard({
               <button
                 onClick={handleComplete}
                 disabled={saving}
-                className="btn-primary text-xs px-8 py-3 flex items-center gap-2 shadow-lg"
+                className="btn-primary text-xs !px-8 !py-3 flex items-center gap-2"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Launch Growth OS Dashboard</span>

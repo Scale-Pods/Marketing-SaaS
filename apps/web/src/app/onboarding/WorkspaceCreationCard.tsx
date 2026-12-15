@@ -13,7 +13,7 @@ function SubmitButton() {
     <button
       type="submit"
       disabled={pending}
-      className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-primary text-background font-medium hover:opacity-90 transition-opacity disabled:opacity-50 text-sm shadow-md"
+      className="w-full flex items-center justify-center gap-2 py-2.5 px-4 btn-primary !w-full !py-2.5 disabled:opacity-50 text-sm"
     >
       {pending ? (
         <span className="inline-flex items-center gap-2">
@@ -63,12 +63,12 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 ">
-      <div className="w-full max-w-lg p-8 rounded-2xl border border-border bg-card shadow-2xl backdrop-blur-sm">
+      <div className="card w-full max-w-lg p-8">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary mb-4 border border-primary/20">
+          <div className="inline-flex items-center justify-center w-12 h-12 panel !p-0 text-primary mb-4">
             <Building2 className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Create your workspace
           </h1>
           <p className="text-muted-foreground text-sm mt-1.5">
@@ -77,7 +77,7 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
         </div>
 
         {state?.error && (
-          <div className="mb-6 p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center gap-2">
+          <div className="mb-6 panel !p-3 !bg-destructive/10 text-destructive text-sm flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{state.error}</span>
           </div>
@@ -95,7 +95,7 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
               value={name}
               onChange={handleNameChange}
               placeholder="e.g. Acme Marketing"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-panel text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+              className="input w-full"
             />
           </div>
 
@@ -104,7 +104,7 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
               Workspace Slug (URL-friendly identifier)
             </label>
             <div className="flex items-center">
-              <span className="px-3.5 py-2.5 rounded-l-xl border border-r-0 border-border bg-panel/50 text-muted-foreground text-sm font-mono select-none">
+              <span className="panel !px-3.5 !py-2.5 !rounded-r-none text-muted-foreground text-sm font-mono select-none">
                 app.growth-os.com/
               </span>
               <input
@@ -114,7 +114,7 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
                 value={slug}
                 onChange={handleSlugChange}
                 placeholder="acme-marketing"
-                className="w-full px-3.5 py-2.5 rounded-r-xl border border-border bg-panel text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm font-mono transition-all"
+                className="input w-full !rounded-l-none font-mono"
               />
             </div>
             <p className="text-[11px] text-muted-foreground mt-1.5">
