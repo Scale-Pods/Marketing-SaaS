@@ -61,17 +61,17 @@ export function ThisWeekStrip({ posts, accountsById }: ThisWeekStripProps) {
     <Card className="flex flex-col justify-between space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/25 text-primary flex items-center justify-center">
+          <div className="panel w-8 h-8 !p-0 flex items-center justify-center text-primary">
             <CalendarDays className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-foreground">This Week</h2>
+            <h2 className="text-sm font-medium text-foreground">This week</h2>
             <p className="text-xs text-muted-foreground">7-day upcoming release schedule</p>
           </div>
         </div>
         <Link
           href="/calendar"
-          className="text-xs text-primary hover:underline font-medium inline-flex items-center gap-1"
+          className="text-xs text-primary hover:underline inline-flex items-center gap-1"
         >
           Full calendar <ArrowRight className="w-3.5 h-3.5" />
         </Link>
@@ -82,21 +82,19 @@ export function ThisWeekStrip({ posts, accountsById }: ThisWeekStripProps) {
         {daysData.map((d) => (
           <div
             key={d.dateKey}
-            className={`p-2.5 sm:p-3 rounded-2xl border flex flex-col items-center justify-between min-h-[114px] transition-all duration-200 ${
-              d.isToday
-                ? "border-primary/50 bg-gradient-to-b from-primary/15 to-primary/5 shadow-md ring-1 ring-primary/30"
-                : "border-border/70 bg-panel/60 hover:bg-panel hover:border-border"
+            className={`panel p-2.5 sm:p-3 flex flex-col items-center justify-between min-h-[114px] ${
+              d.isToday ? "ring-1 ring-primary/50 bg-primary/10" : ""
             }`}
           >
             <div className="text-center">
               <div
-                className={`text-[11px] font-bold uppercase tracking-wider ${
+                className={`text-[10px] font-semibold uppercase tracking-wide ${
                   d.isToday ? "text-primary" : "text-muted-foreground"
                 }`}
               >
                 {d.dayName}
               </div>
-              <div className="text-xs font-bold text-foreground mt-0.5">
+              <div className="text-sm font-light text-foreground mt-0.5">
                 {d.dateNumber}
               </div>
               {d.isToday && (
@@ -130,7 +128,7 @@ export function ThisWeekStrip({ posts, accountsById }: ThisWeekStripProps) {
       </div>
 
       {/* Next scheduled info strip or empty hint */}
-      <div className="p-3.5 rounded-xl bg-fill-tertiary border border-border/60 text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="panel p-3.5 text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         {nextScheduled ? (
           <>
             <span className="truncate max-w-sm">

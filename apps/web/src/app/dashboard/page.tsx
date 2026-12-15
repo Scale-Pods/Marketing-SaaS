@@ -6,6 +6,7 @@ import { DashboardMetrics } from "@/components/dashboard/DashboardMetrics";
 import { ThisWeekStrip } from "@/components/dashboard/ThisWeekStrip";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
 import { ConnectedPlatforms } from "@/components/dashboard/ConnectedPlatforms";
+import { PipelineCards } from "@/components/dashboard/PipelineCards";
 import Link from "next/link";
 import { Target, Plus } from "lucide-react";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
@@ -108,6 +109,9 @@ export default async function DashboardPage() {
           <ConnectedPlatforms accounts={accounts} />
         </div>
       </div>
+
+      {/* Quick links to the main engines, limited to what this person can open */}
+      <PipelineCards features={ctx.features} />
     </AppShell>
   );
 }

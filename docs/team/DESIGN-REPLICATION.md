@@ -98,3 +98,7 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
   (name with coloured role, round avatar), smaller page titles with no divider, small metric tiles, glass empty state, and the
   modal is now a glass sheet with a spring entry, rendered on `<body>`, keeping the SaaS focus trap and Esc. Items 8 to 15 in
   section 2 are covered. Left: login (16), platform badge (17), the dashboard layout, then screen-by-screen.
+- **Platform badge and dashboard: done 2026-12-15, not yet committed.** Badges are solid brand-colour pills with white glyph text
+  (Instagram gradient), matching on names like `linkedin_page`. Dashboard rows are now soft panels with calmer headings, and a
+  row of quick-link cards (Business profile to Analytics) sits below, shown only for screens the person can open. Left: login
+  (16, waiting on the video and Google decisions), then screen by screen.

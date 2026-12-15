@@ -15,10 +15,10 @@ export function ConnectedPlatforms({ accounts }: ConnectedPlatformsProps) {
   return (
     <Card className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-foreground">Connected Channels</h2>
+        <h2 className="text-sm font-medium text-foreground">Connected channels</h2>
         <Link
           href="/settings/channels"
-          className="text-xs text-primary hover:underline font-medium"
+          className="text-xs text-primary hover:underline"
         >
           Manage
         </Link>
@@ -48,15 +48,15 @@ export function ConnectedPlatforms({ accounts }: ConnectedPlatformsProps) {
             return (
               <div
                 key={account.id}
-                className="p-3.5 rounded-2xl border border-border/70 bg-gradient-to-r from-card to-card/90 hover:border-primary/40 hover:shadow-md transition-all flex items-center justify-between gap-3"
+                className="panel p-3.5 hover:bg-fill-secondary transition-colors flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <PlatformBadge platform={account.platform} size="sm" />
                   <div className="truncate">
-                    <div className="text-xs font-bold text-foreground truncate">
+                    <div className="text-xs font-medium text-foreground truncate">
                       {account.display_name}
                     </div>
-                    <div className="text-[10px] text-muted-foreground capitalize font-medium">
+                    <div className="text-[10px] text-muted-foreground capitalize">
                       {account.platform}
                     </div>
                   </div>

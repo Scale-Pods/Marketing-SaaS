@@ -19,7 +19,7 @@ export function RecentActivity({ posts, accountsById }: RecentActivityProps) {
   return (
     <Card className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-foreground">Recent Activity</h2>
+        <h2 className="text-sm font-medium text-foreground">Recent activity</h2>
         <Link href="/publishing" className="text-xs text-muted-foreground hover:text-foreground">
           View all
         </Link>
@@ -49,12 +49,12 @@ export function RecentActivity({ posts, accountsById }: RecentActivityProps) {
             return (
               <div
                 key={post.id}
-                className="p-3.5 rounded-2xl border border-border/70 bg-gradient-to-r from-card to-card/90 hover:border-primary/40 hover:shadow-md transition-all flex items-center justify-between gap-3 group"
+                className="panel p-3.5 hover:bg-fill-secondary transition-colors flex items-center justify-between gap-3 group"
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <PlatformBadge platform={account?.platform || "linkedin"} size="sm" />
-                    <span className="text-[11px] text-muted-foreground truncate font-medium">
+                    <span className="text-[11px] text-muted-foreground truncate">
                       {account?.display_name || "Channel"}
                     </span>
                   </div>
