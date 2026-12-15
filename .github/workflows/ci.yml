@@ -71,9 +71,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Supabase CLI
+        # Pinned (not "latest"): resolving "latest" calls the GitHub API and fails with "rate limit exceeded" now and then.
+        # Same version as the repo's dev dependency (packages/db). Bump both together.
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.122.1
 
       - name: Start local Supabase (applies every migration)
         env:
