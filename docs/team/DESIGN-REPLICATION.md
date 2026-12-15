@@ -102,3 +102,6 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
   (Instagram gradient), matching on names like `linkedin_page`. Dashboard rows are now soft panels with calmer headings, and a
   row of quick-link cards (Business profile to Analytics) sits below, shown only for screens the person can open. Left: login
   (16, waiting on the video and Google decisions), then screen by screen.
+- **Trends screen: done 2026-12-15, not yet committed.** Brand select and counts use the shared input style, source rows and
+  source-status tiles are panels, the cost estimate is a soft pill, and signal cards show the reason in an italic panel with a
+  full-width "Open source" button. Checked empty state and a ticked source in dark; result cards not seen (no scan data locally).

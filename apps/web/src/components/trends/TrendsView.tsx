@@ -51,9 +51,6 @@ const RUN_STATUS_META: Record<
   failed: { label: "Failed", tone: "orange" },
 };
 
-const INPUT_CLASS =
-  "min-h-[40px] rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
-
 export function TrendsView({
   brands,
   defaultBrandId,
@@ -185,17 +182,14 @@ export function TrendsView({
       <Card className="space-y-5 p-4 sm:p-5">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div className="w-full space-y-1.5 sm:max-w-xs">
-            <label
-              htmlFor="trends-brand"
-              className="text-xs font-semibold text-foreground"
-            >
+            <label htmlFor="trends-brand" className="label">
               Brand
             </label>
             <select
               id="trends-brand"
               value={selectedBrandId}
               onChange={(e) => setSelectedBrandId(e.target.value)}
-              className={`w-full ${INPUT_CLASS}`}
+              className="input w-full"
             >
               {brands.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -205,7 +199,7 @@ export function TrendsView({
             </select>
           </div>
 
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">
+          <span className="panel inline-flex w-fit items-center gap-1.5 !rounded-full px-3 py-1.5 text-xs font-medium text-primary">
             <Coins className="h-3.5 w-3.5" />
             {estimateLabel}
           </span>
@@ -213,7 +207,7 @@ export function TrendsView({
 
         <form onSubmit={handleScan} className="space-y-4">
           <div className="space-y-2">
-            <span className="block text-xs font-semibold text-foreground">
+            <span className="label">
               Sources and items per source (1–50)
             </span>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -222,10 +216,8 @@ export function TrendsView({
                 return (
                   <div
                     key={src}
-                    className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors ${
-                      checked
-                        ? "border-primary bg-primary/10"
-                        : "border-border bg-background"
+                    className={`panel flex min-h-[48px] items-center justify-between gap-3 px-3 py-2 ${
+                      checked ? "ring-1 ring-primary/60 bg-primary/10" : ""
                     }`}
                   >
                     <label className="flex flex-1 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
@@ -252,7 +244,7 @@ export function TrendsView({
                         disabled={!checked}
                         value={counts[src]}
                         onChange={(e) => updateCount(src, Number(e.target.value))}
-                        className="min-h-[36px] w-16 rounded-lg border border-border bg-background px-2 py-1 text-center text-xs text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="input !w-16 !min-h-[36px] !px-2 !py-1 text-center !text-xs disabled:opacity-40"
                       />
                     </div>
                   </div>
@@ -261,7 +253,7 @@ export function TrendsView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border/60 pt-3">
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
             <Button
               type="submit"
               loading={isPending}
@@ -316,7 +308,7 @@ export function TrendsView({
             {latestRun.error_message && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+                className="panel flex items-start gap-2 !bg-destructive/10 p-3 text-xs text-destructive"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
                 <span>{latestRun.error_message}</span>
@@ -324,10 +316,8 @@ export function TrendsView({
             )}
 
             {latestRun.sources_requested?.length > 0 && (
-              <div className="space-y-2 border-t border-border/50 pt-3">
-                <p className="text-xs font-semibold text-foreground">
-                  Source status
-                </p>
+              <div className="space-y-2 pt-2">
+                <p className="label">Source status</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {latestRun.sources_requested.map((src) => {
                     const st = latestRun.source_status?.[src];
@@ -337,10 +327,8 @@ export function TrendsView({
                     return (
                       <div
                         key={src}
-                        className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
-                          failed
-                            ? "border-destructive/40 bg-destructive/10 text-destructive"
-                            : "border-border/60 bg-fill-tertiary text-foreground"
+                        className={`panel flex items-start gap-2 px-3 py-2 text-xs ${
+                          failed ? "!bg-destructive/10 text-destructive" : "text-foreground"
                         }`}
                       >
                         {failed ? (
@@ -351,7 +339,7 @@ export function TrendsView({
                           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
                         )}
                         <div className="min-w-0">
-                          <p className="font-semibold">{src}</p>
+                          <p className="font-medium">{src}</p>
                           {failed ? (
                             <p className="mt-0.5 break-words">
                               {st.reason ?? "Could not read this source."}
@@ -381,7 +369,7 @@ export function TrendsView({
               {groupedSignals.map(([source, items]) => (
                 <section key={source} className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-semibold text-foreground">
+                    <h2 className="text-sm font-medium text-foreground">
                       {source}
                     </h2>
                     <Badge tone="grey">{items.length}</Badge>
@@ -393,9 +381,9 @@ export function TrendsView({
                         key={sig.id}
                         className="flex flex-col justify-between gap-3 p-4"
                       >
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-semibold text-foreground">
+                            <h3 className="text-[15px] font-semibold leading-snug text-foreground">
                               {sig.topic}
                             </h3>
                             <Badge
@@ -413,24 +401,22 @@ export function TrendsView({
                           </div>
 
                           {sig.relevance_reason && (
-                            <p className="text-xs leading-relaxed text-muted-foreground">
+                            <p className="panel !p-2.5 text-xs italic leading-relaxed text-muted-foreground">
                               {sig.relevance_reason}
                             </p>
                           )}
                         </div>
 
                         {sig.url && (
-                          <div className="border-t border-border/50 pt-2.5">
-                            <a
-                              href={sig.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex min-h-[32px] items-center gap-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
-                            >
-                              <span>Open source</span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
+                          <a
+                            href={sig.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-ghost w-full justify-center !py-2 text-xs"
+                          >
+                            <span>Open source</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
                         )}
                       </Card>
                     ))}
