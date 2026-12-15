@@ -170,7 +170,7 @@ export function IntelligenceView({
             id="intelligence-brand"
             value={selectedBrandId}
             onChange={(e) => setSelectedBrandId(e.target.value)}
-            className="min-h-[40px] w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="input w-full"
           >
             {brands.map((b) => (
               <option key={b.id} value={b.id}>
@@ -181,7 +181,7 @@ export function IntelligenceView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">
+          <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3 py-1.5 text-xs font-medium text-primary">
             <Coins className="h-3.5 w-3.5" />
             {estimateLabel}
           </span>
@@ -257,7 +257,7 @@ export function IntelligenceView({
           {latestReport.status === "failed" && (
             <div
               role="alert"
-              className="flex flex-col justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 sm:flex-row sm:items-center"
+              className="flex flex-col justify-between gap-3 panel !bg-destructive/10 p-4 sm:flex-row sm:items-center"
             >
               <div className="flex items-start gap-2.5 text-sm text-destructive">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -298,7 +298,7 @@ export function IntelligenceView({
                       className={`min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                         active
                           ? "bg-primary text-ctaText"
-                          : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                          : "panel text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       {sec.label}

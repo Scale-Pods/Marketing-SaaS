@@ -135,3 +135,6 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
 - **Leads, Automations and Onboarding: done 2026-12-15, not yet committed.** Shared inputs, panel rows, flat on/off switches, glass
   workspace card and wizard (progress bar without glow, panel colour pickers and summary rows). Checked Leads, Automations and
   the first onboarding step in dark; later wizard steps, automation rows and lead rows not seen (no data locally).
+- **Intelligence, Blog, Board and User Manual: done 2026-12-15, not yet committed.** Blog and Board share the "coming soon" card
+  (glass, panel icon box and feature list); Intelligence uses the shared input and panel tabs; the manual's section cards,
+  page links and badges are flat panels. Checked Blog, Intelligence and the manual in dark; Board uses the same card as Blog.

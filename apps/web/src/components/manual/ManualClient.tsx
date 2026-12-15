@@ -216,7 +216,7 @@ const LIFECYCLE_STEPS = [
     title: "In Review (QA & Compliance)",
     color: "text-secondary",
     badge: "In Review",
-    badgeTone: "bg-secondary/15 text-secondary border border-secondary/30",
+    badgeTone: "bg-secondary/15 text-secondary",
     description:
       "When the draft is ready, it enters Creative Review. Growth OS automatically scores it against your brand voice guidelines, and teammates can leave feedback or request revisions.",
   },
@@ -225,7 +225,7 @@ const LIFECYCLE_STEPS = [
     title: "Approved (Sign-off)",
     color: "text-primary",
     badge: "Approved",
-    badgeTone: "bg-primary/15 text-primary border border-primary/30",
+    badgeTone: "bg-primary/15 text-primary",
     description:
       "Once an Admin or Editor approves the creative, it is certified brand-safe and ready for distribution.",
   },
@@ -234,7 +234,7 @@ const LIFECYCLE_STEPS = [
     title: "Scheduled (Calendar Queue)",
     color: "text-secondary",
     badge: "Scheduled",
-    badgeTone: "bg-secondary/15 text-secondary border border-secondary/30",
+    badgeTone: "bg-secondary/15 text-secondary",
     description:
       "The post is assigned a target channel and publish date/time in the Calendar. The background pg-boss scheduler locks the release time.",
   },
@@ -243,7 +243,7 @@ const LIFECYCLE_STEPS = [
     title: "Publishing (Worker Dispatch)",
     color: "text-amber-400",
     badge: "Publishing",
-    badgeTone: "bg-amber-400/15 text-amber-400 border border-amber-400/30",
+    badgeTone: "bg-amber-400/15 text-amber-400",
     description:
       "At the scheduled time, our resilient background workers securely send the media and text payload to the target social API (LinkedIn, X, Facebook, etc.).",
   },
@@ -252,7 +252,7 @@ const LIFECYCLE_STEPS = [
     title: "Published & Analyzed",
     color: "text-primary",
     badge: "Published",
-    badgeTone: "bg-primary/15 text-primary border border-primary/30",
+    badgeTone: "bg-primary/15 text-primary",
     description:
       "The post is live! Growth OS records the live permalink and begins tracking impressions, clicks, and engagement velocity to feed back into Analytics & Intelligence.",
   },
@@ -307,12 +307,12 @@ export function ManualClient() {
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-12">
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-glass-border pb-3 overflow-x-auto">
+      <div className="flex items-center gap-2 pb-3 overflow-x-auto">
         <button
           onClick={() => setActiveTab("sidebar")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
             activeTab === "sidebar"
-              ? "bg-primary text-ctaText shadow-sm shadow-primary/20 scale-[1.02]"
+              ? "bg-primary text-ctaText"
               : "text-muted-foreground hover:text-foreground hover:bg-fill-tertiary"
           }`}
         >
@@ -324,7 +324,7 @@ export function ManualClient() {
           onClick={() => setActiveTab("lifecycle")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
             activeTab === "lifecycle"
-              ? "bg-primary text-ctaText shadow-sm shadow-primary/20 scale-[1.02]"
+              ? "bg-primary text-ctaText"
               : "text-muted-foreground hover:text-foreground hover:bg-fill-tertiary"
           }`}
         >
@@ -336,7 +336,7 @@ export function ManualClient() {
           onClick={() => setActiveTab("glossary")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
             activeTab === "glossary"
-              ? "bg-primary text-ctaText shadow-sm shadow-primary/20 scale-[1.02]"
+              ? "bg-primary text-ctaText"
               : "text-muted-foreground hover:text-foreground hover:bg-fill-tertiary"
           }`}
         >
@@ -360,14 +360,14 @@ export function ManualClient() {
               return (
                 <div
                   key={section.title}
-                  className="card overflow-hidden border border-glass-border transition-all"
+                  className="card overflow-hidden transition-all"
                 >
                   <button
                     onClick={() => toggleSection(section.title)}
                     className="w-full p-4 md:p-5 flex items-center justify-between text-left hover:bg-fill-quaternary transition-colors"
                   >
                     <div>
-                      <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                      <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
                         <span>{section.title}</span>
                         <span className="text-xs font-normal text-muted-foreground">
                           ({section.pages.length} {section.pages.length === 1 ? "page" : "pages"})
@@ -385,26 +385,26 @@ export function ManualClient() {
                   </button>
 
                   {isOpen && (
-                    <div className="p-4 md:p-5 pt-4 border-t border-glass-border grid grid-cols-1 md:grid-cols-2 gap-3.5 bg-card/40">
+                    <div className="p-4 md:p-5 pt-4 grid grid-cols-1 md:grid-cols-2 gap-3.5 bg-card/40">
                       {section.pages.map((page) => {
                         const Icon = page.icon;
                         return (
                           <Link
                             key={page.route}
                             href={page.route}
-                            className="p-3.5 rounded-xl border border-glass-border bg-panel/60 hover:border-primary/40 hover:bg-panel transition-all flex items-start gap-3 group"
+                            className="panel !p-3.5 hover:bg-fill-secondary transition-all flex items-start gap-3 group"
                           >
-                            <div className="w-9 h-9 rounded-lg bg-fill-tertiary border border-glass-border flex items-center justify-center text-primary group-hover:scale-105 transition-transform shrink-0">
+                            <div className="panel w-9 h-9 flex items-center justify-center text-primary group-hover:scale-105 transition-transform shrink-0">
                               <Icon className="w-4 h-4" />
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
                                   {page.name}
                                   <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
                                 </span>
                                 {page.roles && (
-                                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-fill-secondary text-muted-foreground border border-glass-border">
+                                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-fill-secondary text-muted-foreground">
                                     {page.roles}
                                   </span>
                                 )}
@@ -429,7 +429,7 @@ export function ManualClient() {
       {activeTab === "lifecycle" && (
         <div className="space-y-6">
           <div className="card p-6 md:p-8 bg-card/60">
-            <h3 className="text-xl font-bold text-foreground mb-2">
+            <h3 className="text-xl font-semibold text-foreground mb-2">
               How a post goes from <span className="accent-serif italic font-normal text-primary">idea to published</span>
             </h3>
             <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
@@ -441,15 +441,15 @@ export function ManualClient() {
             {LIFECYCLE_STEPS.map((step) => (
               <div
                 key={step.step}
-                className="card p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center gap-4 hover:border-primary/30 transition-all"
+                className="card p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center gap-4 transition-all"
               >
-                <div className="w-12 h-12 rounded-xl bg-fill-tertiary border border-glass-border flex items-center justify-center font-mono font-bold text-sm text-primary shrink-0">
+                <div className="panel w-12 h-12 flex items-center justify-center font-mono font-semibold text-sm text-primary shrink-0">
                   {step.step}
                 </div>
 
                 <div className="flex-1">
                   <div className="flex items-center gap-2.5 mb-1.5">
-                    <h4 className="text-sm md:text-base font-bold text-foreground">
+                    <h4 className="text-sm md:text-base font-semibold text-foreground">
                       {step.title}
                     </h4>
                     <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${step.badgeTone}`}>
@@ -470,7 +470,7 @@ export function ManualClient() {
       {activeTab === "glossary" && (
         <div className="space-y-6">
           <div className="card p-6 md:p-8 bg-card/60">
-            <h3 className="text-xl font-bold text-foreground mb-2">
+            <h3 className="text-xl font-semibold text-foreground mb-2">
               Key Terminology & <span className="accent-serif italic font-normal text-primary">Glossary</span>
             </h3>
             <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
@@ -484,19 +484,19 @@ export function ManualClient() {
               return (
                 <div
                   key={item.term}
-                  className="card p-6 flex flex-col justify-between hover:border-primary/40 transition-all"
+                  className="card p-6 flex flex-col justify-between transition-all"
                 >
                   <div>
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                      <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
                         <Icon className="w-5 h-5" />
                       </div>
                       <div>
-                        <h4 className="text-base font-bold text-foreground">{item.term}</h4>
+                        <h4 className="text-base font-semibold text-foreground">{item.term}</h4>
                         <div className="text-xs text-secondary font-medium">{item.shortDef}</div>
                       </div>
                     </div>
-                    <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pt-2 border-t border-glass-border">
+                    <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pt-2">
                       {item.fullDef}
                     </p>
                   </div>
@@ -506,8 +506,8 @@ export function ManualClient() {
           </div>
 
           {/* FAQ Box */}
-          <div className="card p-6 bg-panel/60 border border-glass-border">
-            <div className="flex items-center gap-2 text-sm font-bold text-foreground mb-3">
+          <div className="card p-6">
+            <div className="flex items-center gap-2 text-sm font-semibold text-foreground mb-3">
               <HelpCircle className="w-4 h-4 text-primary" />
               <span>Need more help?</span>
             </div>
