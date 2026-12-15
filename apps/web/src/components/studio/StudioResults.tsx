@@ -104,13 +104,13 @@ export function StudioResults({
 
   return (
     <Card className="space-y-6 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-glass-border pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
         <div className="flex items-start gap-3.5">
-          <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-inner">
+          <div className="panel flex h-11 w-11 flex-shrink-0 items-center justify-center !p-0 text-primary">
             <BookmarkCheck className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold tracking-tight text-foreground">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
               Results
             </h2>
             <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
@@ -121,7 +121,7 @@ export function StudioResults({
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary">
+        <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3.5 py-1.5 text-xs font-medium text-primary">
           <Coins className="h-3.5 w-3.5" />
           This post cost {studioJob.cost_credits} credits
         </span>
@@ -130,7 +130,7 @@ export function StudioResults({
       {studioJob.error_message && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-glass-border bg-fill-tertiary p-3 text-xs text-foreground"
+          className="flex items-start gap-2 panel !p-3 text-xs text-foreground"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
           <span>{studioJob.error_message}</span>
@@ -138,7 +138,7 @@ export function StudioResults({
       )}
 
       {hasUnstamped && (
-        <div className="flex items-start gap-2 rounded-xl border border-glass-border bg-fill-tertiary p-3 text-xs text-muted-foreground">
+        <div className="flex items-start gap-2 panel !p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
           <span>Upload a logo in the brand kit to brand your images.</span>
         </div>
@@ -155,10 +155,8 @@ export function StudioResults({
                 type="button"
                 onClick={() => setSelectedVariant(idx)}
                 aria-pressed={picked}
-                className={`group relative overflow-hidden rounded-2xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  picked
-                    ? "border-primary ring-2 ring-primary/40"
-                    : "border-glass-border hover:border-primary/50"
+                className={`group panel relative overflow-hidden !p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  picked ? "ring-2 ring-primary/60" : "hover:bg-fill-secondary"
                 }`}
               >
                 {url ? (
@@ -197,7 +195,7 @@ export function StudioResults({
             return (
               <div
                 key={slide.idx}
-                className="flex flex-col justify-between overflow-hidden rounded-2xl border border-glass-border bg-background"
+                className="panel flex flex-col justify-between overflow-hidden !p-0"
               >
                 {url ? (
                   <img
@@ -256,7 +254,7 @@ export function StudioResults({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         {savedContentId ? (
           <Link
             href="/content"

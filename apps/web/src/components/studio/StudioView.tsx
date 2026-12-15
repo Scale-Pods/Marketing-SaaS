@@ -167,7 +167,7 @@ export function StudioView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-glass-border bg-gradient-to-r from-card via-card to-primary/5 p-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 card p-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-2 sm:gap-4" aria-label="Studio workflow steps">
           {steps.map((s) => {
             const current = activeStep === s.num;
@@ -179,8 +179,8 @@ export function StudioView({
                     current
                       ? "bg-primary text-ctaText shadow-sm"
                       : done
-                        ? "border border-primary/40 bg-primary/15 text-primary"
-                        : "border border-glass-border bg-fill-tertiary text-muted-foreground"
+                        ? "bg-primary/15 text-primary ring-1 ring-primary/40"
+                        : "panel !p-0 text-muted-foreground"
                   }`}
                 >
                   {s.num}
@@ -247,7 +247,7 @@ export function StudioView({
       {activeStudioJob?.status === "failed" && (
         <div
           role="alert"
-          className="flex flex-col justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-4 sm:flex-row sm:items-center"
+          className="flex flex-col justify-between gap-3 panel !bg-destructive/10 p-4 sm:flex-row sm:items-center"
         >
           <div className="flex items-start gap-2.5 text-sm text-destructive">
             <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />

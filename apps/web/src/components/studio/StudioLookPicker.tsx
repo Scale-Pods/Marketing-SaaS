@@ -40,10 +40,10 @@ export function StudioLookPicker({
               disabled={disabled}
               onClick={() => onChange(style)}
               aria-pressed={selected}
-              className={`group flex min-h-[68px] items-start justify-between gap-3 rounded-2xl border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
+              className={`group panel flex min-h-[68px] items-start justify-between gap-3 !p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
                 selected
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-glass-border bg-fill-tertiary/35 text-foreground/90 hover:border-glass-border hover:bg-fill-tertiary/65"
+                  ? "ring-1 ring-primary/60 bg-primary/10 text-foreground"
+                  : "text-foreground/90 hover:bg-fill-secondary"
               }`}
             >
               <div className="min-w-0 flex-1 space-y-1">

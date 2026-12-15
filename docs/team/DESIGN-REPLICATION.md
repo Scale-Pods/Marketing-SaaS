@@ -111,3 +111,6 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
 - **Strategy: done 2026-12-15, not yet committed.** Form inputs use the shared style; signal pickers, section tabs, strategy item
   cards, credit pills and error notes are panels. Checked the empty page and new-strategy form in dark; generated strategy
   sections and competitor cards not seen (no data locally).
+- **AI Studio: done 2026-12-15, not yet committed.** All six studio components: shared input style, panel icon boxes, look picker,
+  history cards, result tiles, brief items and credit pills; no borders or gradients left. Checked the set-up step in dark; the
+  brief editor, results and history not seen (nothing generated locally, to avoid credit use).
