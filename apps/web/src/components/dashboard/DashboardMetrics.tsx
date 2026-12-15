@@ -32,7 +32,7 @@ export function DashboardMetrics({
         icon={<Send className="w-4 h-4" />}
       />
       <MetricTile
-        label="Needs Attention"
+        label="Needs attention"
         value={String(failedCount)}
         subtext={failedCount > 0 ? "Failed dispatches" : "Zero delivery errors"}
         accent="orange"

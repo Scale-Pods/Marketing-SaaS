@@ -93,3 +93,8 @@ Each PR: screenshots before/after in dark and light, `pnpm lint && pnpm typechec
   `bg-background` (it hid the glow); new pages must not add it. Light mode keeps the darker accents until decision 1 is made.
   Modal, sidebar-logo and page-header classes are ready but those components are step 2.
 - Items 1 to 7, 19 and 20 in section 2 are covered by step 1. The rest are steps 2 to 5.
+- **Step 2 (shell): done 2026-12-15, not yet committed.** Real logo (white/black by theme, icon when collapsed) in the sidebar,
+  flat nav items with no slide, switchers restyled as panels, "SaaS Core Live" footer removed, top bar without the breadcrumb pill
+  (name with coloured role, round avatar), smaller page titles with no divider, small metric tiles, glass empty state, and the
+  modal is now a glass sheet with a spring entry, rendered on `<body>`, keeping the SaaS focus trap and Esc. Items 8 to 15 in
+  section 2 are covered. Left: login (16), platform badge (17), the dashboard layout, then screen-by-screen.

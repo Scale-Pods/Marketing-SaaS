@@ -162,17 +162,20 @@ export function Sidebar({
   const sidebarContent = (
     <div className="flex flex-col h-full select-none">
       {/* Top Brand Header */}
-      <div className="p-4 flex items-center justify-between border-b border-border/40">
-        <Link href="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
-          <div className="w-8 h-8 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center font-bold text-sm text-primary flex-shrink-0 shadow-sm">
-            S
-          </div>
-          {isExpanded && (
-            <div className="min-w-0 animate-in fade-in duration-200">
-              <span className="font-bold tracking-tight text-foreground text-sm flex items-center gap-1.5">
-                ScalePods <span className="text-primary italic font-serif text-xs">Growth OS</span>
-              </span>
-            </div>
+      <div
+        className={clsx(
+          "p-5 flex items-center border-b border-border/60 shrink-0",
+          isExpanded ? "justify-between" : "justify-center"
+        )}
+      >
+        <Link href="/dashboard" aria-label="ScalePods Growth OS home" className="flex items-center overflow-hidden">
+          {isExpanded ? (
+            <>
+              <img src="/brand/logo-white.png" alt="ScalePods" className="h-7 w-auto shrink-0 hidden dark:block" />
+              <img src="/brand/logo-black.png" alt="ScalePods" className="h-7 w-auto shrink-0 dark:hidden" />
+            </>
+          ) : (
+            <img src="/brand/icon.png" alt="ScalePods" className="h-7 w-7 object-contain shrink-0" />
           )}
         </Link>
 
@@ -196,7 +199,7 @@ export function Sidebar({
       </div>
 
       {/* Switchers Region */}
-      <div className="p-3 space-y-2 border-b border-border/40">
+      <div className="p-3 space-y-2 border-b border-border/60 shrink-0">
         <WorkspaceSwitcher
           currentOrg={currentOrg}
           organizations={organizations}
@@ -210,15 +213,15 @@ export function Sidebar({
       </div>
 
       {/* Scrolling Nav Groups */}
-      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-5 scrollbar-thin">
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
         {filteredGroups.map((group) => (
-          <div key={group.header} className="space-y-1">
+          <div key={group.header}>
             {isExpanded && (
-              <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80 py-1">
+              <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                 {group.header}
               </div>
             )}
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const active =
@@ -234,12 +237,12 @@ export function Sidebar({
                     className={clsx(
                       "nav-item group relative",
                       active && "active",
-                      !isExpanded && "justify-center px-0 py-2.5"
+                      !isExpanded && "justify-center"
                     )}
                   >
-                    <Icon className={clsx("w-4 h-4 flex-shrink-0", active ? "text-ctaText" : "text-muted-foreground group-hover:text-foreground")} />
+                    <Icon className={clsx("w-[18px] h-[18px] flex-shrink-0", active && "text-ctaText")} />
                     {isExpanded && (
-                      <span className="flex-1 truncate">{item.label}</span>
+                      <span className="flex-1 whitespace-nowrap">{item.label}</span>
                     )}
 
                     {/* Badge */}
@@ -265,17 +268,6 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-
-      {/* Footer Pill Status */}
-      {isExpanded && (
-        <div className="p-3 border-t border-border/40 text-[11px] text-muted-foreground flex items-center justify-between">
-          <span className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-            SaaS Core Live
-          </span>
-          <span className="font-mono text-[10px]">v0.2.0</span>
-        </div>
-      )}
     </div>
   );
 

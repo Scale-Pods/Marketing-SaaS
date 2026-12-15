@@ -26,7 +26,7 @@ export function CreditsPill() {
   return (
     <Link
       href="/settings/billing"
-      className="hidden sm:inline-flex min-h-[40px] items-center gap-2 px-3.5 py-1.5 rounded-full border border-primary/25 bg-gradient-to-r from-primary/15 via-primary/10 to-primary/15 text-primary text-xs font-semibold shadow-sm transition-all hover:border-primary/40 hover:shadow-[0_2px_12px_rgba(var(--accent-green-rgb)/0.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="panel hidden sm:inline-flex min-h-[40px] items-center gap-2 px-3.5 py-1.5 !rounded-full text-primary text-xs font-semibold transition-colors hover:bg-fill-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       title="View credits and billing"
       aria-label="View credits and billing"
     >

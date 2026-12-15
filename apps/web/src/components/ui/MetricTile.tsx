@@ -9,6 +9,13 @@ interface MetricTileProps extends React.HTMLAttributes<HTMLDivElement> {
   subtext?: string;
 }
 
+const ACCENT_COLOR = {
+  green: "var(--accent-green)",
+  blue: "var(--accent-blue)",
+  orange: "var(--accent-orange)",
+} as const;
+
+/** Small metric tile: accent icon and label on one line, then the number. The soft glow behind it takes the accent. */
 export function MetricTile({
   label,
   value,
@@ -18,59 +25,29 @@ export function MetricTile({
   className,
   ...props
 }: MetricTileProps) {
-  const accentColor =
-    accent === "blue"
-      ? "var(--accent-blue)"
-      : accent === "orange"
-      ? "var(--accent-orange)"
-      : "var(--accent-green)";
+  const accentColor = ACCENT_COLOR[accent];
 
   return (
     <div
-      className={clsx("card metric-tile p-5 md:p-6 flex flex-col justify-between hover:border-primary/40 transition-all", className)}
+      className={clsx("card metric-tile p-4 md:p-5", className)}
       style={{ "--tile-accent": accentColor } as React.CSSProperties}
       {...props}
     >
-      <div className="flex items-center justify-between gap-2 mb-4">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/90">
-          {label}
-        </span>
+      <div className="relative z-[1] flex items-center gap-2 mb-2">
         {icon && (
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center p-2 border shadow-sm transition-transform group-hover:scale-105"
-            style={{
-              backgroundColor: `rgb(${
-                accent === "blue"
-                  ? "99 165 231 / 0.15"
-                  : accent === "orange"
-                  ? "204 107 73 / 0.15"
-                  : "177 217 151 / 0.15"
-              })`,
-              borderColor: `rgb(${
-                accent === "blue"
-                  ? "99 165 231 / 0.3"
-                  : accent === "orange"
-                  ? "204 107 73 / 0.3"
-                  : "177 217 151 / 0.3"
-              })`,
-              color: accentColor,
-            }}
-          >
+          <span className="flex items-center [&>svg]:h-[15px] [&>svg]:w-[15px]" style={{ color: accentColor }}>
             {icon}
-          </div>
+          </span>
         )}
+        <span className="text-xs text-muted-foreground">{label}</span>
       </div>
 
-      <div className="space-y-1.5">
-        <div className="text-3xl md:text-4xl font-extrabold tracking-tight text-foreground font-mono tabular-nums">
-          {value}
-        </div>
-        {subtext && (
-          <div className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
-            {subtext}
-          </div>
-        )}
+      <div className="relative z-[1] text-2xl md:text-3xl font-light tabular-nums tracking-tightest text-foreground">
+        {value}
       </div>
+      {subtext && (
+        <div className="relative z-[1] mt-1 text-[11px] text-muted-foreground">{subtext}</div>
+      )}
     </div>
   );
 }

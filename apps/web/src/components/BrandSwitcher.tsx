@@ -46,13 +46,13 @@ export function BrandSwitcher({
         <button
           onClick={() => setOpen(!open)}
           title={`Active Brand: ${currentBrand?.name || "Select Brand"}`}
-          className="w-10 h-10 rounded-xl bg-panel border border-border flex items-center justify-center text-secondary hover:border-secondary/50 transition-colors"
+          className="panel w-10 h-10 flex items-center justify-center text-secondary hover:bg-fill-secondary transition-colors"
         >
           <Sparkles className="w-4 h-4" />
         </button>
 
         {open && (
-          <div className="absolute left-14 top-0 w-56 p-2 rounded-2xl border border-glass-border bg-card shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+          <div className="absolute left-14 top-0 w-56 card p-2 z-50 animate-in fade-in zoom-in-95">
             <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60">
               Brands ({brands.length})
             </div>
@@ -81,7 +81,7 @@ export function BrandSwitcher({
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-border/60 bg-fill-quaternary hover:bg-fill-tertiary text-left transition-all group"
+        className="panel w-full flex items-center justify-between px-3 py-2 text-left hover:bg-fill-secondary transition-colors group"
       >
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-2 h-2 rounded-full bg-secondary animate-pulse flex-shrink-0" />
@@ -96,7 +96,7 @@ export function BrandSwitcher({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-2 p-2 rounded-2xl border border-glass-border bg-card shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+        <div className="absolute left-0 right-0 top-full mt-2 card p-2 z-50 animate-in fade-in zoom-in-95">
           <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60">
             Switch Brand
           </div>

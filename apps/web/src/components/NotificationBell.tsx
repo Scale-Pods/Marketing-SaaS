@@ -140,7 +140,7 @@ export function NotificationBell({ orgId }: { orgId: string }) {
           if (!open) void load();
           setOpen(!open);
         }}
-        className="relative min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center border border-border/80 bg-panel text-muted-foreground hover:text-foreground hover:bg-fill-secondary transition-all focus:outline-none focus:ring-2 focus:ring-primary/40"
+        className="btn-ghost relative !p-2.5 min-h-[40px] min-w-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
@@ -154,7 +154,7 @@ export function NotificationBell({ orgId }: { orgId: string }) {
         <div
           role="dialog"
           aria-label="Notification list"
-          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-glass-border bg-background shadow-2xl z-50 overflow-hidden animate-in fade-in-50 zoom-in-95 duration-100"
+          className="absolute right-0 mt-2 w-80 sm:w-96 card z-50 overflow-hidden animate-in fade-in-50 zoom-in-95 duration-100"
         >
           <div className="p-3.5 border-b border-glass-border flex items-center justify-between bg-card">
             <div className="flex items-center gap-2">

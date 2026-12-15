@@ -25,7 +25,7 @@ export function ThemeToggle() {
     <button
       onClick={toggleTheme}
       title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-      className="w-9 h-9 rounded-lg flex items-center justify-center border border-border/80 bg-panel text-muted-foreground hover:text-foreground hover:bg-fill-secondary transition-all"
+      className="btn-ghost !p-2.5 min-h-[40px] min-w-[40px]"
       aria-label="Toggle theme"
     >
       {theme === "dark" ? (

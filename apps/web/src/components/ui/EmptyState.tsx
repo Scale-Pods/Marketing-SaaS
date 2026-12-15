@@ -19,19 +19,13 @@ export function EmptyState({
   return (
     <div
       className={clsx(
-        "panel p-8 text-center flex flex-col items-center justify-center space-y-3",
+        "card p-10 flex flex-col items-center text-center gap-2",
         className
       )}
     >
-      {icon && (
-        <div className="w-12 h-12 rounded-xl bg-fill-tertiary flex items-center justify-center text-muted-foreground border border-glass-border">
-          {icon}
-        </div>
-      )}
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        {hint && <p className="text-xs text-muted-foreground max-w-sm">{hint}</p>}
-      </div>
+      {icon && <div className="text-muted-foreground mb-1">{icon}</div>}
+      <h3 className="text-sm font-medium text-foreground">{title}</h3>
+      {hint && <p className="text-sm text-muted-foreground max-w-sm">{hint}</p>}
       {action && <div className="pt-2">{action}</div>}
     </div>
   );

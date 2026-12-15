@@ -40,13 +40,13 @@ export function WorkspaceSwitcher({
         <button
           onClick={() => setOpen(!open)}
           title={`Active Workspace: ${currentOrg.name}`}
-          className="w-10 h-10 rounded-xl bg-panel border border-border flex items-center justify-center text-primary hover:border-primary/50 transition-colors"
+          className="panel w-10 h-10 flex items-center justify-center text-primary hover:bg-fill-secondary transition-colors"
         >
           <Building2 className="w-5 h-5" />
         </button>
 
         {open && (
-          <div className="absolute left-14 top-0 w-64 p-2 rounded-2xl border border-glass-border bg-card shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+          <div className="absolute left-14 top-0 w-64 card p-2 z-50 animate-in fade-in zoom-in-95">
             <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60">
               Workspaces ({organizations.length})
             </div>
@@ -88,7 +88,7 @@ export function WorkspaceSwitcher({
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between p-2.5 rounded-xl border border-border/80 bg-panel hover:bg-fill-tertiary text-left transition-all group"
+        className="panel w-full flex items-center justify-between px-3 py-2 text-left hover:bg-fill-secondary transition-colors group"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-primary/15 border border-primary/25 text-primary flex items-center justify-center flex-shrink-0">
@@ -107,7 +107,7 @@ export function WorkspaceSwitcher({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-2 p-2 rounded-2xl border border-glass-border bg-card shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+        <div className="absolute left-0 right-0 top-full mt-2 card p-2 z-50 animate-in fade-in zoom-in-95">
           <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60">
             Select Workspace
           </div>

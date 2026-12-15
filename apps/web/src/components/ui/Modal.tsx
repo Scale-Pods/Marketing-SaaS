@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import { X } from "lucide-react";
 
@@ -26,6 +27,10 @@ const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, [ta
 /** Accessible modal: Esc and backdrop close it, focus is trapped inside and restored on close. */
 export function Modal({ open, onClose, title, size = "md", children }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  // Rendered straight onto <body>: a fixed overlay inside any ancestor with backdrop-filter (every
+  // card) would be sized to that ancestor instead of the screen.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!open) return;
@@ -58,30 +63,35 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className="modal-overlay absolute inset-0" onClick={onClose} aria-hidden="true" />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={clsx("relative w-full rounded-2xl border border-border bg-card shadow-2xl", SIZES[size])}
+        className={clsx(
+          "modal-panel relative w-full p-6",
+          size !== "video" && "max-h-[90vh] overflow-y-auto",
+          SIZES[size]
+        )}
       >
-        <div className="flex items-center justify-between border-b border-border/60 px-5 py-3">
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+        <div className="flex items-center justify-between mb-4 shrink-0">
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded-lg p-1.5 text-muted-foreground hover:bg-fill-tertiary hover:text-foreground"
+            className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground transition-colors"
           >
-            <X className="h-4 w-4" />
+            <X className="h-[18px] w-[18px]" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

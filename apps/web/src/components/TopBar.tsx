@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu, ShieldCheck, LogOut } from "lucide-react";
+import { Menu, LogOut } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 import { CreditsPill } from "./CreditsPill";
 import { NotificationBell } from "./NotificationBell";
@@ -15,6 +15,15 @@ interface TopBarProps {
   userRole: OrgRole;
   onMobileOpen: () => void;
 }
+
+/** Role label colour: the people who can change things in sage, those who work in it in blue, the rest neutral. */
+const ROLE_COLOR: Record<OrgRole, string> = {
+  owner: "var(--accent-green)",
+  admin: "var(--accent-green)",
+  editor: "var(--accent-blue)",
+  reviewer: "var(--accent-blue)",
+  viewer: "var(--text-secondary)",
+};
 
 export function TopBar({
   currentOrg,
@@ -33,7 +42,7 @@ export function TopBar({
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-20 h-[69px] border-b border-border/60 bg-card/75 backdrop-blur-xl px-4 md:px-8 flex items-center justify-between transition-colors">
+    <header className="sticky top-0 z-20 h-[69px] border-b border-border/60 bg-card/60 backdrop-blur-xl px-4 md:px-8 flex items-center justify-between transition-colors">
       {/* Left: Mobile Toggle & Context */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -44,14 +53,14 @@ export function TopBar({
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="hidden sm:flex items-center gap-2 text-xs px-3 py-1.5 rounded-xl bg-panel/70 border border-border/50 shadow-sm">
-          <span className="font-bold text-foreground truncate max-w-[140px] sm:max-w-[200px]">
+        <div className="hidden sm:flex items-center gap-2 text-sm">
+          <span className="font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]">
             {currentOrg.name}
           </span>
           {currentBrand && (
             <>
               <span className="text-muted-foreground/60">/</span>
-              <span className="text-secondary font-medium truncate max-w-[120px] sm:max-w-[180px]">
+              <span className="text-secondary truncate max-w-[120px] sm:max-w-[180px]">
                 {currentBrand.name}
               </span>
             </>
@@ -71,18 +80,20 @@ export function TopBar({
 
         {/* User Capsule */}
         <div className="flex items-center gap-2.5 pl-2 border-l border-border/60">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-primary/20 to-primary/40 border border-primary/40 text-primary font-bold text-xs flex items-center justify-center flex-shrink-0 shadow-sm">
-            {initials}
-          </div>
-
-          <div className="hidden lg:block text-left">
-            <div className="text-xs font-semibold text-foreground truncate max-w-[120px]">
+          <div className="hidden lg:block text-right leading-tight">
+            <div className="text-sm font-medium text-foreground truncate max-w-[160px]">
               {displayName}
             </div>
-            <div className="text-[10px] text-muted-foreground flex items-center gap-1 capitalize">
-              <ShieldCheck className="w-3 h-3 text-primary" />
+            <span className="text-[11px] capitalize" style={{ color: ROLE_COLOR[userRole] }}>
               {userRole}
-            </div>
+            </span>
+          </div>
+
+          <div
+            className="w-9 h-9 rounded-full text-white font-semibold text-sm flex items-center justify-center flex-shrink-0"
+            style={{ background: "linear-gradient(135deg, var(--accent-blue), var(--accent-green))" }}
+          >
+            {initials}
           </div>
 
           {/* Logout */}
