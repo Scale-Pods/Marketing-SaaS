@@ -32,8 +32,7 @@ interface EstimateResult {
   budgetLastsDays: number;
 }
 
-const INPUT_CLASS =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[40px]";
+const INPUT_CLASS = "input w-full";
 
 function TagListInput({
   id,
@@ -96,7 +95,7 @@ function TagListInput({
           onClick={() => addItem(draft)}
           disabled={items.length >= max || !draft.trim()}
           aria-label={`Add ${label.toLowerCase()}`}
-          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-border bg-fill-tertiary px-3 text-xs font-semibold text-foreground hover:bg-border/40 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="btn-ghost min-h-[40px] min-w-[40px] !px-3 text-xs disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -107,7 +106,7 @@ function TagListInput({
           {items.map((item) => (
             <span
               key={item}
-              className="inline-flex items-center gap-1 rounded-full border border-border bg-fill-tertiary px-2.5 py-1 text-xs text-foreground"
+              className="panel inline-flex items-center gap-1 !rounded-full !p-0 px-2.5 py-1 text-xs text-foreground"
             >
               <span className="max-w-[220px] truncate">{item}</span>
               <button
@@ -294,7 +293,7 @@ export function WatchFormModal({
         {errorMsg && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+            className="flex items-start gap-2 panel !bg-destructive/10 p-3 text-xs text-destructive"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
             <span>{errorMsg}</span>
@@ -349,7 +348,7 @@ export function WatchFormModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What kind of stories should this watch look for?"
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="input w-full"
             />
           </div>
         </div>
@@ -381,12 +380,12 @@ export function WatchFormModal({
               return (
                 <label
                   key={src}
-                  className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  className={`panel flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-xs ${
                     supported
                       ? checked
-                        ? "cursor-pointer border-primary bg-primary/10 text-foreground"
-                        : "cursor-pointer border-border bg-background text-foreground hover:bg-fill-tertiary"
-                      : "cursor-not-allowed border-border/50 bg-fill-tertiary/50 text-muted-foreground opacity-70"
+                        ? "cursor-pointer ring-1 ring-primary/60 bg-primary/10 text-foreground"
+                        : "cursor-pointer text-foreground hover:bg-fill-secondary"
+                      : "cursor-not-allowed text-muted-foreground opacity-60"
                   }`}
                 >
                   <span className="flex items-center gap-2 font-medium">
@@ -506,7 +505,7 @@ export function WatchFormModal({
         </div>
 
         {estimate && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-foreground">
+          <div className="panel flex items-start gap-2.5 !bg-primary/10 p-3 text-xs text-foreground">
             <Coins className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
             <div>
               <p className="font-semibold">
@@ -528,7 +527,7 @@ export function WatchFormModal({
           </div>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={isPending} className="min-h-[40px]">
             Cancel
           </Button>

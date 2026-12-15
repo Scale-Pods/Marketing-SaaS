@@ -27,8 +27,7 @@ const CHANNEL_LABEL: Record<TrendRule["channel"], string> = {
 
 const SENTIMENTS = ["positive", "negative", "neutral", "mixed"] as const;
 
-const INPUT_CLASS =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[40px]";
+const INPUT_CLASS = "input w-full";
 
 export function RulesPanel({
   rules,
@@ -199,7 +198,7 @@ export function RulesPanel({
               </div>
 
               {rule.target && (
-                <p className="truncate rounded-lg bg-fill-tertiary px-2.5 py-1.5 text-xs text-muted-foreground">
+                <p className="panel truncate !p-2.5 text-xs text-muted-foreground">
                   {rule.target}
                 </p>
               )}
@@ -213,7 +212,7 @@ export function RulesPanel({
           {formError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              className="flex items-start gap-2 panel !bg-destructive/10 p-3 text-xs text-destructive"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
               <span>{formError}</span>
@@ -355,10 +354,10 @@ export function RulesPanel({
                     key={s}
                     type="button"
                     onClick={() => toggleSentiment(s)}
-                    className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       active
-                        ? "border-primary bg-primary/15 text-primary"
-                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                        ? "bg-primary text-ctaText"
+                        : "panel !rounded-full text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {s}
@@ -368,7 +367,7 @@ export function RulesPanel({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-border/60 pt-4">
+          <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="ghost"

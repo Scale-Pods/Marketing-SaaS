@@ -259,7 +259,7 @@ export function TrendAlertsView({
                         }
                         disabled={isPending}
                         onClick={() => handleToggleStatus(watch)}
-                        className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-fill-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                        className="btn-ghost min-h-[40px] min-w-[40px] !p-0 disabled:opacity-50"
                         title={
                           watch.status === "active" ? "Pause watch" : "Resume watch"
                         }
@@ -278,7 +278,7 @@ export function TrendAlertsView({
                           setEditingWatch(watch);
                           setFormOpen(true);
                         }}
-                        className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-border bg-background text-muted-foreground hover:bg-fill-tertiary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="btn-ghost min-h-[40px] min-w-[40px] !p-0 text-muted-foreground"
                         title="Edit watch"
                       >
                         <Pencil className="h-4 w-4" />
@@ -288,7 +288,7 @@ export function TrendAlertsView({
                         type="button"
                         aria-label={`Delete ${watch.name}`}
                         onClick={() => setDeletingWatch(watch)}
-                        className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-border bg-background text-muted-foreground hover:bg-fill-tertiary hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="btn-ghost min-h-[40px] min-w-[40px] !p-0 text-muted-foreground hover:!text-destructive"
                         title="Delete watch"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -329,7 +329,7 @@ export function TrendAlertsView({
                   </div>
 
                   {latestRun?.status === "failed" && latestRun.error_message && (
-                    <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
+                    <p className="panel !bg-destructive/10 !p-2.5 text-xs text-destructive">
                       Last check failed: {latestRun.error_message}
                     </p>
                   )}
@@ -367,7 +367,7 @@ export function TrendAlertsView({
           </div>
 
           <div className="space-y-4 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
               <div className="flex gap-2" role="tablist" aria-label="Watch details">
                 <button
                   type="button"
@@ -377,7 +377,7 @@ export function TrendAlertsView({
                   className={`min-h-[40px] rounded-xl px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     activeTab === "stories"
                       ? "bg-primary text-ctaText"
-                      : "bg-fill-tertiary text-muted-foreground hover:text-foreground"
+                      : "panel text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   Stories ({visibleEvents.length})
@@ -390,7 +390,7 @@ export function TrendAlertsView({
                   className={`min-h-[40px] rounded-xl px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     activeTab === "rules"
                       ? "bg-primary text-ctaText"
-                      : "bg-fill-tertiary text-muted-foreground hover:text-foreground"
+                      : "panel text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   Alert rules
