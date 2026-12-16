@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createLogger } from "@growth-os/shared";
+import { createLogger, isEmailLinkSession, passwordProblem } from "@growth-os/shared";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/api/audit";
 import { safeRedirect } from "@/lib/safe-redirect";
@@ -147,4 +147,81 @@ export async function createOrganizationAction(
 
   revalidatePath("/", "layout");
   redirect("/dashboard");
+}
+
+/** Sends the reset email. Supabase answers the same way for an address with no account, so nothing is revealed. */
+export async function requestPasswordReset(prevState: AuthActionResult | null, formData: FormData): Promise<AuthActionResult> {
+  const supabase = await createClient();
+  const email = ((formData.get("email") as string) || "").trim();
+  if (!email) return { error: "Enter your email address." };
+
+  const captcha = captchaTokenFrom(formData);
+  if (captcha.error) return { error: captcha.error };
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback?next=/reset-password`,
+    captchaToken: captcha.token,
+  });
+
+  if (error) {
+    // Success is only reported once Supabase has accepted the request.
+    createLogger({}).warn("password reset email not sent", { code: error.code, status: error.status });
+    if (error.status === 429) return { error: "Too many emails were requested. Please wait a while and try again." };
+    return { error: "We could not send the reset email. Please try again later, or contact your workspace admin." };
+  }
+
+  return { success: "sent" };
+}
+
+/** Sets a new password for the person who opened a reset link, then signs them out everywhere. */
+export async function updatePassword(prevState: AuthActionResult | null, formData: FormData): Promise<AuthActionResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Your reset link has expired. Request a new one." };
+
+  // Only a session that came from an emailed link may set a password without knowing the old one.
+  if (!(await cameFromEmailLink(supabase))) return { error: "Open the reset link from your email to change your password." };
+
+  const password = (formData.get("password") as string) || "";
+  const problem = passwordProblem(password, (formData.get("confirmPassword") as string) || "");
+  if (problem) return { error: problem };
+
+  // Supabase refuses a password change on an account with an authenticator until this session has passed it.
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+    const code = ((formData.get("code") as string) || "").trim();
+    if (!/^\d{6}$/.test(code)) return { error: "Enter the 6-digit code from your authenticator app." };
+    const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+    const factor = factors?.totp.find((f) => f.status === "verified");
+    if (listError || !factor) return { error: "We could not read your authenticator. Request a new reset link." };
+    const { error: codeError } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+    if (codeError) return { error: "That code is not right. Use the newest code from your app." };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) {
+    if (error.code === "same_password") return { error: "Choose a password that is different from your old one." };
+    return { error: error.message };
+  }
+
+  try {
+    await audit({ userId: user.id }, "auth.password_changed", { type: "user", id: user.id });
+  } catch (e) {
+    createLogger({ user_id: user.id }).error("audit write failed", { error: e instanceof Error ? e.message : String(e) });
+  }
+
+  // The password changed: every session, including this one, has to sign in again.
+  const { error: signOutError } = await supabase.auth.signOut();
+  if (signOutError) createLogger({ user_id: user.id }).error("sign-out after password change failed", { error: signOutError.message });
+
+  // A redirect, not a message on the same page: that page needs the session we just ended.
+  revalidatePath("/", "layout");
+  redirect("/login?reset=done");
+}
+
+async function cameFromEmailLink(supabase: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
+  const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  return isEmailLinkSession(data?.currentAuthenticationMethods);
 }

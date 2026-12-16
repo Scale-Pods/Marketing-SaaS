@@ -17,3 +17,4 @@ export * from "./video";
 export * from "./analytics";
 export * from "./automations";
 export * from "./scraping";
+export * from "./auth-rules";

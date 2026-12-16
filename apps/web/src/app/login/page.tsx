@@ -6,7 +6,7 @@ import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { login, type AuthActionResult } from "@/app/auth/actions";
-import { AlertCircle, ArrowRight } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2 } from "lucide-react";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { GoogleButton } from "@/components/GoogleButton";
 import { AuthLayout } from "@/components/auth/AuthLayout";
@@ -39,6 +39,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get("redirect") || "/dashboard";
   const callbackError = searchParams.get("error");
+  const passwordReset = searchParams.get("reset") === "done";
 
   const [state, formAction] = useActionState<AuthActionResult, FormData>(login, {});
 
@@ -51,6 +52,13 @@ function LoginForm() {
           Sign in to access your Growth OS workspace
         </p>
       </div>
+
+      {passwordReset && !state?.error && (
+        <div role="status" className="mb-6 panel !p-3 !bg-primary/10 text-primary text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span>Password updated. Sign in with your new password.</span>
+        </div>
+      )}
 
       {/* Global Errors */}
       {callbackError && (
