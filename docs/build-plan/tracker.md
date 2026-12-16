@@ -34,4 +34,4 @@ Add a line whenever a decision from `00-decisions-and-inputs.md` is confirmed or
 
 | Date | Decision | Answer | By |
 |---|---|---|---|
-| | | | |
+| 2026-12-16 | D01 domain | `https://marketing.scalepods.tech` (ADR 0002). App settings updated; Supabase Auth URLs, R2 CORS and provider redirect addresses still to set by the owner. Media and email domains still open | Owner |

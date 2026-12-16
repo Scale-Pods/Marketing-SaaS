@@ -6,6 +6,9 @@ import { useFormStatus } from "react-dom";
 import { createOrganizationAction, type AuthActionResult } from "@/app/auth/actions";
 import { Building2, AlertCircle, ArrowRight } from "lucide-react";
 
+// The app's own address, from the environment, shown in front of the workspace slug.
+const APP_HOST = (process.env.NEXT_PUBLIC_APP_URL ?? "https://marketing.scalepods.tech").replace(/^https?:\/\//, "").replace(/\/$/, "");
+
 function SubmitButton() {
   const { pending } = useFormStatus();
 
@@ -105,7 +108,7 @@ export function WorkspaceCreationCard({ userEmail }: { userEmail: string }) {
             </label>
             <div className="flex items-center">
               <span className="panel !px-3.5 !py-2.5 !rounded-r-none text-muted-foreground text-sm font-mono select-none">
-                app.growth-os.com/
+                {APP_HOST}/
               </span>
               <input
                 type="text"

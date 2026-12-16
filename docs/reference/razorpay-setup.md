@@ -6,7 +6,7 @@ Everything below uses **test mode** until launch. Nothing here moves real money.
 1. Settings → API Keys → generate a **test** key pair (`rzp_test_...`). Keep the secret in the secret stores only.
 2. Subscriptions must be enabled for the account (Products → Subscriptions).
 3. Settings → Webhooks → Add webhook:
-   - URL: `https://<your app>/api/webhooks/razorpay` (for example `https://scalepods-marketing-saas.vercel.app/api/webhooks/razorpay`)
+   - URL: `https://<your app>/api/webhooks/razorpay` (for example `https://marketing.scalepods.tech/api/webhooks/razorpay`)
    - Secret: a random string of at least 16 characters (this becomes `RAZORPAY_WEBHOOK_SECRET`)
    - Events: `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `invoice.paid`
      (`payment.failed` is acknowledged but not needed: a failed renewal arrives as `subscription.pending`.)
