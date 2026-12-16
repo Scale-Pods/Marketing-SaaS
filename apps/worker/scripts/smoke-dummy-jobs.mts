@@ -38,7 +38,8 @@ async function start(input: object) {
   await boss.send(QUEUE, { jobId: data.id }, { ...QUEUE_RETRY });
   return data.id;
 }
-async function waitFor(id: string, until: (s: string) => boolean, ms = 30_000) {
+// The test queue is checked only every 30 s (see src/polling.ts), and a failing job also waits between retries.
+async function waitFor(id: string, until: (s: string) => boolean, ms = 200_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     const { data } = await db.from("jobs").select("status, progress, error_message, error_code").eq("id", id).single();

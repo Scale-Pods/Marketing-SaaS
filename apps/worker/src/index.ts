@@ -16,6 +16,7 @@ import {
   validateWorkerEnv,
   type JobQueueName,
 } from "@growth-os/shared";
+import { FLOW_CHECK_SECONDS, workOptions } from "./polling";
 import { runJob, type Handler } from "./runner";
 import { supabaseJobStore } from "./store";
 import { dummyHandler } from "./handlers/dummy";
@@ -104,7 +105,8 @@ async function main() {
   // Few connections on purpose: the database gateway allows 15 clients in total, shared by every worker copy (two run
   // side by side during a deploy) and the web app. PGBOSS_MAX_CONNECTIONS can raise it on a bigger database plan.
   const maxConnections = Math.max(2, Math.min(20, Number(process.env.PGBOSS_MAX_CONNECTIONS) || 4));
-  const boss = new PgBoss({ connectionString: env.DATABASE_URL, max: maxConnections });
+  // Check intervals are deliberate: every check is database egress. See polling.ts.
+  const boss = new PgBoss({ connectionString: env.DATABASE_URL, max: maxConnections, flowIntervalSeconds: FLOW_CHECK_SECONDS });
   const studio = supabaseStudioStore(db);
   const carousels = supabaseCarouselStore(db);
   // One persistent browser for every render; restarted automatically, closed on shutdown.
@@ -188,7 +190,7 @@ async function main() {
       log.info("no handler yet, queue not consumed", { queue: name });
       continue;
     }
-    await boss.work<{ jobId?: string }>(name, { localConcurrency: 2 }, async (jobs) => {
+    await boss.work<{ jobId?: string }>(name, workOptions(name), async (jobs) => {
       for (const j of jobs) {
         if (shuttingDown) throw new Error("worker is shutting down");
         const parsed = jobPayloadSchema.safeParse(j.data);
@@ -220,7 +222,7 @@ async function main() {
   }
 
   // Rescue: every minute, fail running jobs with no heartbeat and give their credits back.
-  await boss.work(QUEUE_NAMES.SYSTEM_RESCUE, async () => {
+  await boss.work(QUEUE_NAMES.SYSTEM_RESCUE, workOptions(QUEUE_NAMES.SYSTEM_RESCUE), async () => {
     const { data, error } = await db.rpc("rescue_stuck_jobs", { p_minutes: RESCUE_AFTER_MINUTES });
     if (error) throw new Error(`rescue failed: ${error.message}`);
     if (typeof data === "number" && data > 0) log.warn("rescued stuck jobs", { count: data });
@@ -232,7 +234,7 @@ async function main() {
   await boss.schedule(QUEUE_NAMES.SYSTEM_RESCUE, "* * * * *");
 
   // Daily reconciliation: a negative balance must never exist.
-  await boss.work(QUEUE_NAMES.SYSTEM_RECONCILE, async () => {
+  await boss.work(QUEUE_NAMES.SYSTEM_RECONCILE, workOptions(QUEUE_NAMES.SYSTEM_RECONCILE), async () => {
     const { data, error } = await db.rpc("credits_reconcile");
     if (error) throw new Error(`reconcile failed: ${error.message}`);
     if (Array.isArray(data) && data.length > 0) log.error("NEGATIVE CREDIT BALANCE FOUND", { orgs: data.length });
@@ -241,7 +243,7 @@ async function main() {
 
   // Hourly: a trial that ended without a plan, and a payment grace period that ran out, become read-only.
   // Nothing is ever deleted for non-payment.
-  await boss.work(QUEUE_NAMES.BILLING_ENFORCE, async () => {
+  await boss.work(QUEUE_NAMES.BILLING_ENFORCE, workOptions(QUEUE_NAMES.BILLING_ENFORCE), async () => {
     const { data, error } = await db.rpc("billing_enforce_expiry");
     if (error) throw new Error(`billing expiry failed: ${error.message}`);
     if (typeof data === "number" && data > 0) log.warn("workspaces moved to read-only", { count: data });
@@ -252,7 +254,7 @@ async function main() {
   const publishStore = supabasePublishStore(db, objects);
 
   // Every minute: claim due posts atomically (no two workers can take the same post) and queue each one.
-  await boss.work(QUEUE_NAMES.PUBLISH_SCHEDULER, async () => {
+  await boss.work(QUEUE_NAMES.PUBLISH_SCHEDULER, workOptions(QUEUE_NAMES.PUBLISH_SCHEDULER), async () => {
     const { data, error } = await db.rpc("claim_due_posts", { p_limit: 50 });
     if (error) throw new Error(`claim failed: ${error.message}`);
     for (const row of data ?? []) {
@@ -267,7 +269,7 @@ async function main() {
   });
   await boss.schedule(QUEUE_NAMES.PUBLISH_SCHEDULER, "* * * * *");
 
-  await boss.work<{ postId?: string }>(QUEUE_NAMES.PUBLISH_POST, { localConcurrency: 5 }, async (jobs) => {
+  await boss.work<{ postId?: string }>(QUEUE_NAMES.PUBLISH_POST, workOptions(QUEUE_NAMES.PUBLISH_POST), async (jobs) => {
     for (const j of jobs) {
       if (shuttingDown) throw new Error("worker is shutting down");
       const parsed = postPayloadSchema.safeParse(j.data);
@@ -285,7 +287,7 @@ async function main() {
   });
 
   // Daily: is each connected account's login still valid?
-  await boss.work(QUEUE_NAMES.SOCIAL_TOKEN_CHECK, async () => {
+  await boss.work(QUEUE_NAMES.SOCIAL_TOKEN_CHECK, workOptions(QUEUE_NAMES.SOCIAL_TOKEN_CHECK), async () => {
     const summary = await runHealthCheck({ store: supabaseHealthStore(db), provider, log });
     log.info("channel health check done", summary);
   });
@@ -295,7 +297,7 @@ async function main() {
   const analyticsStore = supabaseAnalyticsStore(db);
 
   // Every minute: claim the channels that are due (every 12 hours, or at once after "Refresh now").
-  await boss.work(QUEUE_NAMES.ANALYTICS_SCHEDULER, async () => {
+  await boss.work(QUEUE_NAMES.ANALYTICS_SCHEDULER, workOptions(QUEUE_NAMES.ANALYTICS_SCHEDULER), async () => {
     const { data, error } = await db.rpc("claim_due_analytics", { p_limit: 20 });
     if (error) throw new Error(`claim analytics failed: ${error.message}`);
     for (const row of data ?? []) {
@@ -309,7 +311,7 @@ async function main() {
   });
   await boss.schedule(QUEUE_NAMES.ANALYTICS_SCHEDULER, "* * * * *");
 
-  await boss.work<{ accountId?: string }>(QUEUE_NAMES.ANALYTICS_SYNC, { localConcurrency: 2 }, async (jobs) => {
+  await boss.work<{ accountId?: string }>(QUEUE_NAMES.ANALYTICS_SYNC, workOptions(QUEUE_NAMES.ANALYTICS_SYNC), async (jobs) => {
     for (const j of jobs) {
       if (shuttingDown) throw new Error("worker is shutting down");
       const parsed = accountPayloadSchema.safeParse(j.data);
@@ -331,7 +333,7 @@ async function main() {
   const commentStore = supabaseCommentStore(db);
 
   // Every minute: claim the private messages waiting to go and the "Sync comments now" requests.
-  await boss.work(QUEUE_NAMES.COMMENTS_SCHEDULER, async () => {
+  await boss.work(QUEUE_NAMES.COMMENTS_SCHEDULER, workOptions(QUEUE_NAMES.COMMENTS_SCHEDULER), async () => {
     const leads = await db.rpc("claim_pending_leads", { p_limit: 20 });
     if (leads.error) throw new Error(`claim leads failed: ${leads.error.message}`);
     for (const row of leads.data ?? []) {
@@ -355,7 +357,7 @@ async function main() {
   });
   await boss.schedule(QUEUE_NAMES.COMMENTS_SCHEDULER, "* * * * *");
 
-  await boss.work<{ leadId?: string }>(QUEUE_NAMES.COMMENTS_DM, { localConcurrency: 2 }, async (jobs) => {
+  await boss.work<{ leadId?: string }>(QUEUE_NAMES.COMMENTS_DM, workOptions(QUEUE_NAMES.COMMENTS_DM), async (jobs) => {
     for (const j of jobs) {
       if (shuttingDown) throw new Error("worker is shutting down");
       const parsed = leadPayloadSchema.safeParse(j.data);
@@ -372,7 +374,7 @@ async function main() {
     }
   });
 
-  await boss.work<{ automationId?: string }>(QUEUE_NAMES.COMMENTS_SYNC, async (jobs) => {
+  await boss.work<{ automationId?: string }>(QUEUE_NAMES.COMMENTS_SYNC, workOptions(QUEUE_NAMES.COMMENTS_SYNC), async (jobs) => {
     for (const j of jobs) {
       if (shuttingDown) throw new Error("worker is shutting down");
       const parsed = automationPayloadSchema.safeParse(j.data);
@@ -391,7 +393,7 @@ async function main() {
 
   // ---- Trend Alerts -----------------------------------------------------------------------------
   // Every 5 minutes: claim the watches that are due (each at most once per interval; over-budget watches stop themselves).
-  await boss.work(QUEUE_NAMES.ALERTS_SCHEDULER, async () => {
+  await boss.work(QUEUE_NAMES.ALERTS_SCHEDULER, workOptions(QUEUE_NAMES.ALERTS_SCHEDULER), async () => {
     const { data, error } = await db.rpc("claim_due_watches", { p_limit: 25 });
     if (error) throw new Error(`claim watches failed: ${error.message}`);
     for (const row of data ?? []) {
@@ -409,7 +411,7 @@ async function main() {
   await boss.schedule(QUEUE_NAMES.ALERTS_SCHEDULER, "*/5 * * * *");
 
   // Digests: queued stories are sent as one message per rule, daily and weekly at 09:00 UTC.
-  await boss.work<{ period?: string }>(QUEUE_NAMES.ALERTS_DIGEST, async (jobs) => {
+  await boss.work<{ period?: string }>(QUEUE_NAMES.ALERTS_DIGEST, workOptions(QUEUE_NAMES.ALERTS_DIGEST), async (jobs) => {
     for (const j of jobs) {
       const period = j.data?.period === "weekly" ? "weekly" : "daily";
       const summary = await runDigest({ store: supabaseDigestStore(db), post: (url, body) => safePostJson(url, body), log }, period);
@@ -423,7 +425,7 @@ async function main() {
   // Every minute: send the emails that notifications queued (in-app rows already exist; this is the email half).
   const emailSender = emailSenderFromEnv(process.env);
   log.info("notification email", { provider: emailSender ? "configured" : "not configured (emails are marked skipped)" });
-  await boss.work(QUEUE_NAMES.NOTIFY_SEND, async () => {
+  await boss.work(QUEUE_NAMES.NOTIFY_SEND, workOptions(QUEUE_NAMES.NOTIFY_SEND), async () => {
     const s = await sweepEmails({ store: supabaseEmailStore(db), sender: emailSender, appUrl: process.env.APP_URL ?? null, log });
     if (s.sent + s.failed + s.skipped > 0) log.info("notification emails", { ...s });
   });
