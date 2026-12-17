@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { AlertCircle, ArrowRight, Check, X } from "lucide-react";
 import { MIN_PASSWORD_LENGTH } from "@growth-os/shared";
 import { updatePassword, type AuthActionResult } from "@/app/auth/actions";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 function SubmitButton({ disabled }: { disabled: boolean }) {
   const { pending } = useFormStatus();
@@ -53,14 +54,14 @@ export function ResetPasswordForm({ needsCode }: { needsCode: boolean }) {
         <label htmlFor="new-password" className="label mb-1.5 block">
           New Password
         </label>
-        <input id="new-password" type="password" name="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" placeholder="••••••••••••" className="input w-full" />
+        <PasswordInput id="new-password" name="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" placeholder="••••••••••••" className="input w-full" />
       </div>
 
       <div>
         <label htmlFor="confirm-password" className="label mb-1.5 block">
           Confirm New Password
         </label>
-        <input id="confirm-password" type="password" name="confirmPassword" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" placeholder="••••••••••••" className="input w-full" />
+        <PasswordInput id="confirm-password" name="confirmPassword" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" placeholder="••••••••••••" className="input w-full" />
       </div>
 
       <div className="panel !p-3 space-y-1.5">

@@ -8,6 +8,7 @@ import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { GoogleButton } from "@/components/GoogleButton";
 import { AlertCircle, CheckCircle2, ArrowRight } from "lucide-react";
 import { AuthLayout } from "@/components/auth/AuthLayout";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -98,8 +99,7 @@ export default function SignupPage() {
             <label className="label mb-1.5 block">
               Password (min. 10 characters)
             </label>
-            <input
-              type="password"
+            <PasswordInput
               name="password"
               required
               minLength={10}
