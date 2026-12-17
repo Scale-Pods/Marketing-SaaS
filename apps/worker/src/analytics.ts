@@ -85,7 +85,7 @@ export async function syncAccountAnalytics(d: { store: AnalyticsStore; provider:
     const posts = await d.store.publishedPosts(account, since, ANALYTICS_SYNC_MAX_POSTS);
     for (const post of posts) {
       try {
-        const m = await d.provider.getPostMetrics({ providerAccountId: account.provider_account_id, providerPostId: post.provider_post_id, platform: account.platform as SocialPlatform });
+        const m = await d.provider.getPostMetrics({ socialAccountId: account.id, providerAccountId: account.provider_account_id, providerPostId: post.provider_post_id, platform: account.platform as SocialPlatform });
         if (!m) continue; // no longer on the platform: the last numbers stay
         const engagement = engagementOf(m);
         rows.push({

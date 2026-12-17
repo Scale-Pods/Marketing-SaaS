@@ -22,13 +22,13 @@ import { supabaseJobStore } from "./store";
 import { dummyHandler } from "./handlers/dummy";
 import { mediaNormalizeHandler } from "./handlers/media-normalize";
 import { r2FromEnv } from "./r2";
-import { getSocialProvider } from "@growth-os/social";
+import { DirectSocialProvider, getSocialProvider } from "@growth-os/social";
 import { publishPost } from "./publish";
 import { supabaseHealthStore, supabasePublishStore } from "./publish-store";
 import { runHealthCheck } from "./health-check";
 import { syncAccountAnalytics } from "./analytics";
 import { supabaseAnalyticsStore } from "./analytics-store";
-import { supabaseCommentStore } from "@growth-os/db";
+import { supabaseCommentStore, supabaseCredentialStore } from "@growth-os/db";
 import { sendLeadDm, syncAutomationComments } from "./comments";
 import { supabaseCommentsStore } from "./comments-store";
 import { buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
@@ -155,8 +155,8 @@ async function main() {
   };
 
   // Fails at startup in production if SOCIAL_PROVIDER is not chosen (never falls back to the fake there).
-  const provider = getSocialProvider(process.env);
-  log.info("social provider", { provider: provider.name });
+  const provider = getSocialProvider(process.env, { credentials: supabaseCredentialStore(db) });
+  log.info("social provider", { provider: provider.name, platforms: provider instanceof DirectSocialProvider ? provider.platforms : undefined });
 
   boss.on("error", (e: unknown) => log.error("queue error", { error: describeError(e) }));
   await boss.start();

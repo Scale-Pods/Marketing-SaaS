@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createLogger } from "@growth-os/shared";
+import { SOCIAL_PLATFORMS, SocialError, type SocialPlatform } from "@growth-os/social";
+import { supabaseCredentialStore } from "@growth-os/db";
 import { hashConnectState } from "@growth-os/shared/src/connect-state";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
@@ -28,6 +30,7 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const state = url.searchParams.get("state");
   if (!state || state.length > 200) return back(req, "error=invalid_state");
+  const platformError = url.searchParams.get("error");
 
   const admin = createAdminClient();
   const { data: rows, error: stateErr } = await admin.rpc("consume_connect_state", { p_hash: hashConnectState(state) });
@@ -42,6 +45,13 @@ export async function GET(req: NextRequest) {
     return back(req, "error=invalid_state");
   }
 
+  // The platform comes from the state we stored when the connection started, never from the URL.
+  const platform = SOCIAL_PLATFORMS.find((p) => p === row.platform);
+  if (!platform) return back(req, "error=invalid_state");
+
+  // The customer pressed Cancel (or the platform refused): the state is used up either way.
+  if (platformError) return back(req, "error=cancelled");
+
   // Re-check at the moment of return: still an owner/admin of that workspace, and two-factor done.
   const { data: role } = await supabase.rpc("my_role", { p_org: row.org_id });
   if (role !== "owner" && role !== "admin") return back(req, "error=forbidden");
@@ -52,12 +62,14 @@ export async function GET(req: NextRequest) {
     if (k !== "state" && v.length <= 500) params[k] = v;
   });
 
+  const redirectUri = `${(process.env.NEXT_PUBLIC_APP_URL ?? url.origin).replace(/\/$/, "")}/api/social/callback`;
   let accounts;
   try {
-    accounts = await socialProvider().accountsFromCallback({ params, brandId: row.brand_id });
+    accounts = await socialProvider().accountsFromCallback({ params, brandId: row.brand_id, platform: platform as SocialPlatform, redirectUri });
   } catch (e) {
-    log.error("provider callback failed", { org_id: row.org_id, error: e instanceof Error ? e.message : String(e) });
-    return back(req, "error=connect_failed");
+    // SocialError text is fixed wording (never a response body), so it is safe to log.
+    log.error("provider callback failed", { org_id: row.org_id, platform, error: e instanceof Error ? e.message : String(e) });
+    return back(req, e instanceof SocialError && e.code === "PLATFORM_REJECTED" ? "error=platform_rejected" : "error=connect_failed");
   }
 
   const providerName = socialProvider().name;
@@ -76,21 +88,38 @@ export async function GET(req: NextRequest) {
       return back(req, "error=server");
     }
     const fields = { display_name: a.displayName.slice(0, 200), avatar_url: a.avatarUrl, status: "active" as const, last_checked_at: null, connected_by: user.id };
-    const { error } = existing
-      ? await admin.from("social_accounts").update(fields).eq("id", existing.id).eq("org_id", row.org_id)
-      : await admin.from("social_accounts").insert({
-          org_id: row.org_id,
-          brand_id: row.brand_id,
-          provider: providerName,
-          provider_account_id: a.providerAccountId,
-          platform: a.platform,
-          ...fields,
-        });
-    if (error) {
+    const { data: written, error } = existing
+      ? await admin.from("social_accounts").update(fields).eq("id", existing.id).eq("org_id", row.org_id).select("id").single()
+      : await admin
+          .from("social_accounts")
+          .insert({
+            org_id: row.org_id,
+            brand_id: row.brand_id,
+            provider: providerName,
+            provider_account_id: a.providerAccountId,
+            platform: a.platform,
+            ...fields,
+          })
+          .select("id")
+          .single();
+    if (error || !written) {
       // The plan-limit trigger raises a readable message; anything else is a server problem.
-      const limit = error.message.includes("Plan limit");
+      const limit = Boolean(error?.message.includes("Plan limit"));
       log.warn("could not save account", { org_id: row.org_id, limit });
       return back(req, limit ? "error=plan_limit" : "error=server");
+    }
+
+    // Direct providers hand us the login: keep it encrypted. An account without its login cannot post, so on
+    // failure a new account is removed again and an existing one is flagged for reconnect (never left "active").
+    if (a.credentials) {
+      try {
+        await supabaseCredentialStore(admin).save(written.id, a.credentials, { replace: true });
+      } catch (e) {
+        log.error("could not store channel login", { org_id: row.org_id, error: e instanceof Error ? e.message : String(e) });
+        if (existing) await admin.from("social_accounts").update({ status: "needs_reconnect" }).eq("id", existing.id).eq("org_id", row.org_id);
+        else await admin.from("social_accounts").delete().eq("id", written.id).eq("org_id", row.org_id);
+        return back(req, "error=server");
+      }
     }
     saved++;
     await audit({ userId: user.id, orgId: row.org_id }, existing ? "channel.reconnected" : "channel.connected", { type: "social_account", id: a.providerAccountId }, { platform: a.platform });

@@ -114,6 +114,7 @@ export async function publishPost(d: PublishDeps, postId: string): Promise<Publi
   try {
     result = await provider.publish({
       idempotencyKey: post.id,
+      socialAccountId: account.id,
       providerAccountId: account.provider_account_id,
       platform,
       caption: post.caption,

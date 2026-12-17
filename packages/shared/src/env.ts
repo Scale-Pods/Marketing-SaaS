@@ -14,6 +14,12 @@ export const webEnvSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     // Which social provider adapter to use. Must be set explicitly in production.
     SOCIAL_PROVIDER: z.string().optional(),
+    // Official-API app keys for SOCIAL_PROVIDER=direct. Each platform shows as "not set up" until its pair is present.
+    LINKEDIN_CLIENT_ID: z.string().optional(),
+    LINKEDIN_CLIENT_SECRET: z.string().optional(),
+    LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/).optional(),
+    GOOGLE_CLIENT_ID: z.string().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().optional(),
     SOCIAL_WEBHOOK_SECRET: z.string().min(16).optional(),
     // Razorpay (P10). Test-mode keys until launch. All three are server-only secrets; the web app works without them
     // (billing screens say "payments are not set up yet") but checkout and the webhook refuse to run.
@@ -45,6 +51,12 @@ export const workerEnvSchema = z.object({
   NODE_ENV: nodeEnv,
   DATABASE_URL: z.string().min(1),
   SOCIAL_PROVIDER: z.string().optional(),
+  // Official-API app keys for SOCIAL_PROVIDER=direct. Each platform shows as "not set up" until its pair is present.
+  LINKEDIN_CLIENT_ID: z.string().optional(),
+  LINKEDIN_CLIENT_SECRET: z.string().optional(),
+  LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/).optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
   // Default text model for research jobs (must have a price row in ai_cost_table).
   AI_DEFAULT_TEXT_MODEL: z.string().optional(),
   // Apify key for Reddit, Instagram, YouTube and Google data. Without it those sources show as not available.

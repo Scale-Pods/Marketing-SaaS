@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AppError } from "@growth-os/shared";
 import { newConnectState, hashConnectState } from "@growth-os/shared/src/connect-state";
-import { SOCIAL_PLATFORMS } from "@growth-os/social";
+import { SOCIAL_PLATFORMS, SocialError } from "@growth-os/social";
 import { withOrg } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { socialProvider } from "@/lib/server-only/social";
@@ -27,7 +27,20 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
   const { data: brand } = await ctx.supabase.from("brands").select("id").eq("id", i.brandId).eq("org_id", ctx.orgId).maybeSingle();
   if (!brand) throw new AppError("NOT_FOUND", "That brand was not found in this workspace.", 404);
 
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (!appUrl) throw new AppError("INTERNAL_ERROR", "The app address is not configured.", 500);
+  const platform = i.platform as (typeof SOCIAL_PLATFORMS)[number];
+
+  // Build the link first: a platform we cannot connect must not leave an unused state behind.
   const state = newConnectState();
+  let url: string;
+  try {
+    url = await socialProvider().getConnectUrl({ state, platform, redirectUri: `${appUrl.replace(/\/$/, "")}/api/social/callback` });
+  } catch (e) {
+    if (e instanceof SocialError) throw new AppError("VALIDATION_ERROR", e.message, 400);
+    throw e;
+  }
+
   const { error } = await createAdminClient()
     .from("social_connect_states")
     .insert({
@@ -35,19 +48,12 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
       brand_id: brand.id,
       user_id: ctx.user.id,
       state_hash: hashConnectState(state),
+      platform,
       expires_at: new Date(Date.now() + STATE_LIFETIME_MS).toISOString(),
     });
   if (error) {
     ctx.log.error("could not store connect state", { error: error.message });
     throw new AppError("INTERNAL_ERROR", "Could not start the connection. Please try again.", 500);
   }
-
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (!appUrl) throw new AppError("INTERNAL_ERROR", "The app address is not configured.", 500);
-  const url = await socialProvider().getConnectUrl({
-    state,
-    platform: i.platform as (typeof SOCIAL_PLATFORMS)[number],
-    redirectUri: `${appUrl.replace(/\/$/, "")}/api/social/callback`,
-  });
   return { url };
 });

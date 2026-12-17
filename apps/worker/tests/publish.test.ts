@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { FakeSocialProvider, type MediaItem } from "@growth-os/social";
+import { DirectSocialProvider, FakeSocialProvider, linkedinAdapter, type MediaItem, type ProviderCredentials } from "@growth-os/social";
 import { publishPost, type AccountRecord, type PostRecord, type PublishStore } from "../src/publish";
 
 const NOW = new Date("2026-12-01T10:00:00.000Z");
@@ -261,6 +261,43 @@ async function main() {
     assert.equal(outcome, "published");
     assert.equal(seen.length, 1);
     assert.equal(seen[0]!.url, "https://signed.example/a.jpg");
+  }
+
+  // Direct provider through the real publish steps: the post's own account row finds its stored login,
+  // the post goes out with that login, and a dead login ends in "reconnect" (never a retry).
+  {
+    const logins = new Map<string, ProviderCredentials>([["acct-row-1", { accessToken: "STORED-TOKEN", refreshToken: null, expiresAt: new Date(NOW.getTime() + 3_600_000), scopes: [] }]]);
+    const sent: { url: string; auth: string | null; body: string }[] = [];
+    const make = (status: number) =>
+      new DirectSocialProvider({
+        now: () => NOW,
+        credentials: { load: async (id) => logins.get(id) ?? null, save: async () => {} },
+        adapters: [
+          linkedinAdapter({
+            clientId: "id",
+            clientSecret: "secret",
+            apiVersion: "202611",
+            now: () => NOW,
+            fetch: async (url, init) => {
+              sent.push({ url, auth: new Headers(init?.headers).get("authorization"), body: String(init?.body ?? "") });
+              return new Response(null, { status, headers: { "x-restli-id": "urn:li:share:42" } });
+            },
+          }),
+        ],
+      });
+
+    const ok = makeWorld({ account: { provider: "direct" } });
+    assert.equal((await run(ok, make(201))).outcome, "published");
+    assert.equal(ok.providerPostId, "urn:li:share:42");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]!.auth, "Bearer STORED-TOKEN");
+    assert.equal(JSON.parse(sent[0]!.body).commentary, "Hello world");
+
+    const dead = makeWorld({ account: { provider: "direct" } });
+    assert.equal((await run(dead, make(401))).outcome, "failed");
+    assert.equal(dead.accountStatus, "needs_reconnect");
+    assert.equal(dead.failed?.code, "AUTH_EXPIRED");
+    assert.equal(dead.rescheduledAt, null);
   }
 
   process.stdout.write("✓ publish handler tests PASSED\n");

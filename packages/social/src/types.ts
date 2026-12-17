@@ -20,10 +20,16 @@ export interface MediaItem {
   type: "image" | "video" | "pdf";
 }
 
-export interface PublishRequest {
+/** Which of our own account rows a call is for. Needed by providers that hold the login token themselves. */
+export interface AccountRef {
+  /** `social_accounts.id`: the one row this call belongs to (tokens are kept per row, never looked up by name). */
+  socialAccountId?: string;
+}
+
+export interface PublishRequest extends AccountRef {
   /** Our post id. A provider must treat a repeat of the same key as the same post (never post twice). */
   idempotencyKey: string;
-  /** The provider's id for the connected account (we never hold the login token). */
+  /** The provider's id for the connected account. */
   providerAccountId: string;
   platform: SocialPlatform;
   caption: string;
@@ -61,7 +67,7 @@ export interface ProviderComment {
 }
 
 /** A private message or public reply that answers a comment. */
-export interface CommentAnswer {
+export interface CommentAnswer extends AccountRef {
   /** A provider must treat a repeat of the same key as the same message (never send twice). */
   idempotencyKey: string;
   providerAccountId: string;
@@ -70,11 +76,25 @@ export interface CommentAnswer {
   message: string;
 }
 
+/**
+ * The login a provider holds for one connected account. Only providers that talk to the platform directly return
+ * it; the server stores it encrypted (never in a table column a customer can read) and hands it back to the
+ * same provider when it posts. Aggregator providers never return one.
+ */
+export interface ProviderCredentials {
+  accessToken: string;
+  refreshToken: string | null;
+  /** When the access token stops working. null = the platform did not say. */
+  expiresAt: Date | null;
+  scopes: string[];
+}
+
 export interface ProviderAccount {
   providerAccountId: string;
   platform: SocialPlatform;
   displayName: string;
   avatarUrl: string | null;
+  credentials?: ProviderCredentials;
 }
 
 /**
@@ -85,17 +105,22 @@ export interface SocialProvider {
   readonly name: string;
   /** URL the customer is sent to, to connect an account. `state` must come back unchanged. */
   getConnectUrl(args: { state: string; platform: SocialPlatform; redirectUri: string }): Promise<string>;
-  /** After the provider redirects back: which accounts did the customer connect? */
-  accountsFromCallback(args: { params: Record<string, string>; brandId: string }): Promise<ProviderAccount[]>;
+  /**
+   * After the provider redirects back: which accounts did the customer connect?
+   * `platform` is the one chosen when the connection started (taken from our stored state, never from the URL).
+   */
+  accountsFromCallback(args: { params: Record<string, string>; brandId: string; platform: SocialPlatform; redirectUri: string }): Promise<ProviderAccount[]>;
   publish(req: PublishRequest): Promise<PublishResult>;
   /** Is the connection still valid? Used by the daily health check. */
-  checkAccount(providerAccountId: string): Promise<{ status: AccountHealth }>;
+  checkAccount(providerAccountId: string, ref?: AccountRef & { platform?: SocialPlatform }): Promise<{ status: AccountHealth }>;
   /** Current numbers for a post we sent. null when the platform no longer has it. */
-  getPostMetrics(args: { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<PostMetrics | null>;
+  getPostMetrics(args: AccountRef & { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<PostMetrics | null>;
   /** The comments on a post. */
-  listComments(args: { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<ProviderComment[]>;
+  listComments(args: AccountRef & { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<ProviderComment[]>;
   /** A private reply to the person who commented. Platforms allow this for 7 days after the comment. */
   sendDm(args: CommentAnswer): Promise<{ messageId: string }>;
   /** A public reply under the comment. */
   replyToComment(args: CommentAnswer): Promise<{ replyId: string }>;
+  /** Tell the platform we no longer hold access (best effort; the caller removes our own copy either way). */
+  revokeAccount?(args: AccountRef & { providerAccountId: string; platform: SocialPlatform }): Promise<void>;
 }
