@@ -42,7 +42,7 @@ export function TopBar({
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-20 h-[69px] border-b border-border/60 bg-card/60 backdrop-blur-xl px-4 md:px-8 flex items-center justify-between transition-colors">
+    <header className="topbar sticky top-0 z-20 h-[69px] px-4 md:px-8 flex items-center justify-between transition-colors">
       {/* Left: Mobile Toggle & Context */}
       <div className="flex items-center gap-3 min-w-0">
         <button

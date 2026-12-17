@@ -1,5 +1,6 @@
 import React from "react";
 import { Building2, Clapperboard, SendHorizontal, Check, Sparkles } from "lucide-react";
+import { Reveal } from "@/components/ui/Reveal";
 
 interface FeatureCardProps {
   title: string;
@@ -51,7 +52,7 @@ const FEATURES: FeatureCardProps[] = [
 
 export function FeatureCards() {
   return (
-    <section id="features" className="py-20 md:py-28 bg-card/20 relative">
+    <section id="features" className="py-20 md:py-28 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-16">
@@ -69,7 +70,7 @@ export function FeatureCards() {
 
         {/* 3 Feature Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-          {FEATURES.map((feature) => {
+          {FEATURES.map((feature, idx) => {
             const Icon = feature.icon;
             const accentColor =
               feature.tone === "blue"
@@ -78,10 +79,14 @@ export function FeatureCards() {
                 ? "text-destructive bg-destructive/10"
                 : "text-primary bg-primary/10";
 
+            const glow =
+              feature.tone === "blue" ? "var(--accent-blue)" : feature.tone === "orange" ? "var(--accent-orange)" : "var(--accent-green)";
+
             return (
+              <Reveal key={feature.title} delay={idx * 90} className="h-full">
               <div
-                key={feature.title}
-                className="card p-8 flex flex-col justify-between group"
+                className="card card-glow p-8 flex h-full flex-col justify-between group"
+                style={{ ["--glow" as string]: glow } as React.CSSProperties}
               >
                 <div>
                   <div className="flex items-center justify-between mb-6">
@@ -113,6 +118,7 @@ export function FeatureCards() {
                   ))}
                 </ul>
               </div>
+              </Reveal>
             );
           })}
         </div>

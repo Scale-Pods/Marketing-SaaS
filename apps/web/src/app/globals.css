@@ -110,6 +110,8 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
 
   --cta-text: #0B1A08;
+  --sheen: 0.055;
+  --grain-opacity: 0.045;
   --grid-line: rgba(177, 217, 151, 0.03);
   --ambient-1: rgba(177, 217, 151, 0.26);
   --ambient-2: rgba(99, 165, 231, 0.2);
@@ -178,6 +180,8 @@
     inset 0 1px 0 rgba(255, 255, 255, 1);
 
   --cta-text: #FFFFFF;
+  --sheen: 0.7;
+  --grain-opacity: 0.05;
   --grid-line: rgba(55, 99, 30, 0.04);
   --ambient-1: rgba(143, 188, 106, 0.16);
   --ambient-2: rgba(64, 140, 214, 0.13);
@@ -269,6 +273,8 @@
     outline: 1px solid var(--glass-border);
     outline-offset: -1px;
     box-shadow: var(--glass-shadow);
+    /* Soft light sheen from the top-left corner, like light catching a glass edge. */
+    background-image: linear-gradient(135deg, rgb(255 255 255 / var(--sheen, 0.055)) 0%, transparent 42%);
     isolation: isolate;
     transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease;
   }
@@ -433,7 +439,6 @@
     backdrop-filter: var(--glass-blur-lg);
     -webkit-backdrop-filter: var(--glass-blur-lg);
     border-right: 1px solid var(--border-subtle);
-    transition: width 220ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   .nav-item {
     display: flex;
@@ -456,6 +461,81 @@
     color: var(--cta-text);
     font-weight: 600;
   }
+  /* Floating state: an unpinned sidebar that has opened over the page. */
+  .sidebar-floating {
+    box-shadow: 24px 0 56px rgba(0, 0, 0, 0.34), 1px 0 0 var(--border-subtle);
+  }
+  /* Keyboard focus. Box-shadow, not outline: the glass styles use the outline as their edge. */
+  .btn-primary:focus-visible,
+  .btn-ghost:focus-visible,
+  .nav-item:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(var(--accent-green-rgb) / 0.4);
+  }
+
+  /* Top bar: glass strip with a fading accent line instead of a hard border. */
+  .topbar {
+    background: rgb(var(--bg-card-rgb) / 0.55);
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    position: sticky;
+  }
+  .topbar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(var(--accent-green-rgb) / 0.28), rgb(var(--accent-blue-rgb) / 0.22), transparent);
+    pointer-events: none;
+  }
+
+  /* Hero orbs: big soft colour blobs that float behind a hero. */
+  .orb {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(70px);
+    pointer-events: none;
+    opacity: 0.55;
+  }
+
+  /* Scroll reveal: the Reveal component adds .is-visible when the block comes into view. */
+  .reveal {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 640ms ease, transform 640ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+  .reveal.is-visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Loading placeholder. */
+  .skeleton {
+    border-radius: 10px;
+    background: linear-gradient(90deg, var(--fill-tertiary) 25%, var(--fill-secondary) 50%, var(--fill-tertiary) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s linear infinite;
+  }
+
+  /* Coloured glow along the top edge of a card: set --glow inline. */
+  .card-glow {
+    position: relative;
+  }
+  .card-glow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 12%;
+    right: 12%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--glow, var(--accent-green)), transparent);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
 
   /* Modal: glass sheet with a spring entry. */
   .modal-overlay {
@@ -521,6 +601,46 @@
   }
 }
 
+/* Film grain and a soft vignette behind every page: they sit under the content (z-index -1) and
+   add texture so the glass has something to refract. Neither takes clicks. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+[data-theme="light"] body::before {
+  filter: invert(1);
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 32%, transparent 45%, rgb(var(--bg-page-rgb) / 0.5) 100%);
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes orbFloat {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(28px, -22px, 0) scale(1.08);
+  }
+}
+
 @keyframes modalEntry {
   from {
     opacity: 0;
@@ -549,5 +669,21 @@
   }
   100% {
     background-position: 15% -5%, 85% 95%, 92% 8%, 25% 90%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .orb {
+    animation: orbFloat 16s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .skeleton {
+    animation: none;
   }
 }

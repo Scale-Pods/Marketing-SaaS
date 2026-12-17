@@ -1,16 +1,23 @@
 import Link from "next/link";
 import { ArrowRight, ShieldCheck, Cpu, Layers } from "lucide-react";
+import { HeroPreview } from "./HeroPreview";
+import { Reveal } from "@/components/ui/Reveal";
 
 export function LandingHero() {
   return (
     <section className="relative overflow-hidden pt-16 pb-20 md:pt-24 md:pb-28">
-      {/* Background ambient radial glows */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[350px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute top-1/3 left-1/3 w-[300px] h-[250px] bg-secondary/10 rounded-full blur-[100px] pointer-events-none" />
+      {/* Background: floating colour orbs and a faint grid that fades out toward the bottom */}
+      <div className="orb left-1/2 top-0 h-[360px] w-[620px] -translate-x-1/2 bg-primary/20" />
+      <div className="orb left-[8%] top-1/3 h-[260px] w-[300px] bg-secondary/20" />
+      <div className="orb right-[6%] top-[18%] h-[240px] w-[280px] bg-destructive/10" />
+      <div
+        className="grid-overlay pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent_75%)]"
+        aria-hidden="true"
+      />
 
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
         {/* Status Pill */}
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/15 text-primary text-xs font-medium mb-8">
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass text-primary text-xs font-medium mb-8">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span>Continuous Growth OS • The 7-Step Marketing Loop</span>
         </div>
@@ -71,6 +78,10 @@ export function LandingHero() {
             </div>
           </div>
         </div>
+
+        <Reveal delay={120}>
+          <HeroPreview />
+        </Reveal>
       </div>
     </section>
   );

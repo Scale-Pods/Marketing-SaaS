@@ -1,14 +1,17 @@
 import Link from "next/link";
-import { Sparkles, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { Reveal } from "@/components/ui/Reveal";
 import { CookieConsentBanner } from "@/components/public/CookieConsentBanner";
 
 export function LandingFooter() {
   return (
-    <footer className="bg-card/40">
+    <footer className="relative mt-8">
       {/* Bottom CTA Banner */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <Reveal>
         <div className="card p-8 md:p-12 text-center max-w-4xl mx-auto flex flex-col items-center relative overflow-hidden">
-          <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-80 h-40 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="orb -top-24 left-1/2 h-44 w-80 -translate-x-1/2 bg-primary/25" />
+          <div className="orb -bottom-24 right-10 h-40 w-64 bg-secondary/20" />
           <h3 className="text-2xl md:text-3xl font-semibold tracking-tight text-foreground mb-3">
             Ready to streamline your marketing operations?
           </h3>
@@ -31,14 +34,13 @@ export function LandingFooter() {
             </Link>
           </div>
         </div>
+        </Reveal>
       </div>
 
       {/* Main Footer Links */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-            <Sparkles className="w-3.5 h-3.5" />
-          </div>
+          <img src="/brand/icon.png" alt="" className="h-6 w-6 object-contain" />
           <span className="font-semibold text-foreground">ScalePods Marketing Growth OS</span>
           <span>&copy; {new Date().getFullYear()} ScalePods Inc.</span>
         </div>

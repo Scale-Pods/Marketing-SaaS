@@ -9,6 +9,7 @@ import {
   BrainCircuit,
   ArrowRight,
 } from "lucide-react";
+import { Reveal } from "@/components/ui/Reveal";
 
 interface StepItem {
   number: string;
@@ -94,10 +95,8 @@ export function TheSevenStepLoop() {
             const isLast = idx === STEPS.length - 1;
 
             return (
-              <div
-                key={step.number}
-                className="group relative flex flex-col justify-between !p-5 card"
-              >
+              <Reveal key={step.number} delay={idx * 60} className="h-full">
+              <div className="group relative flex h-full flex-col justify-between !p-5 card">
                 {/* Step Top */}
                 <div>
                   <div className="flex items-center justify-between mb-4">
@@ -127,6 +126,7 @@ export function TheSevenStepLoop() {
                   </div>
                 )}
               </div>
+              </Reveal>
             );
           })}
         </div>

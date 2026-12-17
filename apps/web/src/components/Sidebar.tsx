@@ -28,8 +28,8 @@ import {
   Share2,
   Inbox,
   Zap,
-  Pin,
-  PinOff,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
 } from "lucide-react";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
@@ -128,19 +128,30 @@ export function Sidebar({
   onMobileClose,
 }: SidebarProps) {
   const pathname = usePathname();
+  // Same behaviour as the internal ScalePods tool: pinned = the full sidebar, remembered between
+  // visits; unpinned = a narrow icon rail that opens while the cursor (or keyboard focus) is on it
+  // and closes again when it leaves. Unlike the internal tool, the opened rail floats over the page
+  // instead of pushing it, so the content does not jump around.
   const [pinned, setPinned] = useState(true);
   const [hovered, setHovered] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem("sp-sidebar-pinned");
     if (saved !== null) {
       setPinned(saved === "true");
     }
+    // Turn the width animation on only after the saved choice is applied, so an unpinned
+    // sidebar does not visibly shrink on every page load.
+    const id = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(id);
   }, []);
 
   const togglePin = () => {
     const next = !pinned;
     setPinned(next);
+    // Unpinning while the cursor is on the sidebar should collapse it once the cursor leaves, not at once.
+    setHovered(!next);
     localStorage.setItem("sp-sidebar-pinned", String(next));
   };
 
@@ -159,7 +170,8 @@ export function Sidebar({
     return { ...group, items };
   }).filter((g) => g.items.length > 0);
 
-  const sidebarContent = (
+  // The drawer on a phone is always shown in full, whatever the desktop pin setting is.
+  const renderContent = (isExpanded: boolean) => (
     <div className="flex flex-col h-full select-none">
       {/* Top Brand Header */}
       <div
@@ -182,10 +194,12 @@ export function Sidebar({
         {isExpanded && (
           <button
             onClick={togglePin}
-            title={pinned ? "Collapse to icon rail" : "Pin sidebar open"}
-            className="hidden md:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-fill-tertiary transition-colors"
+            title={pinned ? "Unpin sidebar" : "Pin sidebar open"}
+            aria-label={pinned ? "Unpin sidebar" : "Pin sidebar open"}
+            aria-pressed={pinned}
+            className="hidden md:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-fill-tertiary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            {pinned ? <PanelLeftClose className="w-[17px] h-[17px]" /> : <PanelLeftOpen className="w-[17px] h-[17px]" />}
           </button>
         )}
 
@@ -273,17 +287,32 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop Sticky Sidebar */}
-      <aside
+      {/* Desktop sidebar. The outer box holds the space in the layout (full width when pinned, rail width
+          otherwise); the inner panel is what grows, so an unpinned sidebar opens over the page. */}
+      <div
         onMouseEnter={() => !pinned && setHovered(true)}
         onMouseLeave={() => !pinned && setHovered(false)}
+        onFocus={() => !pinned && setHovered(true)}
+        onBlur={(e) => {
+          if (!pinned && !e.currentTarget.contains(e.relatedTarget as Node | null)) setHovered(false);
+        }}
         className={clsx(
-          "sidebar hidden md:block sticky top-0 h-screen z-30 transition-all duration-200",
-          isExpanded ? "w-64" : "w-[72px]"
+          "hidden md:block shrink-0 sticky top-0 h-screen z-30",
+          ready && "transition-[width] duration-200",
+          pinned ? "w-64" : "w-[72px]"
         )}
       >
-        {sidebarContent}
-      </aside>
+        <aside
+          className={clsx(
+            "sidebar absolute inset-y-0 left-0 overflow-hidden",
+            ready && "transition-[width,box-shadow] duration-200",
+            isExpanded ? "w-64" : "w-[72px]",
+            !pinned && hovered && "sidebar-floating"
+          )}
+        >
+          {renderContent(isExpanded)}
+        </aside>
+      </div>
 
       {/* Mobile Drawer (Only rendered in DOM when mobileOpen is true) */}
       {mobileOpen && (
@@ -295,7 +324,7 @@ export function Sidebar({
           <aside
             className="fixed top-0 bottom-0 left-0 w-72 bg-card border-r border-border z-50 md:hidden shadow-2xl animate-in slide-in-from-left duration-200"
           >
-            {sidebarContent}
+            {renderContent(true)}
           </aside>
         </>
       )}
