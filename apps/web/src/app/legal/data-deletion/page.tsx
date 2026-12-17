@@ -50,7 +50,7 @@ export default function DataDeletionPage() {
               </p>
               <ol>
                 <li>On Facebook open <strong>Settings and privacy, then Settings, then Apps and Websites</strong>. On Instagram open <strong>Settings, then Apps and Websites</strong>.</li>
-                <li>Find <strong>Growth OS</strong> (or the name of our publishing provider) in the list of active apps and choose <strong>Remove</strong>.</li>
+                <li>Find <strong>Growth OS</strong> in the list of active apps and choose <strong>Remove</strong>.</li>
               </ol>
             </>
           ),

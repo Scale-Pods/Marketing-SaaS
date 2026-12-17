@@ -126,7 +126,7 @@ export default function PrivacyPage() {
                 <li><strong>OpenAI and Google</strong>: AI text, image and video generation.</li>
                 <li><strong>Razorpay</strong>: subscription payments.</li>
                 <li><strong>Amazon Web Services (SES)</strong>: sending email.</li>
-                <li><strong>Our social publishing provider and the platforms you connect</strong> (such as Meta): to publish for you and read performance and comments.</li>
+                <li><strong>The social platforms you connect</strong> (Meta, LinkedIn, YouTube and others): we talk to each platform directly, through its official interface, to publish for you and read performance and comments. We do not use a third-party publishing service.</li>
               </ul>
               <p>
                 The current list is on our <Link href="/legal/sub-processors">sub-processors page</Link>. Your teammates in the same workspace can see what the
