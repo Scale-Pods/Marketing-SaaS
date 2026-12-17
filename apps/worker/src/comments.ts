@@ -80,7 +80,7 @@ export async function sendLeadDm(d: { store: CommentsStore; provider: SocialProv
     return record(d.store, lead.id, { outcome: "retry", error: "The automation is switched off.", retrySeconds: 600 });
   }
 
-  const target = { providerAccountId: account.provider_account_id, platform: account.platform as SocialPlatform, commentId: lead.provider_comment_id };
+  const target = { socialAccountId: account.id, providerAccountId: account.provider_account_id, platform: account.platform as SocialPlatform, commentId: lead.provider_comment_id };
   let messageId: string;
   try {
     ({ messageId } = await d.provider.sendDm({ ...target, idempotencyKey: lead.id, message: composeDm(automation.message, automation.link_url) }));
@@ -129,6 +129,7 @@ export async function syncAutomationComments(
 
   try {
     const found = await d.provider.listComments({
+      socialAccountId: account.id,
       providerAccountId: account.provider_account_id,
       providerPostId: automation.provider_post_id,
       platform: account.platform as SocialPlatform,

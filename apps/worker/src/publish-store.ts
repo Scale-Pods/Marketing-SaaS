@@ -131,7 +131,7 @@ export function supabaseHealthStore(db: SupabaseClient): HealthStore {
     async listActive(limit) {
       const { data, error } = await db
         .from("social_accounts")
-        .select("id, org_id, provider_account_id, platform")
+        .select("id, org_id, provider, provider_account_id, platform")
         .eq("status", "active")
         .order("last_checked_at", { ascending: true, nullsFirst: true })
         .limit(limit);

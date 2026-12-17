@@ -1,10 +1,29 @@
 import "server-only";
-import { getSocialProvider, type SocialProvider } from "@growth-os/social";
+import { getSocialProvider, DirectSocialProvider, SOCIAL_PLATFORMS, type SocialPlatform, type SocialProvider } from "@growth-os/social";
+import { supabaseCredentialStore } from "@growth-os/db";
+import { createAdminClient } from "./supabase-admin";
 
 let provider: SocialProvider | null = null;
 
 /** The configured social provider. In production SOCIAL_PROVIDER must be set on purpose (never defaults to the fake). */
 export function socialProvider(): SocialProvider {
-  provider ??= getSocialProvider({ NODE_ENV: process.env.NODE_ENV, SOCIAL_PROVIDER: process.env.SOCIAL_PROVIDER });
+  provider ??= getSocialProvider(
+    {
+      NODE_ENV: process.env.NODE_ENV,
+      SOCIAL_PROVIDER: process.env.SOCIAL_PROVIDER,
+      LINKEDIN_CLIENT_ID: process.env.LINKEDIN_CLIENT_ID,
+      LINKEDIN_CLIENT_SECRET: process.env.LINKEDIN_CLIENT_SECRET,
+      LINKEDIN_API_VERSION: process.env.LINKEDIN_API_VERSION,
+      GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+      GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    },
+    { credentials: supabaseCredentialStore(createAdminClient()) },
+  );
   return provider;
+}
+
+/** Platforms a customer can connect right now: with direct publishing, only those whose app keys are set up. */
+export function connectablePlatforms(): SocialPlatform[] {
+  const p = socialProvider();
+  return p instanceof DirectSocialProvider ? p.platforms : [...SOCIAL_PLATFORMS];
 }

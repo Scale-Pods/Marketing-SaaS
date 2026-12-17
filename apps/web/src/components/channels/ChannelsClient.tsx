@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Share2,
   CheckCircle2,
@@ -23,6 +23,10 @@ interface ChannelsClientProps {
   accounts: SocialAccount[];
   canManage: boolean;
   activeBrandId?: string;
+  /** Platforms this server can connect right now (the others show "Coming soon"). */
+  connectable: string[];
+  /** Account id -> when its login stops working, only for logins that cannot renew themselves and expire within 7 days. */
+  expiring: Record<string, string>;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -30,6 +34,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_state: "That connection link was not valid.",
   forbidden: "Only owners and admins can connect channels.",
   mfa: "Finish two-factor sign-in first.",
+  cancelled: "You cancelled the connection. Nothing was changed.",
+  platform_rejected: "The platform did not accept the connection. Check that the account has a channel or profile and that you accepted every permission, then try again.",
   plan_limit: "Your plan's channel limit is reached.",
   connect_failed: "Something went wrong. Please try again.",
   server: "Something went wrong. Please try again.",
@@ -48,7 +54,10 @@ export function ChannelsClient({
   accounts,
   canManage,
   activeBrandId,
+  connectable,
+  expiring,
 }: ChannelsClientProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const connected = searchParams.get("connected");
   const errorParam = searchParams.get("error");
@@ -58,9 +67,9 @@ export function ChannelsClient({
   const [disconnectAccount, setDisconnectAccount] = useState<SocialAccount | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
 
-  // Group accounts by brand
+  // Group accounts by brand (a disconnected channel is gone from the list; connecting it again brings it back)
   const accountsByBrand = new Map<string, SocialAccount[]>();
-  for (const acc of accounts) {
+  for (const acc of accounts.filter((a) => a.status !== "disconnected")) {
     const list = accountsByBrand.get(acc.brand_id) || [];
     list.push(acc);
     accountsByBrand.set(acc.brand_id, list);
@@ -100,11 +109,25 @@ export function ChannelsClient({
   const handleConfirmDisconnect = async () => {
     if (!disconnectAccount) return;
     setDisconnecting(true);
-    // Stub disconnect
-    await new Promise((r) => setTimeout(r, 600));
-    setDisconnecting(false);
-    setDisconnectAccount(null);
-    toast.notify(`${disconnectAccount.display_name} has been disconnected.`, "success");
+    try {
+      const res = await fetch("/api/social/disconnect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: disconnectAccount.id }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.notify(data?.error?.message || "Could not disconnect the channel. Please try again.", "error");
+        return;
+      }
+      toast.notify(`${disconnectAccount.display_name} has been disconnected.`, "success");
+      setDisconnectAccount(null);
+      router.refresh();
+    } catch {
+      toast.notify("Could not disconnect the channel. Please try again.", "error");
+    } finally {
+      setDisconnecting(false);
+    }
   };
 
   return (
@@ -198,7 +221,12 @@ export function ChannelsClient({
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0">
-                          {isActive && (
+                          {isActive && expiring[account.id] && (
+                            <Badge tone="orange" className="text-xs">
+                              Reconnect by {new Date(expiring[account.id]!).toLocaleDateString()}
+                            </Badge>
+                          )}
+                          {isActive && !expiring[account.id] && (
                             <Badge tone="green" className="text-xs">
                               Active
                             </Badge>
@@ -214,7 +242,7 @@ export function ChannelsClient({
                             </Badge>
                           )}
 
-                          {isNeedsReconnect && canManage && (
+                          {(isNeedsReconnect || (isActive && expiring[account.id])) && canManage && (
                             <button
                               type="button"
                               onClick={() => handleReconnect(account)}
@@ -262,18 +290,19 @@ export function ChannelsClient({
           {PLATFORMS_TO_CONNECT.map((item) => {
             const targetBrandId = activeBrandId || brands[0]?.id;
             const isConnecting = connectingPlatform === item.platform;
+            const available = connectable.includes(item.platform);
 
             return (
               <button
                 key={item.platform}
                 type="button"
-                disabled={!targetBrandId || isConnecting}
+                disabled={!targetBrandId || isConnecting || !available}
                 onClick={() => targetBrandId && handleConnect(item.platform, targetBrandId)}
                 className="panel !p-4 hover:bg-fill-secondary transition-colors flex flex-col items-center justify-center gap-2 text-center group disabled:opacity-50"
               >
                 <PlatformBadge platform={item.platform} size="md" />
                 <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
-                  {isConnecting ? "Connecting..." : `Connect ${item.name}`}
+                  {isConnecting ? "Connecting..." : available ? `Connect ${item.name}` : `${item.name}: coming soon`}
                 </span>
               </button>
             );

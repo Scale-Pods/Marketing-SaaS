@@ -232,6 +232,9 @@ begin
     (v_org_a, v_brand_a, isolation_test.id('a_owner'), repeat('a', 64), now() + interval '10 minutes'),
     (v_org_b, v_brand_b, isolation_test.id('b_owner'), repeat('b', 64), now() + interval '10 minutes');
   insert into isolation_test.ids values ('acct_a', v_acct_a), ('post_a', v_post_a);
+  -- Encrypted logins for the direct providers (server-only table; one per workspace so the catalogue has a fixture).
+  perform public.social_credentials_save(v_acct_a, 'fixture-access-a', 'fixture-refresh-a', now() + interval '1 hour', array['scope-a'], true);
+  perform public.social_credentials_save(v_acct_b, 'fixture-access-b', null, now() + interval '1 hour', array['scope-b'], true);
 end;
 $$;
 
@@ -1156,6 +1159,80 @@ begin
     values (v_a, v_brand, v_owner, repeat('e', 64), now() - interval '1 minute');
   select count(*) into v_n from public.consume_connect_state(repeat('e', 64));
   perform isolation_test.record('social', 'consume_connect_state', 'postgres', 'expired state is refused', v_n = 0, 'rows=' || v_n);
+
+  -- Direct-provider logins: server-only, encrypted, removed with the channel
+  declare
+    v_cred_acct uuid := isolation_test.id('acct_a');
+    v_org_of_cred uuid;
+    v_tmp uuid;
+    v_secrets int;
+    v_row record;
+  begin
+    insert into public.social_connect_states (org_id, brand_id, user_id, state_hash, expires_at, platform)
+      values (v_a, v_brand, v_owner, repeat('f', 64), now() + interval '10 minutes', 'linkedin');
+    select * into v_row from public.consume_connect_state(repeat('f', 64));
+    perform isolation_test.record('social', 'consume_connect_state', 'postgres', 'returns the platform chosen at the start', v_row.platform = 'linkedin', coalesce(v_row.platform, 'NULL'));
+
+    select * into res from isolation_test.try('a_owner', 'select access_secret_id from public.social_account_credentials');
+    perform isolation_test.record('social', 'social_account_credentials', 'a_owner', 'cannot read secret ids', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try('a_owner', 'select refresh_secret_id from public.social_account_credentials');
+    perform isolation_test.record('social', 'social_account_credentials', 'a_owner', 'cannot read refresh secret ids', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    v_n := isolation_test.count_as('a_owner', 'select count(expires_at) from public.social_account_credentials');
+    perform isolation_test.record('social', 'social_account_credentials', 'a_owner', 'owner can read expiry dates of own workspace only', v_n >= 1, 'rows=' || v_n);
+    v_n := isolation_test.count_as('a_viewer', 'select count(*) from public.social_account_credentials');
+    perform isolation_test.record('social', 'social_account_credentials', 'a_viewer', 'viewers cannot see logins at all', v_n = 0, 'rows=' || v_n);
+    select * into res from isolation_test.try('a_owner', format('insert into public.social_account_credentials (social_account_id, org_id, access_secret_id) values (%L, %L, gen_random_uuid())', v_cred_acct, v_a));
+    perform isolation_test.record('social', 'social_account_credentials', 'a_owner', 'cannot write logins', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try('a_owner', 'delete from public.social_account_credentials');
+    perform isolation_test.record('social', 'social_account_credentials', 'a_owner', 'cannot delete logins', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    v_n := isolation_test.count_as('b_owner', format('select count(*) from public.social_account_credentials where org_id = %L', v_a));
+    perform isolation_test.record('social', 'social_account_credentials', 'b_owner', 'another workspace sees none of it', v_n = 0, 'rows=' || v_n);
+
+    perform isolation_test.record('social', 'social_credentials_save', 'authenticated', 'cannot execute',
+      not has_function_privilege('authenticated', 'public.social_credentials_save(uuid,text,text,timestamptz,text[],boolean)', 'execute'));
+    perform isolation_test.record('social', 'social_credentials_load', 'authenticated', 'cannot execute',
+      not has_function_privilege('authenticated', 'public.social_credentials_load(uuid)', 'execute'));
+    perform isolation_test.record('social', 'social_credentials_load', 'anon', 'cannot execute',
+      not has_function_privilege('anon', 'public.social_credentials_load(uuid)', 'execute'));
+    perform isolation_test.record('social', 'social_credentials_load', 'service_role', 'can execute',
+      has_function_privilege('service_role', 'public.social_credentials_load(uuid)', 'execute'));
+
+    select * into v_row from public.social_credentials_load(v_cred_acct);
+    perform isolation_test.record('social', 'social_credentials_load', 'postgres', 'returns what was saved',
+      v_row.access_token = 'fixture-access-a' and v_row.refresh_token = 'fixture-refresh-a' and v_row.scopes = array['scope-a'], coalesce(v_row.access_token, 'NULL'));
+    select count(*) into v_n from vault.secrets where secret in ('fixture-access-a', 'fixture-refresh-a');
+    perform isolation_test.record('social', 'social_account_credentials', 'postgres', 'tokens are stored encrypted, not as plain text', v_n = 0, 'plain rows=' || v_n);
+    select org_id into v_org_of_cred from public.social_account_credentials where social_account_id = v_cred_acct;
+    perform isolation_test.record('social', 'social_account_credentials', 'postgres', 'workspace comes from the account row', v_org_of_cred = v_a);
+
+    -- A refresh without a new refresh token keeps the old one; a fresh connection without one drops it.
+    perform public.social_credentials_save(v_cred_acct, 'rotated-access', null, now() + interval '2 hours', null, false);
+    select * into v_row from public.social_credentials_load(v_cred_acct);
+    perform isolation_test.record('social', 'social_credentials_save', 'postgres', 'refresh keeps the old refresh token',
+      v_row.access_token = 'rotated-access' and v_row.refresh_token = 'fixture-refresh-a', coalesce(v_row.refresh_token, 'NULL'));
+    perform public.social_credentials_save(v_cred_acct, 'reconnected-access', null, now() + interval '2 hours', null, true);
+    select * into v_row from public.social_credentials_load(v_cred_acct);
+    select count(*) into v_n from vault.decrypted_secrets where decrypted_secret = 'fixture-refresh-a';
+    perform isolation_test.record('social', 'social_credentials_save', 'postgres', 'a fresh connection drops the old refresh token',
+      v_row.access_token = 'reconnected-access' and v_row.refresh_token is null and v_n = 0, 'left=' || v_n);
+
+    select * into res from isolation_test.try('postgres', format('select public.social_credentials_save(%L, ''x'', null, null, null, true)', gen_random_uuid()));
+    perform isolation_test.record('social', 'social_credentials_save', 'postgres', 'refuses an unknown account', res.msg like '%not found%', coalesce(res.msg, 'ACCEPTED'));
+
+    -- Removing a channel removes its login (rows and Vault secrets).
+    -- 'disconnected' does not use one of the workspace's channel slots (the earlier plan-limit test filled them).
+    insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name, status)
+      values (v_a, v_brand, 'direct', 'cleanup-1', 'linkedin', 'Cleanup', 'disconnected') returning id into v_tmp;
+    perform public.social_credentials_save(v_tmp, 'cleanup-access', 'cleanup-refresh', now() + interval '1 hour', null, true);
+    select count(*) into v_secrets from vault.secrets where name like '%' || v_tmp::text || '%';
+    delete from public.social_accounts where id = v_tmp;
+    select count(*) into v_n from vault.secrets where name like '%' || v_tmp::text || '%';
+    perform isolation_test.record('social', 'social_account_credentials', 'postgres', 'deleting a channel deletes its stored login',
+      v_secrets = 2 and v_n = 0 and not exists (select 1 from public.social_account_credentials where social_account_id = v_tmp), 'before=' || v_secrets || ' after=' || v_n);
+
+    perform isolation_test.record('social', 'retired tables', 'postgres', 'hand-made edge function tables are gone',
+      to_regclass('public.social_connections') is null and to_regclass('public.oauth_states') is null);
+  end;
 
   -- Server-only functions
   perform isolation_test.record('engine', 'claim_due_posts', 'authenticated', 'cannot execute',

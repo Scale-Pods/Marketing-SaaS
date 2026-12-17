@@ -1,4 +1,4 @@
-import type { SocialProvider } from "@growth-os/social";
+import type { SocialPlatform, SocialProvider } from "@growth-os/social";
 import type { Logger } from "./runner";
 
 export interface HealthAccount {
@@ -6,6 +6,8 @@ export interface HealthAccount {
   org_id: string;
   provider_account_id: string;
   platform: string;
+  /** Which provider connected it. Accounts of another provider are not ours to check. */
+  provider?: string;
 }
 
 export interface HealthStore {
@@ -25,8 +27,9 @@ export async function runHealthCheck(d: { store: HealthStore; provider: SocialPr
   const summary = { checked: 0, flagged: 0, errors: 0 };
   const accounts = await d.store.listActive(limit);
   for (const a of accounts) {
+    if (a.provider && a.provider !== d.provider.name) continue; // connected through a different provider
     try {
-      const { status } = await d.provider.checkAccount(a.provider_account_id);
+      const { status } = await d.provider.checkAccount(a.provider_account_id, { socialAccountId: a.id, platform: a.platform as SocialPlatform });
       if (status === "active") {
         await d.store.markChecked(a.id, null);
       } else {

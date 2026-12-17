@@ -1465,9 +1465,16 @@ export type Database = {
         Relationships: [];
       };
       social_connect_states: {
-        Row: { id: string; org_id: string; brand_id: string; user_id: string; state_hash: string; expires_at: string; used_at: string | null; created_at: string };
-        Insert: { org_id: string; brand_id: string; user_id: string; state_hash: string; expires_at: string };
+        Row: { id: string; org_id: string; brand_id: string; user_id: string; state_hash: string; expires_at: string; used_at: string | null; created_at: string; platform: string | null };
+        Insert: { org_id: string; brand_id: string; user_id: string; state_hash: string; expires_at: string; platform?: string | null };
         Update: { used_at?: string | null };
+        Relationships: [];
+      };
+      /** Encrypted logins live in Vault. Browser roles may read only the columns below (never the secret ids). */
+      social_account_credentials: {
+        Row: { social_account_id: string; org_id: string; expires_at: string | null; scopes: string[]; created_at: string; updated_at: string };
+        Insert: never;
+        Update: never;
         Relationships: [];
       };
       intelligence_reports: {
@@ -1750,7 +1757,15 @@ export type Database = {
       request_comment_sync: { Args: { p_brand: string }; Returns: number };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };
       rescue_stuck_posts: { Args: { p_minutes?: number }; Returns: number };
-      consume_connect_state: { Args: { p_hash: string }; Returns: { org_id: string; brand_id: string; user_id: string }[] };
+      consume_connect_state: { Args: { p_hash: string }; Returns: { org_id: string; brand_id: string; user_id: string; platform: string | null }[] };
+      social_credentials_save: {
+        Args: { p_account: string; p_access: string; p_refresh: string | null; p_expires: string | null; p_scopes: string[] | null; p_replace: boolean };
+        Returns: undefined;
+      };
+      social_credentials_load: {
+        Args: { p_account: string };
+        Returns: { access_token: string; refresh_token: string | null; expires_at: string | null; scopes: string[] }[];
+      };
       credits_reserve: {
         Args: { p_org: string; p_user: string | null; p_job: string; p_amount: number; p_ref?: string };
         Returns: string;
