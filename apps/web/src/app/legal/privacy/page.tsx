@@ -90,6 +90,23 @@ export default function PrivacyPage() {
                 share it with data brokers, and we do not use it for anything unrelated to the service.
               </p>
               <p>
+                <strong>Information from Google and YouTube.</strong> When you connect a YouTube channel we receive the channel’s name, ID and picture, and
+                permission to upload videos and to read the channel’s video statistics and comments. We use this only to publish the videos you choose, to
+                show you how they perform, and to show you comments so you can follow up. Growth OS’s use and transfer to any other app of information received
+                from Google APIs will adhere to the{" "}
+                <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">
+                  Google API Services User Data Policy
+                </a>
+                , including the Limited Use requirements. In plain words: we use Google user data only to provide and improve the features you can see in
+                Growth OS; we do not transfer it to others except to provide those features, to keep the service secure, to comply with the law, or as part of
+                a merger or sale of our business; we do not use it for advertising, including retargeting or interest-based ads; we do not sell it; and our
+                staff do not read it unless you ask us to, it is needed to investigate abuse or a security problem, or the law requires it. You can remove
+                Growth OS’s access at any time in your{" "}
+                <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">Google security settings</a> or by
+                disconnecting the channel in Growth OS. Google’s own handling of your data is described in the{" "}
+                <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.
+              </p>
+              <p>
                 <strong>AI.</strong> When you use an AI feature, the instructions, brand details and any text or images you provide for that request are sent
                 to our AI providers to produce the result. We do not sell your content and we do not use your workspace content to train our own models.
               </p>
