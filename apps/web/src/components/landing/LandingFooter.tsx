@@ -42,7 +42,7 @@ export function LandingFooter() {
         <div className="flex items-center gap-2">
           <img src="/brand/icon.png" alt="" className="h-6 w-6 object-contain" />
           <span className="font-semibold text-foreground">ScalePods Marketing Growth OS</span>
-          <span>&copy; {new Date().getFullYear()} ScalePods Inc.</span>
+          <span>&copy; {new Date().getFullYear()} ScalePods LLP</span>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
