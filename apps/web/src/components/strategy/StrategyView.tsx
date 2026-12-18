@@ -41,6 +41,9 @@ interface StrategyViewProps {
   defaultBrandId: string | null;
   strategies: Strategy[];
   latestSignalsByBrand: Record<string, TrendSignal[]>;
+  /** Trends picked on the Trends screen: the new-strategy form opens with them ticked. */
+  initialSignalIds?: string[];
+  initialBrandId?: string | null;
   competitorCandidates: CompetitorCandidate[];
 }
 
@@ -69,6 +72,8 @@ export function StrategyView({
   defaultBrandId,
   strategies,
   latestSignalsByBrand,
+  initialSignalIds = [],
+  initialBrandId = null,
   competitorCandidates,
 }: StrategyViewProps) {
   const router = useRouter();
@@ -76,15 +81,15 @@ export function StrategyView({
   const [isPending, startTransition] = useTransition();
 
   const [selectedBrandId, setSelectedBrandId] = useState<string>(
-    defaultBrandId ?? brands[0]?.id ?? "",
+    initialBrandId ?? defaultBrandId ?? brands[0]?.id ?? "",
   );
-  const [showNewForm, setShowNewForm] = useState(false);
+  const [showNewForm, setShowNewForm] = useState(initialSignalIds.length > 0);
 
   // New strategy form state
   const [scope, setScope] = useState<StrategyScope>("week");
   const [platform, setPlatform] = useState("");
   const [contentType, setContentType] = useState("");
-  const [selectedSignalIds, setSelectedSignalIds] = useState<string[]>([]);
+  const [selectedSignalIds, setSelectedSignalIds] = useState<string[]>(initialSignalIds);
   const [estimateLabel, setEstimateLabel] = useState("About 12 credits");
 
   // Selection & job state
@@ -380,7 +385,7 @@ export function StrategyView({
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">
-                  Trend signals from latest scan (optional)
+                  Trend signals (optional)
                 </span>
                 {selectedSignalIds.length > 0 && (
                   <span className="text-xs text-muted-foreground">

@@ -26,6 +26,8 @@ interface StudioSetupFormProps {
   selectedBrandId: string;
   onBrandChange: (brandId: string) => void;
   signals: TrendSignal[];
+  /** A trend picked on the Trends screen. */
+  initialSignalId?: string | null;
   strategies: Strategy[];
   models: ModelInfo[];
   defaultModel: string;
@@ -48,6 +50,7 @@ export function StudioSetupForm({
   selectedBrandId,
   onBrandChange,
   signals,
+  initialSignalId,
   strategies,
   models,
   defaultModel,
@@ -57,9 +60,10 @@ export function StudioSetupForm({
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const [sourceKind, setSourceKind] = useState<"topic" | "trend" | "strategy">("topic");
-  const [topic, setTopic] = useState("");
-  const [signalId, setSignalId] = useState("");
+  const startSignal = initialSignalId ? signals.find((s) => s.id === initialSignalId) : undefined;
+  const [sourceKind, setSourceKind] = useState<"topic" | "trend" | "strategy">(startSignal ? "trend" : "topic");
+  const [topic, setTopic] = useState(startSignal?.topic ?? "");
+  const [signalId, setSignalId] = useState(startSignal?.id ?? "");
   const [strategyId, setStrategyId] = useState("");
   const [calendarIndex, setCalendarIndex] = useState<number>(0);
 

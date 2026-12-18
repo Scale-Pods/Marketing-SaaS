@@ -13,17 +13,11 @@ export function Badge({
   className,
   ...props
 }: BadgeProps) {
-  const toneClass =
-    tone === "blue"
-      ? "badge-blue"
-      : tone === "orange"
-      ? "badge-orange"
-      : tone === "grey"
-      ? "badge-grey"
-      : "badge";
+  // The tone classes only set colours: the shape (padding, radius, type) comes from `badge`, so every tone needs it.
+  const toneClass = tone === "blue" ? "badge-blue" : tone === "orange" ? "badge-orange" : tone === "grey" ? "badge-grey" : "";
 
   return (
-    <span className={clsx(toneClass, className)} {...props}>
+    <span className={clsx("badge", toneClass, className)} {...props}>
       {children}
     </span>
   );

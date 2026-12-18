@@ -1,8 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { TrendsView } from "@/components/trends/TrendsView";
-import type { TrendRun, TrendSignal } from "@growth-os/db";
+import type { TrendRun } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
@@ -16,33 +15,18 @@ export default async function TrendsPage() {
     .eq("org_id", org.id)
     .order("created_at", { ascending: false })
     .limit(50);
-
   const runs = (runsData ?? []) as TrendRun[];
-  const latestRunByBrand: Record<string, TrendRun> = {};
-  for (const run of runs) {
-    if (!latestRunByBrand[run.brand_id]) {
-      latestRunByBrand[run.brand_id] = run;
-    }
-  }
 
-  const latestRunIds = Object.values(latestRunByBrand).map((r) => r.id);
-  const signalsByRunId: Record<string, TrendSignal[]> = {};
-
-  if (latestRunIds.length > 0) {
-    const { data: signalsData } = await supabase
+  // How many signals each scan produced, for the History rows. Only the run ids travel: a few thousand small rows at most.
+  const signalCountByRun: Record<string, number> = {};
+  if (runs.length > 0) {
+    const { data: rows } = await supabase
       .from("trend_signals")
-      .select("*")
+      .select("run_id")
       .eq("org_id", org.id)
-      .in("run_id", latestRunIds)
-      .order("relevance_score", { ascending: false });
-
-    const signals = (signalsData ?? []) as TrendSignal[];
-    for (const sig of signals) {
-      if (!signalsByRunId[sig.run_id]) {
-        signalsByRunId[sig.run_id] = [];
-      }
-      signalsByRunId[sig.run_id]!.push(sig);
-    }
+      .in("run_id", runs.map((r) => r.id))
+      .limit(5000);
+    for (const r of (rows ?? []) as { run_id: string }[]) signalCountByRun[r.run_id] = (signalCountByRun[r.run_id] ?? 0) + 1;
   }
 
   return (
@@ -56,17 +40,7 @@ export default async function TrendsPage() {
       userRole={ctx.role}
       features={ctx.features}
     >
-      <PageHeader
-        title="Market"
-        serifWord="trends"
-        subtitle="Scan Reddit, Instagram, YouTube, Google Search, and Google Trends for signals tuned to your brand."
-      />
-      <TrendsView
-        brands={brands}
-        defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
-        latestRunByBrand={latestRunByBrand}
-        signalsByRunId={signalsByRunId}
-      />
+      <TrendsView brands={brands} defaultBrandId={brand?.id ?? brands[0]?.id ?? null} runs={runs} signalCountByRun={signalCountByRun} />
     </AppShell>
   );
 }

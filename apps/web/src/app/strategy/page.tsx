@@ -11,8 +11,9 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export default async function StrategyPage() {
+export default async function StrategyPage({ searchParams }: { searchParams: Promise<{ signals?: string }> }) {
   const ctx = await getAppContext();
+  const sp = await searchParams;
   const { supabase, org, brand, brands } = ctx;
 
   const [strategiesRes, runsRes, candidatesRes] = await Promise.all([
@@ -72,6 +73,23 @@ export default async function StrategyPage() {
     }
   }
 
+  // "Generate Strategy" on the Trends screen sends the picked trends here. They can come from any scan, so they are read
+  // by id (row-level security keeps them inside this workspace) and added to the list the form offers.
+  const pickedIds = (sp.signals ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s))
+    .slice(0, 50);
+  let initialBrandId: string | null = null;
+  if (pickedIds.length > 0) {
+    const { data: picked } = await supabase.from("trend_signals").select("*").in("id", pickedIds).eq("org_id", org.id);
+    for (const sig of (picked ?? []) as TrendSignal[]) {
+      initialBrandId ??= sig.brand_id;
+      const list = (latestSignalsByBrand[sig.brand_id] ??= []);
+      if (!list.some((s) => s.id === sig.id)) list.unshift(sig);
+    }
+  }
+
   return (
     <AppShell
       currentOrg={org}
@@ -93,6 +111,8 @@ export default async function StrategyPage() {
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         strategies={strategies}
         latestSignalsByBrand={latestSignalsByBrand}
+        initialSignalIds={pickedIds}
+        initialBrandId={initialBrandId}
         competitorCandidates={competitorCandidates}
       />
     </AppShell>

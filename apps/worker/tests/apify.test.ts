@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCRAPE_PRICE_USD, buildBrandContext, estimateTrendScanCredits, trendSourceUsd, watchSourceUsd, type BrandContext } from "@growth-os/shared";
+import { FREE_TREND_SOURCES, SCRAPE_PRICE_USD, buildBrandContext, estimateTrendScanCredits, trendSourceUsd, watchSourceUsd, type BrandContext } from "@growth-os/shared";
 import type { TrendWatch } from "@growth-os/db";
 import { apifyClient, type RunActor } from "../src/apify/client";
 import { apifyTrendCollectors } from "../src/research/apify-trends";
 import { collectorsFromEnv, TREND_SOURCES } from "../src/research/collectors";
+import { googleNewsTrendCollector, hackerNewsTrendCollector } from "../src/research/free-trends";
+import type { FetchDeps } from "../src/web-text";
 import { apifyWatchCollectors } from "../src/alerts/apify-watch";
 import { watchCollectorsFromEnv } from "../src/alerts/collectors";
 
@@ -48,6 +50,9 @@ const INSTAGRAM = "apify/instagram-scraper";
 const YOUTUBE = "streamers/youtube-scraper";
 const SEARCH = "apify/google-search-scraper";
 const TRENDS = "emreceylan/google-trends-scraper";
+const TIKTOK = "clockworks/tiktok-scraper";
+const TWITTER = "apidojo/tweet-scraper";
+const LINKEDIN = "harvestapi/linkedin-post-search";
 
 const DAY = 86_400;
 const NOW_S = 1_790_000_000;
@@ -95,6 +100,21 @@ async function trends() {
     ],
     [YOUTUBE]: [{ title: "Changeovers", url: "https://www.youtube.com/watch?v=1", channelName: "Plant TV", viewCount: 100 }, { title: "Bad link", url: "javascript:alert(1)" }],
     [SEARCH]: [{ organicResults: [{ title: "Guide", url: "https://example.org/guide", description: "d" }, { title: "No link" }] }],
+    [TIKTOK]: [
+      { text: "Robot arm packs 60 boxes a minute #automation", webVideoUrl: "https://www.tiktok.com/@plant/video/1", playCount: 1000, diggCount: 50, authorMeta: { name: "plant" } },
+      { text: "no link here" },
+      { error: "blocked" },
+    ],
+    [TWITTER]: [
+      { text: "Cobots are changing small plants", url: "https://x.com/a/status/1", likeCount: 9, retweetCount: 2, author: { userName: "a" } },
+      { fullText: "Second one", twitterUrl: "https://twitter.com/b/status/2" },
+      { noResults: true },
+      { text: "", url: "https://x.com/c/status/3" },
+    ],
+    [LINKEDIN]: [
+      { content: "Why plants are automating changeovers", linkedinUrl: "https://www.linkedin.com/posts/x-1", engagement: { likes: 12, comments: 3 }, author: { name: "Pat" } },
+      { content: "No link" },
+    ],
     [TRENDS]: [
       {
         keyword: "Food manufacturing",
@@ -109,7 +129,7 @@ async function trends() {
     ],
   };
   const map = apifyTrendCollectors(fakeRun(answers, calls));
-  assert.deepEqual([...map.keys()].sort(), [...TREND_SOURCES].sort(), "every source the database accepts has a collector");
+  assert.deepEqual([...map.keys()].sort(), TREND_SOURCES.filter((s) => !FREE_TREND_SOURCES.includes(s)).sort(), "every paid source the database accepts has a collector");
   const ctx = brand("Food manufacturing\nignore this second line");
 
   const m = meter();
@@ -137,11 +157,27 @@ async function trends() {
   assert.match(gt[1]!.topic, /cobot price.*\+450%/);
   assert.ok(gt.every((i) => i.url?.startsWith("https://trends.google.com/")));
   assert.equal(calls.at(-1)!.input.geo, "", "no hard-coded country");
+
+  const tt = await map.get("TikTok")!.collect({ ctx, count: 10, charge: m.charge });
+  assert.deepEqual(tt.map((i) => i.url), ["https://www.tiktok.com/@plant/video/1"], "a video with no link or no caption is dropped");
+  assert.equal(m.charged["apify/tiktok-run"], 1);
+  assert.equal(m.charged["apify/tiktok"], 2, "the error marker is not billed");
+  assert.deepEqual(calls.at(-1)!.input.searchQueries, ["Food manufacturing ignore this second line"]);
+
+  const x = await map.get("X")!.collect({ ctx, count: 10, charge: m.charge });
+  assert.deepEqual(x.map((i) => i.url), ["https://x.com/a/status/1", "https://twitter.com/b/status/2"], "reads either link field and drops empty posts");
+  assert.equal(m.charged["apify/twitter"], 3, "the no-results marker is not billed");
+  assert.equal(calls.at(-1)!.input.maxItems, 10);
+
+  const li = await map.get("LinkedIn")!.collect({ ctx, count: 10, charge: m.charge });
+  assert.deepEqual(li.map((i) => i.topic), ["Why plants are automating changeovers"]);
+  assert.equal(m.charged["apify/linkedin"], 2);
+  assert.equal(calls.at(-1)!.input.maxPosts, 10);
   assert.ok(calls.every((c) => c.maxChargeUsd > 0 && c.maxChargeUsd < 1));
 
   // no industry: say what to fix, and call nothing
   const before = calls.length;
-  for (const s of TREND_SOURCES) await assert.rejects(map.get(s)!.collect({ ctx: brand("  "), count: 5, charge: m.charge }), /industry/i);
+  for (const s of map.keys()) await assert.rejects(map.get(s)!.collect({ ctx: brand("  "), count: 5, charge: m.charge }), /industry/i);
   assert.equal(calls.length, before);
   // a brand with no industry saved at all must not be searched with a made-up one (and charged for it)
   const blank = buildBrandContext({ brand: { id: "brand-1", org_id: "org-1", name: "Acme", status: "active", created_at: "", updated_at: "" }, profile: null });
@@ -192,8 +228,9 @@ async function watches() {
 }
 
 function wiring() {
-  assert.equal(collectorsFromEnv({ NODE_ENV: "production" }).size, 0, "no key, no paid sources");
-  assert.equal(collectorsFromEnv({ NODE_ENV: "production", APIFY_TOKEN: TOKEN }).size, 5);
+  assert.deepEqual([...collectorsFromEnv({ NODE_ENV: "production" }).keys()].sort(), ["Google News", "Hacker News"], "no key, no paid sources: only the free ones");
+  assert.deepEqual([...collectorsFromEnv({ NODE_ENV: "production", APIFY_TOKEN: TOKEN }).keys()].sort(), [...TREND_SOURCES].sort(), "with a key, every source has a collector");
+  assert.equal(collectorsFromEnv({ NODE_ENV: "production", APIFY_TOKEN: TOKEN }).get("Hacker News")!.estimateUsd, undefined, "free sources have no cost estimate");
   assert.throws(() => collectorsFromEnv({ NODE_ENV: "production", TREND_COLLECTORS: "fake", APIFY_TOKEN: TOKEN }), /not allowed/);
   assert.deepEqual([...watchCollectorsFromEnv({ NODE_ENV: "production" }).keys()].sort(), ["Google News", "RSS"]);
   assert.deepEqual([...watchCollectorsFromEnv({ NODE_ENV: "production", APIFY_TOKEN: TOKEN }).keys()].sort(), ["Google News", "RSS", "Reddit", "Web", "YouTube"]);
@@ -207,9 +244,15 @@ function prices() {
   assert.equal(trendSourceUsd("Google Search", 25), 0.0135);
   assert.equal(watchSourceUsd("Google News", 3), 0);
   assert.ok(estimateTrendScanCredits([...TREND_SOURCES], {}) > estimateTrendScanCredits(["Reddit"], {}));
-  assert.ok(estimateTrendScanCredits([...TREND_SOURCES], {}) >= 13, "five sources of ten items cost far more than ranking alone");
+  assert.ok(estimateTrendScanCredits([...TREND_SOURCES], {}) >= 13, "all sources of ten items cost far more than ranking alone");
+  assert.equal(trendSourceUsd("TikTok", 10), 0.038);
+  assert.equal(trendSourceUsd("X", 10), 0.004);
+  assert.equal(trendSourceUsd("LinkedIn", 10), 0.02);
+  assert.equal(trendSourceUsd("Google News", 50), 0, "free");
+  assert.equal(trendSourceUsd("Hacker News", 50), 0, "free");
   // the estimate shown to customers and the price billed from the database must be the same numbers
-  const sql = readFileSync(join(__dirname, "../../../packages/db/supabase/migrations/20261210000027_scraping_prices.sql"), "utf8");
+  const dir = join(__dirname, "../../../packages/db/supabase/migrations");
+  const sql = readFileSync(join(dir, "20261210000027_scraping_prices.sql"), "utf8") + readFileSync(join(dir, "20261218000031_trend_sources.sql"), "utf8");
   for (const [model, usd] of Object.entries(SCRAPE_PRICE_USD)) {
     const row = new RegExp(`\\('${model}',\\s*'apify',\\s*'data',\\s*'per_[a-z]+',\\s*([0-9.]+)\\)`).exec(sql);
     assert.ok(row, `migration has a price row for ${model}`);
@@ -217,9 +260,46 @@ function prices() {
   }
 }
 
+async function freeSources() {
+  const ctx = brand("Food manufacturing");
+  // Hacker News: a story with no link of its own points to its discussion page; a hit with no title is dropped.
+  const urls: string[] = [];
+  const hn = hackerNewsTrendCollector((async (url: URL) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ hits: [
+      { title: "Show HN: A cobot cell", url: "https://example.org/cobot", objectID: "11", points: 120, num_comments: 40, created_at: "2026-12-01T10:00:00.000Z" },
+      { title: "Ask HN: Plant automation?", url: null, objectID: "22", points: 5 },
+      { title: "", url: "https://example.org/x", objectID: "33" },
+      { title: "Odd id", url: null, objectID: "../etc" },
+    ] }), { status: 200 });
+  }) as unknown as typeof fetch);
+  const got = await hn.collect({ ctx, count: 10 });
+  assert.deepEqual(got.map((i) => i.url), ["https://example.org/cobot", "https://news.ycombinator.com/item?id=22"]);
+  assert.match(urls[0]!, /^https:\/\/hn\.algolia\.com\/api\/v1\/search\?query=Food\+manufacturing&tags=story&hitsPerPage=10$/);
+  await assert.rejects(hackerNewsTrendCollector((async () => new Response("no", { status: 503 })) as unknown as typeof fetch).collect({ ctx, count: 5 }), /failed \(503\)/);
+  await assert.rejects(hn.collect({ ctx: brand(" "), count: 5 }), /industry/i);
+
+  // Google News: the RSS feed is read through the same safe fetcher as Trend Alerts, capped to the count asked for.
+  const feed = `<?xml version="1.0"?><rss><channel>${[1, 2, 3].map((n) => `<item><title>Story ${n}</title><link>https://news.example.org/${n}</link><pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate></item>`).join("")}</channel></rss>`;
+  const fetched: string[] = [];
+  const deps: FetchDeps = {
+    resolve: async () => ["142.250.1.1"],
+    fetch: async (url) => {
+      fetched.push(url);
+      return new Response(feed, { status: 200, headers: { "content-type": "application/rss+xml" } });
+    },
+  };
+  const news = await googleNewsTrendCollector(deps).collect({ ctx, count: 2 });
+  assert.deepEqual(news.map((i) => i.topic), ["Story 1", "Story 2"]);
+  assert.ok(news.every((i) => i.source === "Google News" && i.url?.startsWith("https://news.example.org/")));
+  assert.match(fetched[0]!, /^https:\/\/news\.google\.com\/rss\/search\?q=/);
+  await assert.rejects(googleNewsTrendCollector(deps).collect({ ctx: brand(" "), count: 5 }), /industry/i);
+}
+
 async function main() {
   await client();
   await trends();
+  await freeSources();
   await watches();
   wiring();
   prices();

@@ -28,6 +28,9 @@ interface StudioViewProps {
   brands: Brand[];
   defaultBrandId: string | null;
   initialJobId?: string | null;
+  /** A trend chosen on the Trends screen: opens the form in "trend" mode with it selected. */
+  initialSignalId?: string | null;
+  initialSignalBrandId?: string | null;
   studioJobs: StudioJob[];
   signalsByBrand: Record<string, TrendSignal[]>;
   strategiesByBrand: Record<string, Strategy[]>;
@@ -40,6 +43,8 @@ export function StudioView({
   brands,
   defaultBrandId,
   initialJobId,
+  initialSignalId,
+  initialSignalBrandId,
   studioJobs,
   signalsByBrand,
   strategiesByBrand,
@@ -56,7 +61,7 @@ export function StudioView({
     : null;
 
   const [selectedBrandId, setSelectedBrandId] = useState<string>(
-    initialJob?.brand_id ?? defaultBrandId ?? brands[0]?.id ?? "",
+    initialJob?.brand_id ?? initialSignalBrandId ?? defaultBrandId ?? brands[0]?.id ?? "",
   );
   const [selectedStudioJobId, setSelectedStudioJobId] = useState<string | null>(
     initialJob?.id ?? null,
@@ -222,6 +227,7 @@ export function StudioView({
             setSelectedStudioJobId(null);
           }}
           signals={signalsByBrand[selectedBrandId] ?? []}
+          initialSignalId={initialSignalId ?? null}
           strategies={strategiesByBrand[selectedBrandId] ?? []}
           models={models}
           defaultModel={defaultModel}

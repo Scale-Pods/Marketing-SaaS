@@ -18,3 +18,4 @@ export * from "./analytics";
 export * from "./automations";
 export * from "./scraping";
 export * from "./auth-rules";
+export * from "./trends-range";

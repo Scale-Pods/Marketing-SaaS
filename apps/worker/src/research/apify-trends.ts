@@ -5,7 +5,7 @@ import { ACTORS, asItem, ceiling, link, organicResults, redditLink, text, type I
 import type { TrendCollector } from "./collectors";
 
 /** What to search for comes from the brand, never from code. One line: a new line would mean a second search. */
-function query(ctx: BrandContext): string {
+export function query(ctx: BrandContext): string {
   const industry = text(ctx.industry, 100);
   if (!industry) throw new Error("Add your industry in the brand profile so we know what to search for.");
   return industry;
@@ -107,6 +107,39 @@ export function apifyTrendCollectors(run: RunActor): Map<string, TrendCollector>
       return organicResults(got).flatMap((it) => {
         const url = link(it.url);
         return url ? [signal("Google Search", text(it.title), url, { description: text(it.description, 300) })] : [];
+      });
+    }),
+    collector("TikTok", async ({ q, count, charge, maxChargeUsd }) => {
+      const got = await run(ACTORS.tiktok, { searchQueries: [q], resultsPerPage: count, excludePinnedPosts: true }, { maxItems: count, maxChargeUsd });
+      const videos = got.map(asItem).filter((it) => !it.error);
+      await charge("apify/tiktok-run", 1);
+      await charge("apify/tiktok", videos.length);
+      return videos.flatMap((it) => {
+        const url = link(it.webVideoUrl);
+        const topic = text(it.text, 200);
+        return url && topic ? [signal("TikTok", topic, url, { plays: it.playCount ?? 0, likes: it.diggCount ?? 0, author: text(asItem(it.authorMeta).name, 100) })] : [];
+      });
+    }),
+    collector("X", async ({ q, count, charge, maxChargeUsd }) => {
+      const got = await run(ACTORS.twitter, { searchTerms: [q], maxItems: count, sort: "Top" }, { maxItems: count, maxChargeUsd });
+      // The actor can return a "no results" marker item: it has no tweet text, so it is dropped below and not billed.
+      const posts = got.map(asItem).filter((it) => !it.error && !it.noResults);
+      await charge("apify/twitter", posts.length);
+      return posts.flatMap((it) => {
+        const url = link(it.url) ?? link(it.twitterUrl);
+        const topic = text(it.text ?? it.fullText, 280);
+        return url && topic ? [signal("X", topic, url, { likes: it.likeCount ?? 0, retweets: it.retweetCount ?? 0, author: text(asItem(it.author).userName, 60) })] : [];
+      });
+    }),
+    collector("LinkedIn", async ({ q, count, charge, maxChargeUsd }) => {
+      const got = await run(ACTORS.linkedin, { searchQueries: [q], maxPosts: count, sortBy: "relevance", postedLimit: "month" }, { maxItems: count, maxChargeUsd });
+      const posts = got.map(asItem).filter((it) => !it.error);
+      await charge("apify/linkedin", posts.length);
+      return posts.flatMap((it) => {
+        const url = link(it.linkedinUrl) ?? link(it.url);
+        const topic = text(it.content ?? it.text, 240);
+        const engagement = asItem(it.engagement);
+        return url && topic ? [signal("LinkedIn", topic, url, { likes: engagement.likes ?? 0, comments: engagement.comments ?? 0, author: text(asItem(it.author).name, 100) })] : [];
       });
     }),
     collector("Google Trends", async ({ q, charge, maxChargeUsd }) => {

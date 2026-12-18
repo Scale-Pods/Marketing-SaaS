@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, estimateTrendScanCredits } from "@growth-os/shared";
+import { AppError, TREND_SOURCES, estimateTrendScanCredits } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { startContentJob } from "@/lib/api/content-jobs";
 
 const uuid = z.string().uuid();
-const SOURCES = ["Reddit", "Instagram", "YouTube", "Google Search", "Google Trends"] as const;
+const SOURCES = TREND_SOURCES;
 const SECTIONS = ["campaign_planning", "weekly_content_strategy", "content_pillars", "platform_strategy", "lead_generation_strategy", "cta_strategy", "content_calendar"] as const;
 const OPTS = { feature: "strategy", level: "edit" } as const;
 
@@ -31,7 +31,7 @@ export const startTrendScanAction = withOrgAction(
     input: z
       .object({
         brandId: uuid,
-        sources: z.array(z.enum(SOURCES)).max(5).optional(),
+        sources: z.array(z.enum(SOURCES)).max(SOURCES.length).optional(),
         counts: z.record(z.enum(SOURCES), z.number().int().min(1).max(50)).optional(),
       })
       .strict(),

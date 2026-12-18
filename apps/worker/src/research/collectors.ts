@@ -1,7 +1,8 @@
-import type { BrandContext, ChargeSource } from "@growth-os/shared";
+import { TREND_SOURCES, type BrandContext, type ChargeSource } from "@growth-os/shared";
 import type { RawTrendItem } from "@growth-os/ai";
 import { apifyClient } from "../apify/client";
 import { apifyTrendCollectors } from "./apify-trends";
+import { googleNewsTrendCollector, hackerNewsTrendCollector } from "./free-trends";
 
 /** One trend source (Reddit, YouTube, ...). Throws a readable error when it cannot be read: the scan keeps going without it. */
 export interface TrendCollector {
@@ -12,7 +13,7 @@ export interface TrendCollector {
 }
 
 /** The sources the scan supports (same list the database accepts). */
-export const TREND_SOURCES = ["Reddit", "Instagram", "YouTube", "Google Search", "Google Trends"] as const;
+export { TREND_SOURCES };
 
 /**
  * Local-development collector: invents plausible, clearly labelled topics so the whole flow can be tried
@@ -48,5 +49,8 @@ export function collectorsFromEnv(env: { NODE_ENV?: string; TREND_COLLECTORS?: s
     if (env.NODE_ENV === "production") throw new Error("TREND_COLLECTORS=fake is not allowed in production.");
     return new Map<string, TrendCollector>(TREND_SOURCES.map((s) => [s, new FakeTrendCollector(s)]));
   }
-  return env.APIFY_TOKEN ? apifyTrendCollectors(apifyClient(env.APIFY_TOKEN)) : new Map<string, TrendCollector>();
+  // The free sources (Google News, Hacker News) need no key, so they are always there.
+  const free = [googleNewsTrendCollector(), hackerNewsTrendCollector()];
+  const paid = env.APIFY_TOKEN ? apifyTrendCollectors(apifyClient(env.APIFY_TOKEN)) : new Map<string, TrendCollector>();
+  return new Map<string, TrendCollector>([...paid, ...free.map((c) => [c.source, c] as const)]);
 }

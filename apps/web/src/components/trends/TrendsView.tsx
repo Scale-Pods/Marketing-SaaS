@@ -3,47 +3,32 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow } from "date-fns";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Clock,
-  Coins,
-  ExternalLink,
-  Radar,
-  TrendingUp,
-} from "lucide-react";
+import { AlertCircle, ArrowRight, Calendar, CheckCircle2, ChevronDown, ChevronUp, Clock, PlayCircle, Target, TrendingUp, X } from "lucide-react";
+import { clsx } from "clsx";
 import type { Brand, TrendRun, TrendSignal } from "@growth-os/db";
-import { estimateTrendScanCredits } from "@growth-os/shared";
-import { Card } from "@/components/ui/Card";
+import type { TrendRange, TrendSource } from "@growth-os/shared";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { startTrendScanAction } from "@/app/research/actions";
-
-const SOURCES = [
-  "Reddit",
-  "Instagram",
-  "YouTube",
-  "Google Search",
-  "Google Trends",
-] as const;
-
-type TrendSource = (typeof SOURCES)[number];
+import { ScanModal } from "./ScanModal";
+import { SignalList, type SignalQuery } from "./SignalList";
 
 interface TrendsViewProps {
   brands: Brand[];
   defaultBrandId: string | null;
-  latestRunByBrand: Record<string, TrendRun>;
-  signalsByRunId: Record<string, TrendSignal[]>;
+  /** Newest first. */
+  runs: TrendRun[];
+  /** How many signals each run produced, for the History rows. */
+  signalCountByRun: Record<string, number>;
 }
 
-const RUN_STATUS_META: Record<
-  TrendRun["status"],
-  { label: string; tone: BadgeTone }
-> = {
+const RUN_STATUS_META: Record<TrendRun["status"], { label: string; tone: BadgeTone }> = {
   pending: { label: "Pending", tone: "grey" },
   running: { label: "Running", tone: "blue" },
   completed: { label: "Completed", tone: "green" },
@@ -51,72 +36,128 @@ const RUN_STATUS_META: Record<
   failed: { label: "Failed", tone: "orange" },
 };
 
-export function TrendsView({
-  brands,
-  defaultBrandId,
-  latestRunByBrand,
-  signalsByRunId,
-}: TrendsViewProps) {
+const RANGE_OPTIONS: { key: TrendRange; label: string }[] = [
+  { key: "latest", label: "Latest scan" },
+  { key: "7d", label: "Last 7 days" },
+  { key: "30d", label: "Last 30 days" },
+  { key: "all", label: "All time" },
+  { key: "custom", label: "Custom range" },
+];
+
+/** One finished scan in the History list: closed it shows the date and counts, open it shows the same signal grid as the main view. */
+function HistoryRow({
+  run,
+  count,
+  brandId,
+  businessName,
+  selectedIds,
+  onToggleSelect,
+}: {
+  run: TrendRun;
+  count: number;
+  brandId: string;
+  businessName: string;
+  selectedIds: Set<string>;
+  onToggleSelect: (sig: TrendSignal) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const meta = RUN_STATUS_META[run.status];
+  const sourceCount = Object.values(run.source_status ?? {}).filter((s) => s.ok).length;
+
+  return (
+    <Card className="!p-0 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 p-3 text-left transition-colors hover:bg-fill-secondary"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm text-muted-foreground">{format(new Date(run.created_at), "MMM d, yyyy 'at' h:mm a")}</span>
+          {run.status !== "completed" && <Badge tone={meta.tone}>{meta.label}</Badge>}
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge tone="grey">
+            {count} signal{count === 1 ? "" : "s"} · {sourceCount} source{sourceCount === 1 ? "" : "s"}
+          </Badge>
+          {open ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+        </div>
+      </button>
+      {open && (
+        <div className="space-y-4 border-t border-border p-4">
+          {run.ai_summary && <p className="text-xs text-muted-foreground">{run.ai_summary}</p>}
+          {run.error_message && <p className="text-xs text-destructive">{run.error_message}</p>}
+          <SignalList
+            query={{ brandId, range: "latest", runId: run.id }}
+            businessName={businessName}
+            showDate={false}
+            selectedIds={selectedIds}
+            onToggleSelect={onToggleSelect}
+            emptyTitle="No signals from this scan"
+          />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun }: TrendsViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const [selectedBrandId, setSelectedBrandId] = useState<string>(
-    defaultBrandId ?? brands[0]?.id ?? "",
-  );
-  const [selectedSources, setSelectedSources] = useState<TrendSource[]>([]);
-  const [counts, setCounts] = useState<Record<TrendSource, number>>({
-    Reddit: 10,
-    Instagram: 10,
-    YouTube: 10,
-    "Google Search": 10,
-    "Google Trends": 10,
-  });
+  const [brandId, setBrandId] = useState(defaultBrandId ?? brands[0]?.id ?? "");
+  const [range, setRange] = useState<TrendRange>("latest");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
   const [jobByBrand, setJobByBrand] = useState<Record<string, string>>({});
+  const [totalShown, setTotalShown] = useState<number | null>(null);
+  // Picked trends stay picked while the filters change, so a strategy can mix trends from different days.
+  const [selected, setSelected] = useState<Map<string, { source: string; topic: string }>>(new Map());
 
-  const estimateLabel = selectedSources.length
-    ? `About ${estimateTrendScanCredits(selectedSources, counts)} credits`
-    : "Choose sources to see the cost";
-
-  const latestRun = latestRunByBrand[selectedBrandId] ?? null;
+  const brand = brands.find((b) => b.id === brandId) ?? brands[0];
+  const brandRuns = useMemo(() => runs.filter((r) => r.brand_id === brandId), [runs, brandId]);
+  const latestRun = brandRuns[0] ?? null;
+  const latestDone = brandRuns.find((r) => r.status === "completed" || r.status === "partial") ?? null;
 
   const activeJobId =
-    jobByBrand[selectedBrandId] ??
-    (latestRun &&
-    (latestRun.status === "pending" || latestRun.status === "running")
-      ? latestRun.job_id
-      : null);
-
+    jobByBrand[brandId] ?? (latestRun && (latestRun.status === "pending" || latestRun.status === "running") ? latestRun.job_id : null);
   const { finished } = useJob(activeJobId);
   const refreshedJobsRef = useRef<Set<string>>(new Set());
-
   useEffect(() => {
-    if (
-      activeJobId &&
-      finished &&
-      !refreshedJobsRef.current.has(activeJobId)
-    ) {
+    if (activeJobId && finished && !refreshedJobsRef.current.has(activeJobId)) {
       refreshedJobsRef.current.add(activeJobId);
       router.refresh();
     }
   }, [activeJobId, finished, router]);
 
-  const signals = useMemo(() => {
-    if (!latestRun) return [];
-    return signalsByRunId[latestRun.id] ?? [];
-  }, [latestRun, signalsByRunId]);
+  const isScanning = isPending || latestRun?.status === "pending" || latestRun?.status === "running";
 
-  const groupedSignals = useMemo(() => {
-    const groups = new Map<string, TrendSignal[]>();
-    for (const sig of signals) {
-      const list = groups.get(sig.source) ?? [];
-      list.push(sig);
-      groups.set(sig.source, list);
-    }
-    return Array.from(groups.entries());
-  }, [signals]);
+  const toggleSelect = (sig: TrendSignal) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(sig.id)) next.delete(sig.id);
+      else next.set(sig.id, { source: sig.source, topic: sig.topic });
+      return next;
+    });
+  const selectedIds = useMemo(() => new Set(selected.keys()), [selected]);
 
-  if (brands.length === 0) {
+  function startScan(sources: TrendSource[], counts: Partial<Record<TrendSource, number>>) {
+    startTransition(async () => {
+      const res = await startTrendScanAction({ brandId, sources, counts });
+      if (!res.ok) {
+        notify(res.error.message, "error");
+        return;
+      }
+      setScanOpen(false);
+      setJobByBrand((prev) => ({ ...prev, [brandId]: res.data.jobId }));
+      notify("Scanning trends…", "success");
+      router.refresh();
+    });
+  }
+
+  if (brands.length === 0 || !brand) {
     return (
       <EmptyState
         icon={<TrendingUp className="h-5 w-5" />}
@@ -126,308 +167,188 @@ export function TrendsView({
     );
   }
 
-  function toggleSource(src: TrendSource) {
-    setSelectedSources((prev) =>
-      prev.includes(src) ? prev.filter((s) => s !== src) : [...prev, src],
-    );
-  }
-
-  function updateCount(src: TrendSource, raw: number) {
-    const clamped = Number.isFinite(raw)
-      ? Math.min(50, Math.max(1, Math.round(raw)))
-      : 10;
-    setCounts((prev) => ({ ...prev, [src]: clamped }));
-  }
-
-  function handleScan(e: React.FormEvent) {
-    e.preventDefault();
-    if (selectedSources.length === 0) {
-      notify("Select at least one source to scan.", "error");
-      return;
-    }
-
-    const payloadCounts: Partial<Record<TrendSource, number>> = {};
-    for (const src of selectedSources) {
-      payloadCounts[src] = counts[src];
-    }
-
-    startTransition(async () => {
-      const res = await startTrendScanAction({
-        brandId: selectedBrandId,
-        sources: selectedSources,
-        counts: payloadCounts,
-      });
-
-      if (!res.ok) {
-        notify(res.error.message, "error");
-        return;
-      }
-
-      setJobByBrand((prev) => ({
-        ...prev,
-        [selectedBrandId]: res.data.jobId,
-      }));
-      notify("Scanning trends…", "success");
-      router.refresh();
-    });
-  }
-
-  const isScanning =
-    isPending ||
-    latestRun?.status === "pending" ||
-    latestRun?.status === "running";
+  const isRangeView = range !== "latest";
+  const needsStart = range === "custom" && !from;
+  const mainQuery: SignalQuery = { brandId, range, from: from || undefined, to: to || undefined };
+  const history = brandRuns.filter((r) => r.id !== latestDone?.id && r.status !== "pending" && r.status !== "running");
 
   return (
-    <div className="space-y-6">
-      <Card className="space-y-5 p-4 sm:p-5">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div className="w-full space-y-1.5 sm:max-w-xs">
-            <label htmlFor="trends-brand" className="label">
-              Brand
-            </label>
-            <select
-              id="trends-brand"
-              value={selectedBrandId}
-              onChange={(e) => setSelectedBrandId(e.target.value)}
-              className="input w-full"
-            >
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
+    <div className="space-y-6 pb-20">
+      <PageHeader
+        badge={
+          <Badge tone="blue">
+            <TrendingUp className="h-3 w-3" /> Trends
+          </Badge>
+        }
+        title={`Trend Intelligence — ${brand.name}`}
+        subtitle="Ranked by relevance and read from Reddit, Instagram, YouTube, TikTok, X, LinkedIn, Google Search, Google Trends, Google News and Hacker News. Run a scan whenever you want fresh signals."
+        actions={
+          <Button variant="ghost" onClick={() => setScanOpen(true)} loading={isScanning}>
+            <PlayCircle className="mr-1.5 h-4 w-4" /> Run manual scan
+          </Button>
+        }
+      />
 
-          <span className="panel inline-flex w-fit items-center gap-1.5 !rounded-full px-3 py-1.5 text-xs font-medium text-primary">
-            <Coins className="h-3.5 w-3.5" />
-            {estimateLabel}
+      <ScanModal open={scanOpen} onClose={() => setScanOpen(false)} busy={isPending} brandName={brand.name} onStart={startScan} />
+
+      {activeJobId && <JobProgress jobId={activeJobId} label="Scanning trend sources" />}
+
+      <Card className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Calendar className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          {RANGE_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => setRange(opt.key)}
+              aria-pressed={range === opt.key}
+              className={clsx(
+                "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+                range === opt.key ? "border-primary bg-primary text-ctaText" : "border-border bg-fill-secondary text-foreground hover:bg-fill-primary",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+          {brands.length > 1 && (
+            <>
+              <label htmlFor="trends-brand" className="sr-only">
+                Brand
+              </label>
+              <select id="trends-brand" value={brandId} onChange={(e) => setBrandId(e.target.value)} className="input !min-h-[34px] !w-auto !py-1 text-xs">
+                {brands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Clock className="h-3 w-3" /> {totalShown === null ? "Manual scans" : `${totalShown} signal${totalShown === 1 ? "" : "s"}`}
           </span>
         </div>
-
-        <form onSubmit={handleScan} className="space-y-4">
-          <div className="space-y-2">
-            <span className="label">
-              Sources and items per source (1–50)
-            </span>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {SOURCES.map((src) => {
-                const checked = selectedSources.includes(src);
-                return (
-                  <div
-                    key={src}
-                    className={`panel flex min-h-[48px] items-center justify-between gap-3 px-3 py-2 ${
-                      checked ? "ring-1 ring-primary/60 bg-primary/10" : ""
-                    }`}
-                  >
-                    <label className="flex flex-1 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleSource(src)}
-                        className="h-4 w-4 accent-primary"
-                      />
-                      <span>{src}</span>
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <label
-                        htmlFor={`count-${src}`}
-                        className="sr-only"
-                      >
-                        Items for {src}
-                      </label>
-                      <input
-                        id={`count-${src}`}
-                        type="number"
-                        min={1}
-                        max={50}
-                        disabled={!checked}
-                        value={counts[src]}
-                        onChange={(e) => updateCount(src, Number(e.target.value))}
-                        className="input !w-16 !min-h-[36px] !px-2 !py-1 text-center !text-xs disabled:opacity-40"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        {range === "custom" && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              From
+              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input !min-h-[34px] !w-auto !px-2 !py-1 text-xs" />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              To
+              <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="input !min-h-[34px] !w-auto !px-2 !py-1 text-xs" />
+            </label>
+            {!from && <span className="text-xs text-muted-foreground">Pick a start date to see signals</span>}
           </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
-            <Button
-              type="submit"
-              loading={isPending}
-              disabled={isScanning}
-              className="min-h-[40px]"
-            >
-              <Radar className="mr-1.5 h-4 w-4" />
-              {selectedSources.length ? `Scan trends (${estimateLabel})` : "Scan trends"}
-            </Button>
-          </div>
-        </form>
+        )}
       </Card>
 
-      {activeJobId && (
-        <JobProgress jobId={activeJobId} label="Scanning trend sources" />
-      )}
-
-      {!latestRun ? (
-        <EmptyState
-          icon={<TrendingUp className="h-5 w-5" />}
-          title="No trend scans yet for this brand"
-          hint="Tick the sources above and click Scan trends to discover trending topics and scored signals."
-        />
-      ) : (
-        <div className="space-y-5">
-          <Card className="space-y-3 p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={RUN_STATUS_META[latestRun.status].tone}>
-                  {RUN_STATUS_META[latestRun.status].label}
-                </Badge>
-                <span className="text-xs text-muted-foreground">
-                  Scanned{" "}
-                  {format(
-                    new Date(latestRun.created_at),
-                    "MMM d, yyyy 'at' h:mm a",
-                  )}{" "}
-                  ({formatDistanceToNow(new Date(latestRun.created_at), { addSuffix: true })})
-                </span>
-              </div>
-              <span className="text-xs font-medium text-foreground">
-                {signals.length} {signals.length === 1 ? "signal" : "signals"}
+      {/* Latest scan: how it went (status, per-source results). */}
+      {!isRangeView && latestRun && (
+        <Card className="space-y-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={RUN_STATUS_META[latestRun.status].tone}>{RUN_STATUS_META[latestRun.status].label}</Badge>
+              <span className="text-xs text-muted-foreground">
+                Scanned {format(new Date(latestRun.created_at), "MMM d, yyyy 'at' h:mm a")} ({formatDistanceToNow(new Date(latestRun.created_at), { addSuffix: true })})
               </span>
             </div>
-
-            {latestRun.ai_summary && (
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {latestRun.ai_summary}
-              </p>
-            )}
-
-            {latestRun.error_message && (
-              <div
-                role="alert"
-                className="panel flex items-start gap-2 !bg-destructive/10 p-3 text-xs text-destructive"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                <span>{latestRun.error_message}</span>
-              </div>
-            )}
-
-            {latestRun.sources_requested?.length > 0 && (
-              <div className="space-y-2 pt-2">
-                <p className="label">Source status</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {latestRun.sources_requested.map((src) => {
-                    const st = latestRun.source_status?.[src];
-                    const failed = st && st.ok === false;
-                    // No result yet: say so, and show no tick.
-                    const waiting = !st && (latestRun.status === "pending" || latestRun.status === "running");
-                    return (
-                      <div
-                        key={src}
-                        className={`panel flex items-start gap-2 px-3 py-2 text-xs ${
-                          failed ? "!bg-destructive/10 text-destructive" : "text-foreground"
-                        }`}
-                      >
-                        {failed ? (
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
-                        ) : waiting ? (
-                          <Clock className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
-                        ) : (
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
-                        )}
-                        <div className="min-w-0">
-                          <p className="font-medium">{src}</p>
-                          {failed ? (
-                            <p className="mt-0.5 break-words">
-                              {st.reason ?? "Could not read this source."}
-                            </p>
-                          ) : (
-                            <p className="text-muted-foreground">
-                              {waiting ? "Waiting" : typeof st?.items === "number" ? `${st.items} items` : "Read successfully"}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </Card>
-
-          {groupedSignals.length === 0 ? (
-            <EmptyState
-              icon={<TrendingUp className="h-5 w-5" />}
-              title="No signals returned in the latest scan"
-              hint="Try selecting different sources or increasing the item count per source."
-            />
-          ) : (
-            <div className="space-y-5">
-              {groupedSignals.map(([source, items]) => (
-                <section key={source} className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-medium text-foreground">
-                      {source}
-                    </h2>
-                    <Badge tone="grey">{items.length}</Badge>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {items.map((sig) => (
-                      <Card
-                        key={sig.id}
-                        className="flex flex-col justify-between gap-3 p-4"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-[15px] font-semibold leading-snug text-foreground">
-                              {sig.topic}
-                            </h3>
-                            <Badge
-                              tone={
-                                sig.relevance_score >= 75
-                                  ? "green"
-                                  : sig.relevance_score >= 50
-                                    ? "blue"
-                                    : "grey"
-                              }
-                              className="flex-shrink-0"
-                            >
-                              {sig.relevance_score}%
-                            </Badge>
-                          </div>
-
-                          {sig.relevance_reason && (
-                            <p className="panel !p-2.5 text-xs italic leading-relaxed text-muted-foreground">
-                              {sig.relevance_reason}
-                            </p>
-                          )}
-                        </div>
-
-                        {sig.url && (
-                          <a
-                            href={sig.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-ghost w-full justify-center !py-2 text-xs"
-                          >
-                            <span>Open source</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        )}
-                      </Card>
-                    ))}
-                  </div>
-                </section>
-              ))}
+          </div>
+          {latestRun.ai_summary && <p className="text-sm leading-relaxed text-muted-foreground">{latestRun.ai_summary}</p>}
+          {latestRun.error_message && (
+            <div role="alert" className="panel flex items-start gap-2 !bg-destructive/10 p-3 text-xs text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{latestRun.error_message}</span>
             </div>
           )}
+          {latestRun.sources_requested?.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <p className="label">Source status</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {latestRun.sources_requested.map((src) => {
+                  const st = latestRun.source_status?.[src];
+                  const failed = st && st.ok === false;
+                  const waiting = !st && (latestRun.status === "pending" || latestRun.status === "running");
+                  return (
+                    <div key={src} className={clsx("panel flex items-start gap-2 px-3 py-2 text-xs", failed ? "!bg-destructive/10 text-destructive" : "text-foreground")}>
+                      {failed ? (
+                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      ) : waiting ? (
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-medium">{src}</p>
+                        {failed ? (
+                          <p className="mt-0.5 break-words">{st.reason ?? "Could not read this source."}</p>
+                        ) : (
+                          <p className="text-muted-foreground">{waiting ? "Waiting" : typeof st?.items === "number" ? `${st.items} items` : "Read successfully"}</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* The signals */}
+      {needsStart ? null : !isRangeView && !latestDone ? (
+        <EmptyState
+          icon={<TrendingUp className="h-5 w-5" />}
+          title={isScanning ? "Scanning sources and ranking signals…" : "No trend scan yet"}
+          hint={isScanning ? undefined : "Click Run manual scan to run the first one."}
+        />
+      ) : (
+        <SignalList
+          query={mainQuery}
+          businessName={brand.name}
+          showDate={isRangeView}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          refreshKey={latestDone?.id}
+          onTotal={setTotalShown}
+          emptyTitle={isRangeView ? "No signals in this period" : "No signals from this scan"}
+          emptyHint={isRangeView ? "Signals appear as scans run. Run a scan, or widen the range." : undefined}
+        />
+      )}
+
+      {!isRangeView && history.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium text-muted-foreground">History</h2>
+          <div className="space-y-2">
+            {history.map((r) => (
+              <HistoryRow
+                key={r.id}
+                run={r}
+                count={signalCountByRun[r.id] ?? 0}
+                brandId={brandId}
+                businessName={brand.name}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelect}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Appears the moment anything is picked and stays while filters change. */}
+      {selected.size > 0 && (
+        <div className="card fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 !rounded-full px-4 py-2.5 shadow-2xl">
+          <span className="text-sm font-medium text-foreground">
+            {selected.size} trend{selected.size === 1 ? "" : "s"} selected
+          </span>
+          <button type="button" onClick={() => setSelected(new Map())} className="btn-ghost !px-3 !py-1.5 text-xs">
+            <X className="h-3.5 w-3.5" /> Clear
+          </button>
+          <Button type="button" onClick={() => router.push(`/strategy?signals=${[...selected.keys()].slice(0, 50).join(",")}`)} className="!py-1.5 text-xs">
+            <Target className="mr-1.5 h-4 w-4" /> Generate Strategy <ArrowRight className="ml-1.5 h-4 w-4" />
+          </Button>
         </div>
       )}
     </div>
   );
 }
-

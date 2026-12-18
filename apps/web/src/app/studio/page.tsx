@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function StudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ job?: string }>;
+  searchParams: Promise<{ job?: string; signal?: string }>;
 }) {
   const ctx = await getAppContext();
   const { supabase, org, brand, brands } = ctx;
@@ -81,6 +81,19 @@ export default async function StudioPage({
     }
   }
 
+  // "Create Post" on the Trends screen opens this page with one trend chosen. It may be from an older scan than the
+  // latest, so it is read by its id (row-level security still limits it to this workspace) and added to the list.
+  const wanted = resolvedParams.signal && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(resolvedParams.signal) ? resolvedParams.signal : null;
+  let initialSignal: TrendSignal | null = null;
+  if (wanted) {
+    const { data: one } = await supabase.from("trend_signals").select("*").eq("id", wanted).eq("org_id", org.id).maybeSingle();
+    if (one) {
+      initialSignal = one as TrendSignal;
+      const list = (signalsByBrand[initialSignal.brand_id] ??= []);
+      if (!list.some((s) => s.id === wanted)) list.unshift(initialSignal);
+    }
+  }
+
   const mediaPaths: (string | null | undefined)[] = [];
   for (const job of studioJobs) {
     for (const out of job.outputs ?? []) {
@@ -114,6 +127,8 @@ export default async function StudioPage({
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         initialJobId={resolvedParams.job ?? null}
+        initialSignalId={initialSignal?.id ?? null}
+        initialSignalBrandId={initialSignal?.brand_id ?? null}
         studioJobs={studioJobs}
         signalsByBrand={signalsByBrand}
         strategiesByBrand={strategiesByBrand}

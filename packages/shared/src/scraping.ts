@@ -15,6 +15,11 @@ export const SCRAPE_PRICE_USD = {
   "apify/youtube": 0.004,
   "apify/google-search": 0.0045,
   "apify/google-trends": 0.005,
+  // Public pay-per-event prices checked 2026-12-18 (free tier, the highest). TikTok also charges a small start fee per run.
+  "apify/tiktok-run": 0.001,
+  "apify/tiktok": 0.0037,
+  "apify/twitter": 0.0004,
+  "apify/linkedin": 0.002,
 } as const;
 
 export type ScrapeModel = keyof typeof SCRAPE_PRICE_USD;
@@ -23,6 +28,29 @@ export type ScrapeModel = keyof typeof SCRAPE_PRICE_USD;
 export type ChargeSource = (model: ScrapeModel, units: number) => Promise<void>;
 
 export const DEFAULT_TREND_COUNT = 10;
+
+/**
+ * Every source a trend scan can read, in the order they are shown. The first five and the last three are
+ * the original and free-or-cheap ones; Google News and Hacker News cost nothing.
+ */
+export const TREND_SOURCES = [
+  "Reddit",
+  "Instagram",
+  "YouTube",
+  "Google Search",
+  "Google Trends",
+  "TikTok",
+  "X",
+  "LinkedIn",
+  "Google News",
+  "Hacker News",
+] as const;
+export type TrendSource = (typeof TREND_SOURCES)[number];
+
+/** Sources that read a fixed leaderboard instead of a list, so they have no "items" setting. */
+export const TREND_SOURCES_WITHOUT_COUNT: readonly string[] = ["Google Trends"];
+/** Sources that cost nothing to read. */
+export const FREE_TREND_SOURCES: readonly string[] = ["Google News", "Hacker News"];
 /** How much one Trend Alerts check fetches. Small on purpose: a watch can run every 30 minutes. */
 export const WATCH_LIMITS = { keywords: 3, reddit: 10, youtube: 6, webPerKeyword: 10 } as const;
 
@@ -42,6 +70,12 @@ export function trendSourceUsd(source: string, count: number): number {
       return usd(Math.ceil(count / 10) * p["apify/google-search"]);
     case "Google Trends":
       return p["apify/google-trends"];
+    case "TikTok":
+      return usd(p["apify/tiktok-run"] + count * p["apify/tiktok"]);
+    case "X":
+      return usd(count * p["apify/twitter"]);
+    case "LinkedIn":
+      return usd(count * p["apify/linkedin"]);
     default:
       return 0;
   }
