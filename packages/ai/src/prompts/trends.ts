@@ -40,20 +40,44 @@ const answer = z.object({
   signals: z.array(z.object({ index: z.number().int(), relevance_score: z.number(), reason: z.string().trim().max(1000).default("") })),
 });
 
-/** Map the model's numbered answer back to our items. Bad indexes and low scores are dropped, scores clamped to 0-100. */
-export function validateTrendRanking(value: unknown, items: RawTrendItem[], opts: { minScore: number; maxSignals?: number }): { summary: string; signals: RankedSignal[] } {
+const UNRATED = "Read from this source, but the AI did not rate it as relevant to your brand.";
+
+/**
+ * Map the model's numbered answer back to our items. Bad indexes and low scores are dropped, scores clamped to 0-100.
+ * With `keepBestPerSource`, a source that returned items is never left empty: if none of its items passed, its best-scored
+ * one is kept (with the model's own score), or its first item with a score of 0 if the model did not mention any of them.
+ */
+export function validateTrendRanking(
+  value: unknown,
+  items: RawTrendItem[],
+  opts: { minScore: number; maxSignals?: number; keepBestPerSource?: boolean },
+): { summary: string; signals: RankedSignal[] } {
   const r = answer.safeParse(value);
   if (!r.success) throw new Error(`trend ranking: ${r.error.issues[0]?.path.join(".") || "answer"} ${r.error.issues[0]?.message ?? "is invalid"}`);
   const seen = new Set<number>();
   const signals: RankedSignal[] = [];
+  const belowMin: RankedSignal[] = [];
   for (const s of r.data.signals) {
     const item = items[s.index];
     if (!item || seen.has(s.index)) continue;
     seen.add(s.index);
     const score = Math.max(0, Math.min(100, Math.round(s.relevance_score)));
-    if (score < opts.minScore) continue;
-    signals.push({ ...item, relevance_score: score, relevance_reason: s.reason });
+    const ranked = { ...item, relevance_score: score, relevance_reason: s.reason };
+    if (score < opts.minScore) belowMin.push(ranked);
+    else signals.push(ranked);
   }
   signals.sort((a, b) => b.relevance_score - a.relevance_score);
-  return { summary: r.data.summary, signals: signals.slice(0, opts.maxSignals ?? 30) };
+  const top = signals.slice(0, opts.maxSignals ?? 30);
+  if (opts.keepBestPerSource) {
+    const covered = new Set(top.map((s) => s.source));
+    for (const source of new Set(items.map((i) => i.source))) {
+      if (covered.has(source)) continue;
+      const best = belowMin.filter((s) => s.source === source).sort((a, b) => b.relevance_score - a.relevance_score)[0];
+      const first = items.find((i) => i.source === source);
+      if (best) top.push(best);
+      else if (first) top.push({ ...first, relevance_score: 0, relevance_reason: UNRATED });
+    }
+    top.sort((a, b) => b.relevance_score - a.relevance_score);
+  }
+  return { summary: r.data.summary, signals: top };
 }

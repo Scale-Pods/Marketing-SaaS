@@ -7,7 +7,6 @@ const SOURCE_COLOR: Record<string, string> = {
   YouTube: "#E00000",
   "Google Search": "#4285F4",
   "Google Trends": "#1A73E8",
-  TikTok: "#0B8F8C",
   X: "#3B3B40",
   LinkedIn: "#0A66C2",
   "Google News": "#D93025",
@@ -20,7 +19,7 @@ export function sourceColor(source: string): string {
 
 /** Where each source sits in the scan dialog. */
 export const SOURCE_GROUPS: { title: string; hint: string; sources: string[] }[] = [
-  { title: "Social platforms", hint: "What people are posting and watching", sources: ["Reddit", "Instagram", "YouTube", "TikTok", "X", "LinkedIn"] },
+  { title: "Social platforms", hint: "What people are posting and watching", sources: ["Reddit", "Instagram", "YouTube", "X", "LinkedIn"] },
   { title: "Search and news", hint: "What people are searching for and reading", sources: ["Google Search", "Google Trends", "Google News", "Hacker News"] },
 ];
 
@@ -32,7 +31,7 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(
 export function signalFacts(sig: Pick<TrendSignal, "meta">): string[] {
   const m = sig.meta ?? {};
   const out: string[] = [];
-  const views = num(m.plays) ?? num(m.views);
+  const views = num(m.views);
   if (views) out.push(`${views} views`);
   const likes = num(m.likes);
   if (likes) out.push(`${likes} likes`);

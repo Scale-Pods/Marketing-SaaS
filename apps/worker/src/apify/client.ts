@@ -1,6 +1,7 @@
 /**
  * The one place that talks to Apify. The key travels in a header (never in an address, which gets logged), and errors
- * are our own words: the provider's reply is never repeated, so nothing secret can end up in a job's error message.
+ * are our own words. When a run is refused for another reason (for example bad input) the provider's short error type and
+ * message are added, cut to 160 characters and with the key removed, so a failed source can be diagnosed from the screen.
  */
 export interface ActorRunOptions {
   /** How many items we read back. */
@@ -23,6 +24,21 @@ function reason(status: number): string {
   return `The data service could not run this search (code ${status}).`;
 }
 
+/** The provider's own short explanation (for example "invalid-input: Field input.queries is required"), key removed. */
+async function explain(res: Response, token: string): Promise<string> {
+  try {
+    const e = ((await res.json()) as { error?: { type?: unknown; message?: unknown } }).error;
+    const type = typeof e?.type === "string" ? e.type : "";
+    const message = typeof e?.message === "string" ? e.message : "";
+    return [type, message].filter(Boolean).join(": ").split(token).join("[key]").replace(/\s+/g, " ").trim().slice(0, 160);
+  } catch {
+    return "";
+  }
+}
+
+/** Statuses that already say everything useful. */
+const SELF_EXPLAINING = new Set([401, 402, 403, 408, 429]);
+
 export function apifyClient(token: string, fetchFn: typeof fetch = fetch): RunActor {
   return async (actor, input, opts) => {
     const timeout = opts.timeoutSecs ?? DEFAULT_TIMEOUT_SECS;
@@ -44,7 +60,10 @@ export function apifyClient(token: string, fetchFn: typeof fetch = fetch): RunAc
     } catch {
       throw new Error("The data service could not be reached.");
     }
-    if (!res.ok) throw new Error(reason(res.status));
+    if (!res.ok) {
+      const why = SELF_EXPLAINING.has(res.status) ? "" : await explain(res, token);
+      throw new Error(why ? `${reason(res.status)} ${why}` : reason(res.status));
+    }
     const body: unknown = await res.json().catch(() => null);
     if (!Array.isArray(body)) throw new Error("The data service sent an answer we could not read.");
     return body;

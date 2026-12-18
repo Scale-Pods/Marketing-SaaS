@@ -181,7 +181,7 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun }: T
           </Badge>
         }
         title={`Trend Intelligence — ${brand.name}`}
-        subtitle="Ranked by relevance and read from Reddit, Instagram, YouTube, TikTok, X, LinkedIn, Google Search, Google Trends, Google News and Hacker News. Run a scan whenever you want fresh signals."
+        subtitle="Ranked by relevance and read from Reddit, Instagram, YouTube, X, LinkedIn, Google Search, Google Trends, Google News and Hacker News. Run a scan whenever you want fresh signals."
         actions={
           <Button variant="ghost" onClick={() => setScanOpen(true)} loading={isScanning}>
             <PlayCircle className="mr-1.5 h-4 w-4" /> Run manual scan

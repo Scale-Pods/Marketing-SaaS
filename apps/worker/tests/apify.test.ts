@@ -50,7 +50,6 @@ const INSTAGRAM = "apify/instagram-scraper";
 const YOUTUBE = "streamers/youtube-scraper";
 const SEARCH = "apify/google-search-scraper";
 const TRENDS = "emreceylan/google-trends-scraper";
-const TIKTOK = "clockworks/tiktok-scraper";
 const TWITTER = "apidojo/tweet-scraper";
 const LINKEDIN = "harvestapi/linkedin-post-search";
 
@@ -80,6 +79,17 @@ async function client() {
       return true;
     });
   }
+  // A refused run says why, in the provider's short words, never with the key.
+  const bad = (async () => new Response(JSON.stringify({ error: { type: "invalid-input", message: `Field input.queries is required (key ${TOKEN})` } }), { status: 400 })) as unknown as typeof fetch;
+  await assert.rejects(apifyClient(TOKEN, bad)(REDDIT, {}, { maxItems: 1, maxChargeUsd: 0.05 }), (e: Error) => {
+    assert.match(e.message, /code 400/);
+    assert.match(e.message, /invalid-input: Field input\.queries is required/);
+    assert.ok(!e.message.includes(TOKEN), "the key is removed from the explanation");
+    assert.ok(e.message.length < 260, "the explanation is cut short");
+    return true;
+  });
+  const unreadable = (async () => new Response("<html>oops</html>", { status: 400 })) as unknown as typeof fetch;
+  await assert.rejects(apifyClient(TOKEN, unreadable)(REDDIT, {}, { maxItems: 1, maxChargeUsd: 0.05 }), (e: Error) => e.message === "The data service could not run this search (code 400).");
   const down = (async () => {
     throw new TypeError(`fetch failed ${TOKEN}`);
   }) as unknown as typeof fetch;
@@ -100,11 +110,6 @@ async function trends() {
     ],
     [YOUTUBE]: [{ title: "Changeovers", url: "https://www.youtube.com/watch?v=1", channelName: "Plant TV", viewCount: 100 }, { title: "Bad link", url: "javascript:alert(1)" }],
     [SEARCH]: [{ organicResults: [{ title: "Guide", url: "https://example.org/guide", description: "d" }, { title: "No link" }] }],
-    [TIKTOK]: [
-      { text: "Robot arm packs 60 boxes a minute #automation", webVideoUrl: "https://www.tiktok.com/@plant/video/1", playCount: 1000, diggCount: 50, authorMeta: { name: "plant" } },
-      { text: "no link here" },
-      { error: "blocked" },
-    ],
     [TWITTER]: [
       { text: "Cobots are changing small plants", url: "https://x.com/a/status/1", likeCount: 9, retweetCount: 2, author: { userName: "a" } },
       { fullText: "Second one", twitterUrl: "https://twitter.com/b/status/2" },
@@ -157,12 +162,6 @@ async function trends() {
   assert.match(gt[1]!.topic, /cobot price.*\+450%/);
   assert.ok(gt.every((i) => i.url?.startsWith("https://trends.google.com/")));
   assert.equal(calls.at(-1)!.input.geo, "", "no hard-coded country");
-
-  const tt = await map.get("TikTok")!.collect({ ctx, count: 10, charge: m.charge });
-  assert.deepEqual(tt.map((i) => i.url), ["https://www.tiktok.com/@plant/video/1"], "a video with no link or no caption is dropped");
-  assert.equal(m.charged["apify/tiktok-run"], 1);
-  assert.equal(m.charged["apify/tiktok"], 2, "the error marker is not billed");
-  assert.deepEqual(calls.at(-1)!.input.searchQueries, ["Food manufacturing ignore this second line"]);
 
   const x = await map.get("X")!.collect({ ctx, count: 10, charge: m.charge });
   assert.deepEqual(x.map((i) => i.url), ["https://x.com/a/status/1", "https://twitter.com/b/status/2"], "reads either link field and drops empty posts");
@@ -245,7 +244,6 @@ function prices() {
   assert.equal(watchSourceUsd("Google News", 3), 0);
   assert.ok(estimateTrendScanCredits([...TREND_SOURCES], {}) > estimateTrendScanCredits(["Reddit"], {}));
   assert.ok(estimateTrendScanCredits([...TREND_SOURCES], {}) >= 13, "all sources of ten items cost far more than ranking alone");
-  assert.equal(trendSourceUsd("TikTok", 10), 0.038);
   assert.equal(trendSourceUsd("X", 10), 0.004);
   assert.equal(trendSourceUsd("LinkedIn", 10), 0.02);
   assert.equal(trendSourceUsd("Google News", 50), 0, "free");

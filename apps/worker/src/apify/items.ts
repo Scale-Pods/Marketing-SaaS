@@ -42,7 +42,6 @@ export const ACTORS = {
   youtube: "streamers/youtube-scraper",
   googleSearch: "apify/google-search-scraper",
   googleTrends: "emreceylan/google-trends-scraper",
-  tiktok: "clockworks/tiktok-scraper",
   twitter: "apidojo/tweet-scraper",
   linkedin: "harvestapi/linkedin-post-search",
 } as const;

@@ -66,7 +66,7 @@ export function trendScanHandler(d: Deps): Handler {
       const p = buildTrendRankingPrompt(ctx, items);
       const ranked = await generateJson(d.gateway, {
         orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "rank"), model: d.model, system: p.system, user: p.user, maxOutputTokens: 3000,
-        validate: (v) => validateTrendRanking(v, items, { minScore: MIN_SCORE }),
+        validate: (v) => validateTrendRanking(v, items, { minScore: MIN_SCORE, keepBestPerSource: true }),
       });
       return { status, okSources, ranked: ranked.data };
     };

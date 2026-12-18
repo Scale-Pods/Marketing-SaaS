@@ -158,6 +158,29 @@ const base = { scope: "week" as const, platform: "linkedin", contentType: "", si
   assert.deepEqual(out.signals.map((s) => s.topic), ["Factory automation", "Cobots in small plants"], "sorted by score, out-of-range index and low scores dropped");
   assert.equal(out.signals[0]!.relevance_score, 100, "scores are clamped to 0-100");
   assert.throws(() => validateTrendRanking({ nope: true }, items, { minScore: 40 }));
+
+  // keepBestPerSource: a source that worked is never left empty because its only result scored low or was not mentioned
+  const mixed = [
+    { source: "Reddit", topic: "Low scored", url: "https://r/1", meta: {} },
+    { source: "X", topic: "Never mentioned by the model", url: "https://x/1", meta: {} },
+    { source: "X", topic: "Second X item", url: "https://x/2", meta: {} },
+    { source: "LinkedIn", topic: "Good one", url: "https://l/1", meta: {} },
+  ];
+  const kept = validateTrendRanking(
+    { summary: "s", signals: [{ index: 0, relevance_score: 12, reason: "weak" }, { index: 3, relevance_score: 80, reason: "strong" }] },
+    mixed,
+    { minScore: 40, keepBestPerSource: true },
+  );
+  assert.deepEqual(kept.signals.map((s) => s.topic), ["Good one", "Low scored", "Never mentioned by the model"], "one per source, best first");
+  assert.deepEqual(kept.signals.map((s) => s.relevance_score), [80, 12, 0], "the model's own score is kept; an unrated item shows 0, not an invented score");
+  assert.match(kept.signals[2]!.relevance_reason, /did not rate/i);
+  assert.equal(kept.signals.filter((s) => s.source === "X").length, 1, "only the first item of a source is added, not all of them");
+  const plain = validateTrendRanking(
+    { summary: "s", signals: [{ index: 0, relevance_score: 12, reason: "weak" }, { index: 3, relevance_score: 80, reason: "strong" }] },
+    mixed,
+    { minScore: 40 },
+  );
+  assert.deepEqual(plain.signals.map((s) => s.topic), ["Good one"], "without the option, low and unmentioned items are still dropped");
 }
 
 process.stdout.write("✓ prompt tests PASSED\n");

@@ -109,17 +109,6 @@ export function apifyTrendCollectors(run: RunActor): Map<string, TrendCollector>
         return url ? [signal("Google Search", text(it.title), url, { description: text(it.description, 300) })] : [];
       });
     }),
-    collector("TikTok", async ({ q, count, charge, maxChargeUsd }) => {
-      const got = await run(ACTORS.tiktok, { searchQueries: [q], resultsPerPage: count, excludePinnedPosts: true }, { maxItems: count, maxChargeUsd });
-      const videos = got.map(asItem).filter((it) => !it.error);
-      await charge("apify/tiktok-run", 1);
-      await charge("apify/tiktok", videos.length);
-      return videos.flatMap((it) => {
-        const url = link(it.webVideoUrl);
-        const topic = text(it.text, 200);
-        return url && topic ? [signal("TikTok", topic, url, { plays: it.playCount ?? 0, likes: it.diggCount ?? 0, author: text(asItem(it.authorMeta).name, 100) })] : [];
-      });
-    }),
     collector("X", async ({ q, count, charge, maxChargeUsd }) => {
       const got = await run(ACTORS.twitter, { searchTerms: [q], maxItems: count, sort: "Top" }, { maxItems: count, maxChargeUsd });
       // The actor can return a "no results" marker item: it has no tweet text, so it is dropped below and not billed.

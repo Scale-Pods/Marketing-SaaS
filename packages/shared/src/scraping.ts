@@ -15,9 +15,7 @@ export const SCRAPE_PRICE_USD = {
   "apify/youtube": 0.004,
   "apify/google-search": 0.0045,
   "apify/google-trends": 0.005,
-  // Public pay-per-event prices checked 2026-12-18 (free tier, the highest). TikTok also charges a small start fee per run.
-  "apify/tiktok-run": 0.001,
-  "apify/tiktok": 0.0037,
+  // Public pay-per-event prices checked 2026-12-18 (free tier, the highest).
   "apify/twitter": 0.0004,
   "apify/linkedin": 0.002,
 } as const;
@@ -39,7 +37,6 @@ export const TREND_SOURCES = [
   "YouTube",
   "Google Search",
   "Google Trends",
-  "TikTok",
   "X",
   "LinkedIn",
   "Google News",
@@ -70,8 +67,6 @@ export function trendSourceUsd(source: string, count: number): number {
       return usd(Math.ceil(count / 10) * p["apify/google-search"]);
     case "Google Trends":
       return p["apify/google-trends"];
-    case "TikTok":
-      return usd(p["apify/tiktok-run"] + count * p["apify/tiktok"]);
     case "X":
       return usd(count * p["apify/twitter"]);
     case "LinkedIn":
