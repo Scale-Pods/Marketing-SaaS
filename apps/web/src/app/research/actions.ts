@@ -95,7 +95,7 @@ export const startStrategyAction = withOrgAction(
       signal_ids: i.signalIds ?? [],
       today: i.today ?? new Date().toISOString().slice(0, 10),
     });
-    revalidatePath("/strategy");
+    revalidatePath("/strategy", "layout");
     return r;
   },
 );
@@ -112,7 +112,7 @@ export const regenerateStrategySectionAction = withOrgAction(
       section: i.section,
       today: i.today ?? new Date().toISOString().slice(0, 10),
     });
-    revalidatePath("/strategy");
+    revalidatePath("/strategy", "layout");
     return r;
   },
 );
@@ -121,7 +121,7 @@ export const regenerateStrategySectionAction = withOrgAction(
 export const approveStrategyAction = withOrgAction({ ...OPTS, input: z.object({ strategyId: uuid }).strict() }, async (ctx, i) => {
   const { error } = await ctx.supabase.rpc("approve_strategy", { p_strategy: i.strategyId });
   if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
-  revalidatePath("/strategy");
+  revalidatePath("/strategy", "layout");
   return { strategyId: i.strategyId };
 });
 

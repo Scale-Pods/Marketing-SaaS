@@ -28,6 +28,8 @@ interface StudioSetupFormProps {
   signals: TrendSignal[];
   /** A trend picked on the Trends screen. */
   initialSignalId?: string | null;
+  /** A planned post picked on the Strategy screen. */
+  initialPlanned?: { strategyId: string; index: number } | null;
   strategies: Strategy[];
   models: ModelInfo[];
   defaultModel: string;
@@ -51,6 +53,7 @@ export function StudioSetupForm({
   onBrandChange,
   signals,
   initialSignalId,
+  initialPlanned,
   strategies,
   models,
   defaultModel,
@@ -61,20 +64,23 @@ export function StudioSetupForm({
   const [isPending, startTransition] = useTransition();
 
   const startSignal = initialSignalId ? signals.find((s) => s.id === initialSignalId) : undefined;
-  const [sourceKind, setSourceKind] = useState<"topic" | "trend" | "strategy">(startSignal ? "trend" : "topic");
-  const [topic, setTopic] = useState(startSignal?.topic ?? "");
+  const planned = initialPlanned ? strategies.find((s) => s.id === initialPlanned.strategyId) : undefined;
+  const plannedItem = planned?.content_calendar?.[initialPlanned!.index];
+  const plannedPlatform = STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase());
+  const [sourceKind, setSourceKind] = useState<"topic" | "trend" | "strategy">(planned ? "strategy" : startSignal ? "trend" : "topic");
+  const [topic, setTopic] = useState(plannedItem?.title ?? startSignal?.topic ?? "");
   const [signalId, setSignalId] = useState(startSignal?.id ?? "");
-  const [strategyId, setStrategyId] = useState("");
-  const [calendarIndex, setCalendarIndex] = useState<number>(0);
+  const [strategyId, setStrategyId] = useState(planned?.id ?? "");
+  const [calendarIndex, setCalendarIndex] = useState<number>(planned ? initialPlanned!.index : 0);
 
-  const [platform, setPlatform] = useState<StudioPlatformId>("instagram");
+  const [platform, setPlatform] = useState<StudioPlatformId>(plannedPlatform ?? "instagram");
   const [postType, setPostType] = useState<"single" | "carousel">("single");
   const [variantCount, setVariantCount] = useState<number>(1);
   const [slideCount, setSlideCount] = useState<number>(CAROUSEL_SLIDES.default);
   const [styleId, setStyleId] = useState<string>(STUDIO_STYLES[0]?.id ?? "editorial-photo");
   const [model, setModel] = useState<string>(defaultModel);
   const [aspectRatio, setAspectRatio] = useState<StudioRatio>(
-    STUDIO_STYLES[0]?.defaultRatio ?? PLATFORM_DEFAULT_RATIO.instagram,
+    plannedPlatform ? PLATFORM_DEFAULT_RATIO[plannedPlatform] : (STUDIO_STYLES[0]?.defaultRatio ?? PLATFORM_DEFAULT_RATIO.instagram),
   );
 
   const selectedModel = useMemo(

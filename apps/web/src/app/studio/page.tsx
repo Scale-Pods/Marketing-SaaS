@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function StudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ job?: string; signal?: string }>;
+  searchParams: Promise<{ job?: string; signal?: string; strategy?: string; item?: string }>;
 }) {
   const ctx = await getAppContext();
   const { supabase, org, brand, brands } = ctx;
@@ -94,6 +94,15 @@ export default async function StudioPage({
     }
   }
 
+  // "Create post" on the Strategy screen: open the form on that planned post. Only a strategy of this workspace that is
+  // already in the list above can be picked.
+  const plannedStrategy = Object.values(strategiesByBrand).flat().find((s) => s.id === resolvedParams.strategy) ?? null;
+  const plannedIndex = Number(resolvedParams.item ?? 0);
+  const initialPlanned =
+    plannedStrategy && Number.isInteger(plannedIndex) && plannedStrategy.content_calendar?.[plannedIndex]
+      ? { strategyId: plannedStrategy.id, index: plannedIndex, brandId: plannedStrategy.brand_id }
+      : null;
+
   const mediaPaths: (string | null | undefined)[] = [];
   for (const job of studioJobs) {
     for (const out of job.outputs ?? []) {
@@ -129,6 +138,7 @@ export default async function StudioPage({
         initialJobId={resolvedParams.job ?? null}
         initialSignalId={initialSignal?.id ?? null}
         initialSignalBrandId={initialSignal?.brand_id ?? null}
+        initialPlanned={initialPlanned}
         studioJobs={studioJobs}
         signalsByBrand={signalsByBrand}
         strategiesByBrand={strategiesByBrand}
