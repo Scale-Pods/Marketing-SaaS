@@ -25,6 +25,9 @@ interface ModalProps {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
 
+/** Open windows, the top one last: only it answers the keyboard. */
+const openStack: symbol[] = [];
+
 /** Accessible modal: Esc and backdrop close it, focus is trapped inside and restored on close. */
 export function Modal({ open, onClose, title, size = "md", children }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -45,7 +48,11 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
     const panel = panelRef.current;
     panel?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
 
+    const me = Symbol();
+    openStack.push(me);
+
     function onKey(e: KeyboardEvent) {
+      if (openStack.at(-1) !== me) return;
       if (e.key === "Escape") {
         close.current();
         return;
@@ -66,6 +73,7 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      openStack.splice(openStack.indexOf(me), 1);
       previouslyFocused?.focus();
     };
   }, [open, mounted]);

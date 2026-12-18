@@ -3,7 +3,7 @@ import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { VideoStudioView } from "@/components/video/VideoStudioView";
-import type { CarouselJob, VideoJob } from "@growth-os/db";
+import type { CarouselJob, Strategy, TrendSignal, VideoJob } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ export default async function VideoStudioPage() {
   const ctx = await getAppContext();
   const { supabase, org, brand, brands } = ctx;
 
-  const [videosRes, carouselsRes] = await Promise.all([
+  const [videosRes, carouselsRes, signalsRes, strategiesRes] = await Promise.all([
     supabase.from("video_jobs").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).limit(40),
     // Motion videos are made from a finished outline: any carousel whose slides are written.
     supabase
@@ -21,6 +21,16 @@ export default async function VideoStudioPage() {
       .in("status", ["draft_ready", "done"])
       .order("created_at", { ascending: false })
       .limit(30),
+    // A new video can start from a live trend or a planned post: either one fills in the topic.
+    supabase
+      .from("trend_signals")
+      .select("*")
+      .eq("org_id", org.id)
+      .gte("created_at", new Date(Date.now() - 30 * 86_400_000).toISOString())
+      .order("created_at", { ascending: false })
+      .order("relevance_score", { ascending: false })
+      .limit(100),
+    supabase.from("strategies").select("*").eq("org_id", org.id).in("status", ["completed", "approved"]).order("created_at", { ascending: false }).limit(20),
   ]);
 
   const videos = ((videosRes.data ?? []) as VideoJob[]).map((v) => ({
@@ -57,6 +67,8 @@ export default async function VideoStudioPage() {
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         videos={videos}
         carousels={carousels}
+        signals={(signalsRes.data ?? []) as TrendSignal[]}
+        strategies={(strategiesRes.data ?? []) as Strategy[]}
         signedUrls={signedUrls}
         access={level === "full" ? "full" : level === "edit" ? "edit" : "view"}
       />

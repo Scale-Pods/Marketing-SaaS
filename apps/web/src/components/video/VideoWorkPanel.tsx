@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { AlertCircle, BookmarkCheck, Check, Clock, Film, Music, RefreshCw, Save, Sparkles, Volume2 } from "lucide-react";
+import { AlertCircle, ArrowRight, BookmarkCheck, Check, Clock, Download, Film, Music, RefreshCw, Save, Sparkles, Volume2 } from "lucide-react";
 import { ENGINE_LABEL, ON_SCREEN_TEXT_MAX, VOICES, shotProblem, type VideoEstimate } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { estimateVideoAction, generateVideoAction, saveVideoToContentAction, updateVideoStoryboardAction } from "@/app/video-studio/actions";
+import { submitForReviewAction } from "@/app/review/actions";
 import { VideoCostModal } from "./VideoCostModal";
 
 export type VideoAccess = "view" | "edit" | "full";
@@ -49,12 +50,13 @@ export function VideoWorkPanel({ video, signedUrls, access, onChanged }: Props) 
 
       {working && video.mode === "clips" && video.status === "generating" && <ShotProgress video={video} />}
 
-      {canEditStoryboard && <StoryboardEditor key={`${video.id}:${video.updated_at}`} video={video} access={access} onChanged={onChanged} />}
-
+      {/* The finished video first: it is what you came back to look at. The storyboard stays below for reworking a shot. */}
       {video.status === "done" && <ResultCard video={video} signedUrls={signedUrls} access={access} onChanged={onChanged} />}
 
+      {canEditStoryboard && <StoryboardEditor key={`${video.id}:${video.updated_at}`} video={video} access={access} onChanged={onChanged} />}
+
       {!working && video.status !== "done" && !isClips && video.status === "failed" && (
-        <EmptyState icon={<Film className="h-5 w-5" />} title="Start a new motion video" hint="Pick the carousel again above and press the make button." />
+        <EmptyState icon={<Film className="h-5 w-5" />} title="Start a new motion video" hint="Close this, choose New video and pick the carousel again." />
       )}
     </div>
   );
@@ -95,14 +97,26 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
   const src = video.outputs.video_path ? signedUrls[video.outputs.video_path] : undefined;
   const poster = video.outputs.thumb_path ? signedUrls[video.outputs.thumb_path] : undefined;
 
-  function save() {
+  const [sent, setSent] = useState(false);
+
+  /** Saves the video to the content library, and (optionally) sends that item to Creative Review. */
+  function keep(review: boolean) {
     startTransition(async () => {
-      const res = await saveVideoToContentAction({ videoJobId: video.id });
-      if (!res.ok) notify(res.error.message, "error");
-      else {
-        notify("Saved to your content library", "success");
-        onChanged();
+      const saved = await saveVideoToContentAction({ videoJobId: video.id });
+      if (!saved.ok) {
+        notify(saved.error.message, "error");
+        return;
       }
+      if (!review) notify("Saved to your content library", "success");
+      else {
+        const res = await submitForReviewAction({ itemId: saved.data.contentItemId as string });
+        if (!res.ok) notify(`Saved to your content library, but it was not sent for review: ${res.error.message}`, "error");
+        else {
+          setSent(true);
+          notify("Sent to Creative Review", "success");
+        }
+      }
+      onChanged();
     });
   }
 
@@ -118,17 +132,27 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {src && (
+            <a href={src} target="_blank" rel="noopener noreferrer" className="btn-ghost inline-flex min-h-[40px] items-center text-xs">
+              <Download className="mr-1.5 h-4 w-4" />
+              Download
+            </a>
+          )}
           {video.content_item_id ? (
-            <Link href="/content" className="btn-ghost inline-flex min-h-[40px] items-center">
+            <Link href={sent ? "/review" : "/content"} className="btn-ghost inline-flex min-h-[40px] items-center">
               <Check className="mr-1.5 h-4 w-4" />
-              Saved to content
+              {sent ? "Open Creative Review" : "Saved to content"}
             </Link>
           ) : (
-            <Button type="button" loading={pending} disabled={access === "view"} onClick={save} className="min-h-[40px]">
+            <Button type="button" variant="ghost" disabled={access === "view" || pending} onClick={() => keep(false)} className="min-h-[40px]">
               <BookmarkCheck className="mr-1.5 h-4 w-4" />
               Save to content
             </Button>
           )}
+          <Button type="button" loading={pending} disabled={access === "view" || sent} onClick={() => keep(true)} className="min-h-[40px]">
+            {sent ? "Sent" : "Send to Review"}
+            <ArrowRight className="ml-1.5 h-4 w-4" />
+          </Button>
         </div>
       </div>
       {src ? (
