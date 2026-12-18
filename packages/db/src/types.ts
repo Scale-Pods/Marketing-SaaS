@@ -89,6 +89,12 @@ export type BrandProfile = {
   social_urls: Record<string, string>;
   service_areas: string[];
   only_cite_approved_facts: boolean;
+  brand_guidelines: string | null;
+  brand_voice_summary: string | null;
+  target_platforms: string[];
+  contact_address: string | null;
+  operating_hours: string | null;
+  additional_notes: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -286,9 +292,11 @@ export type AiUsage = {
   created_at: string;
 };
 
-export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image";
+export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset";
 export type MediaAsset = {
   id: string;
+  /** The file name the person chose, for display only. */
+  original_name?: string | null;
   org_id: string;
   brand_id: string | null;
   path: string;
@@ -1107,6 +1115,12 @@ export type Database = {
           social_urls?: Record<string, string>;
           service_areas?: string[];
           only_cite_approved_facts?: boolean;
+          brand_guidelines?: string | null;
+          brand_voice_summary?: string | null;
+          target_platforms?: string[];
+          contact_address?: string | null;
+          operating_hours?: string | null;
+          additional_notes?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1126,6 +1140,12 @@ export type Database = {
           social_urls?: Record<string, string>;
           service_areas?: string[];
           only_cite_approved_facts?: boolean;
+          brand_guidelines?: string | null;
+          brand_voice_summary?: string | null;
+          target_platforms?: string[];
+          contact_address?: string | null;
+          operating_hours?: string | null;
+          additional_notes?: string | null;
           created_at?: string;
           updated_at?: string;
         };

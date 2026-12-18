@@ -66,4 +66,17 @@ assert.equal(sniffContentType(pdf), "application/pdf");
 assert.equal(sniffContentType(mp4), "video/mp4");
 assert.equal(sniffContentType(html), null, "html is never a valid upload");
 
+// business profile files: a cover image (10 MB) and brand assets (images and PDFs, 20 MB), never video or HTML
+assert.doesNotThrow(() => validateUploadRequest({ kind: "brand-cover", contentType: "image/webp", size: 9 * MB }));
+assert.equal(code(() => validateUploadRequest({ kind: "brand-cover", contentType: "image/png", size: 11 * MB })), "VALIDATION_ERROR");
+assert.equal(code(() => validateUploadRequest({ kind: "brand-cover", contentType: "application/pdf", size: 1 * MB })), "VALIDATION_ERROR");
+assert.doesNotThrow(() => validateUploadRequest({ kind: "brand-asset", contentType: "application/pdf", size: 15 * MB }));
+assert.doesNotThrow(() => validateUploadRequest({ kind: "brand-asset", contentType: "image/jpeg", size: 15 * MB }));
+assert.equal(code(() => validateUploadRequest({ kind: "brand-asset", contentType: "video/mp4", size: 1 * MB })), "VALIDATION_ERROR");
+assert.equal(code(() => validateUploadRequest({ kind: "brand-asset", contentType: "image/png", size: 21 * MB })), "VALIDATION_ERROR");
+for (const kind of ["brand-cover", "brand-asset"] as const) {
+  const k = buildObjectKey({ orgId: org, brandId: brand, kind, contentType: "image/png" });
+  assert.deepEqual(parseObjectKey(k), { orgId: org, brandId: brand, kind });
+}
+
 console.log("✓ uploads tests PASSED");

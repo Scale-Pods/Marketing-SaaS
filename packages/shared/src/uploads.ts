@@ -2,7 +2,7 @@ import { AppError } from "./errors";
 
 const MB = 1024 * 1024;
 
-export type UploadKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image";
+export type UploadKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset";
 
 interface Rule {
   maxBytes: number;
@@ -17,6 +17,10 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
  */
 export const UPLOAD_RULES: Record<UploadKind, Rule> = {
   logo: { maxBytes: 5 * MB, types: IMAGE_TYPES },
+  /** The wide banner at the top of a business profile. */
+  "brand-cover": { maxBytes: 10 * MB, types: IMAGE_TYPES },
+  /** Brand files kept on the business profile: images and PDFs (guidelines, brochures). */
+  "brand-asset": { maxBytes: 20 * MB, types: [...IMAGE_TYPES, "application/pdf"] },
   "post-image": { maxBytes: 20 * MB, types: IMAGE_TYPES },
   "reference-image": { maxBytes: 20 * MB, types: IMAGE_TYPES },
   "post-video": { maxBytes: 200 * MB, types: ["video/mp4", "video/quicktime"] },
@@ -66,7 +70,7 @@ export function buildObjectKey(args: { orgId: string; brandId: string | null; ki
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const KEY_RE = new RegExp(`^org/(${UUID})/brand/(${UUID}|none)/(logo|post-image|reference-image|post-video|pdf)/${UUID}\\.[a-z0-9]{2,4}$`);
+const KEY_RE = new RegExp(`^org/(${UUID})/brand/(${UUID}|none)/(logo|post-image|reference-image|post-video|pdf|brand-cover|brand-asset)/${UUID}\\.[a-z0-9]{2,4}$`);
 
 /** Parse a key we generated. Anything else (traversal, other prefixes, odd kinds) returns null. */
 export function parseObjectKey(key: string): { orgId: string; brandId: string | null; kind: UploadKind } | null {

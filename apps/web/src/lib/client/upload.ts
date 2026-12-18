@@ -1,0 +1,57 @@
+/**
+ * Browser side of a file upload: ask our server for a one-file upload address, send the file straight to
+ * storage, then tell our server it finished so it can check the real size and type before recording it.
+ * The server repeats every check, so the early checks here are only for friendly messages.
+ */
+
+export type BrandUploadKind = "logo" | "brand-cover" | "brand-asset";
+
+const RULES: Record<BrandUploadKind, { maxBytes: number; types: string[]; label: string }> = {
+  logo: { maxBytes: 5 * 1024 * 1024, types: ["image/png", "image/jpeg", "image/webp"], label: "a PNG, JPG or WebP image up to 5 MB" },
+  "brand-cover": { maxBytes: 10 * 1024 * 1024, types: ["image/png", "image/jpeg", "image/webp"], label: "a PNG, JPG or WebP image up to 10 MB" },
+  "brand-asset": {
+    maxBytes: 20 * 1024 * 1024,
+    types: ["image/png", "image/jpeg", "image/webp", "application/pdf"],
+    label: "a PNG, JPG, WebP or PDF file up to 20 MB",
+  },
+};
+
+export interface UploadedFile {
+  assetId: string;
+  key: string;
+  /** Public address of the file, or null while the media domain is not connected. */
+  url: string | null;
+}
+
+/** The public address of a stored file, or null if the media domain is not set up yet. */
+export function mediaUrl(key: string): string | null {
+  const domain = process.env.NEXT_PUBLIC_MEDIA_DOMAIN;
+  return domain ? `https://${domain}/${key}` : null;
+}
+
+export async function uploadBrandFile(kind: BrandUploadKind, file: File, brandId: string): Promise<UploadedFile> {
+  const rule = RULES[kind];
+  if (!rule.types.includes(file.type)) throw new Error(`Please choose ${rule.label}.`);
+  if (file.size > rule.maxBytes) throw new Error(`That file is too large. Please choose ${rule.label}.`);
+
+  const pre = await fetch("/api/uploads/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, contentType: file.type, size: file.size, brandId }),
+  });
+  const preJson = (await pre.json()) as { data?: { key: string; url: string; headers: Record<string, string> }; error?: { message: string } };
+  if (!pre.ok || !preJson.data) throw new Error(preJson.error?.message ?? "Could not start the upload.");
+
+  const put = await fetch(preJson.data.url, { method: "PUT", headers: preJson.data.headers, body: file });
+  if (!put.ok) throw new Error("The upload did not finish. Please try again.");
+
+  const conf = await fetch("/api/uploads/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key: preJson.data.key, fileName: file.name }),
+  });
+  const confJson = (await conf.json()) as { data?: { assetId: string; key: string }; error?: { message: string } };
+  if (!conf.ok || !confJson.data) throw new Error(confJson.error?.message ?? "The file did not pass our checks.");
+
+  return { assetId: confJson.data.assetId, key: confJson.data.key, url: mediaUrl(confJson.data.key) };
+}

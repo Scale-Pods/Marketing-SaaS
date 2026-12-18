@@ -26,6 +26,8 @@ const input = z
 /** Which feature a member needs (at edit level) to upload each kind of file. */
 const FEATURE_FOR_KIND: Record<UploadKind, string> = {
   logo: "brand",
+  "brand-cover": "brand",
+  "brand-asset": "brand",
   "post-image": "studio",
   "reference-image": "studio",
   "post-video": "studio",

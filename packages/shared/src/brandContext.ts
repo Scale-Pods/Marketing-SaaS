@@ -35,7 +35,13 @@ export interface BrandContext {
   audience: string;
   goals: string;
   websiteUrl: string;
+  /** Free-text brand guidelines from the business profile. */
+  guidelines: string;
+  /** Platforms this brand publishes to. */
+  platforms: string[];
   voice: {
+    /** The brand voice in one line, from the business profile. */
+    summary: string;
     tone: string[];
     doExamples: string;
     dontExamples: string;
@@ -112,7 +118,10 @@ export function buildBrandContext(input: BrandContextInput): BrandContext {
     audience: profile?.target_audience ? profile.target_audience.slice(0, 3000) : "Growth-oriented leaders and operators",
     goals: profile?.goals ? profile.goals.slice(0, 3000) : "",
     websiteUrl: profile?.website_url ? profile.website_url.slice(0, 500) : "",
+    guidelines: (profile?.brand_guidelines ?? "").trim().slice(0, 3000),
+    platforms: (profile?.target_platforms ?? []).slice(0, 10),
     voice: {
+      summary: (profile?.brand_voice_summary ?? "").trim().slice(0, 1000),
       tone: voice?.tone_words?.length ? voice.tone_words.slice(0, 15) : ["Authoritative", "Action-oriented", "Modern"],
       doExamples: voice?.do_examples ? voice.do_examples.slice(0, 2000) : "",
       dontExamples: voice?.dont_examples ? voice.dont_examples.slice(0, 2000) : "",
@@ -149,6 +158,9 @@ export function renderPromptHeader(context: BrandContext): string {
   if (context.audience) parts.push(`Target Audience: ${context.audience}`);
   if (context.description) parts.push(`Business Description: ${context.description}`);
   if (context.productsServices) parts.push(`Products & Services: ${context.productsServices}`);
+  if (context.platforms.length > 0) parts.push(`Publishes to: ${context.platforms.join(", ")}`);
+  if (context.guidelines) parts.push(`Brand guidelines: ${context.guidelines}`);
+  if (context.voice.summary) parts.push(`Brand voice in one line: ${context.voice.summary}`);
 
   parts.push(`\nTONE & WRITING STYLE:`);
   parts.push(`- Core Tone: ${context.voice.tone.join(", ")}`);

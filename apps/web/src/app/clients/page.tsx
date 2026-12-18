@@ -3,8 +3,6 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { requireMfaOrRedirect } from "@/lib/mfa";
 import { AppShell } from "@/components/AppShell";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { Badge } from "@/components/ui/Badge";
 import { BrandManagementView } from "./BrandManagementView";
 import type {
   Organization,
@@ -13,9 +11,8 @@ import type {
   BrandProfile,
   BrandKit,
   BrandVoice,
-  BrandFact,
-  BrandPillar,
   Competitor,
+  MediaAsset,
 } from "@growth-os/db";
 
 interface MembershipWithOrg {
@@ -131,14 +128,13 @@ export default async function ClientsPage() {
       role: m.role,
     }));
 
-  // 6. Fetch P03 brand data (profile, kit, voice, facts, pillars, competitors)
+  // 6. Fetch the brand's profile, kit, voice, competitors and uploaded assets
   const [
     { data: brandProfile },
     { data: brandKit },
     { data: brandVoice },
-    { data: brandFacts },
-    { data: brandPillars },
     { data: competitors },
+    { data: assetRows },
   ] = await Promise.all([
     supabase
       .from("brand_profiles")
@@ -156,21 +152,26 @@ export default async function ClientsPage() {
       .eq("brand_id", activeBrand.id)
       .maybeSingle(),
     supabase
-      .from("brand_facts")
-      .select("*")
-      .eq("brand_id", activeBrand.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("brand_pillars")
-      .select("*")
-      .eq("brand_id", activeBrand.id)
-      .order("target_share_pct", { ascending: false }),
-    supabase
       .from("competitors")
       .select("*")
       .eq("brand_id", activeBrand.id)
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("media_assets")
+      .select("id, path, original_name, content_type, size_bytes, created_at")
+      .eq("brand_id", activeBrand.id)
+      .eq("kind", "brand-asset")
+      .order("created_at", { ascending: false })
+      .limit(60),
   ]);
+
+  const assets = ((assetRows ?? []) as Pick<MediaAsset, "id" | "path" | "original_name" | "content_type" | "size_bytes">[]).map((a) => ({
+    id: a.id,
+    path: a.path,
+    name: a.original_name ?? null,
+    contentType: a.content_type,
+    size: a.size_bytes,
+  }));
 
   return (
     <AppShell
@@ -183,18 +184,6 @@ export default async function ClientsPage() {
       userRole={userRole}
       features={features}
     >
-      <PageHeader
-        title="Brand Knowledge &"
-        serifWord="Kit"
-        subtitle={`Complete marketing intelligence and visual guidelines for ${activeBrand.name}. Configured assets are automatically injected into AI Studio, Carousels, and Strategy generators.`}
-        badge={
-          <Badge tone="green">
-            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-            <span>Multi-Tenant Brand Hub</span>
-          </Badge>
-        }
-      />
-
       <BrandManagementView
         currentOrg={activeOrg}
         currentBrand={activeBrand}
@@ -202,9 +191,8 @@ export default async function ClientsPage() {
         profile={brandProfile as BrandProfile | null}
         kit={brandKit as BrandKit | null}
         voice={brandVoice as BrandVoice | null}
-        facts={(brandFacts as BrandFact[]) || []}
-        pillars={(brandPillars as BrandPillar[]) || []}
         competitors={(competitors as Competitor[]) || []}
+        assets={assets}
         userRole={userRole}
       />
     </AppShell>

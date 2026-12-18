@@ -144,4 +144,23 @@ const strictHeader = renderPromptHeader(
 assert.ok(strictHeader.includes("You may ONLY cite"), "strict wording present when on");
 console.log("✓ only-cite-approved-facts toggle test PASSED");
 
+// Business profile fields: guidelines, a one-line voice and the target platforms reach the AI, and stay out when empty
+const withNew = buildBrandContext({
+  brand: mockBrand,
+  profile: { ...mockProfile, brand_guidelines: "Dark navy theme, sage accent.", brand_voice_summary: "Precise, no fluff.", target_platforms: ["linkedin", "youtube"] },
+  voice: mockVoice,
+});
+assert.strictEqual(withNew.guidelines, "Dark navy theme, sage accent.");
+assert.strictEqual(withNew.voice.summary, "Precise, no fluff.");
+assert.deepStrictEqual(withNew.platforms, ["linkedin", "youtube"]);
+const newHeader = renderPromptHeader(withNew);
+assert.ok(newHeader.includes("Brand guidelines: Dark navy theme, sage accent."), "guidelines missing from prompt");
+assert.ok(newHeader.includes("Brand voice in one line: Precise, no fluff."), "voice summary missing from prompt");
+assert.ok(newHeader.includes("Publishes to: linkedin, youtube"), "platforms missing from prompt");
+const bare = buildBrandContext({ brand: mockBrand, profile: mockProfile, voice: mockVoice });
+const bareHeader = renderPromptHeader(bare);
+assert.ok(!bareHeader.includes("Brand guidelines:") && !bareHeader.includes("Brand voice in one line:") && !bareHeader.includes("Publishes to:"), "empty fields must not appear");
+assert.strictEqual(buildBrandContext({ brand: mockBrand, profile: { brand_guidelines: "x".repeat(5000) } }).guidelines.length, 3000, "guidelines are capped");
+console.log("✓ business profile fields test PASSED");
+
 console.log("\nAll brandContext unit tests PASSED successfully!");

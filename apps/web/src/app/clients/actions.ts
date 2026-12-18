@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { AppError } from "@growth-os/shared";
 import { requireOrgContext, type OrgContext } from "@/lib/api/with-org";
+import { createAdminClient } from "@/lib/server-only/supabase-admin";
+import { deleteObject } from "@/lib/server-only/r2";
 import type {
   BrandProfile,
   BrandKit,
@@ -57,16 +59,31 @@ function list(v: FormDataEntryValue | null, sep: RegExp, maxItems: number, maxLe
     .slice(0, maxItems);
 }
 
+/** The platforms a brand can publish to. Must match the check on brand_profiles.target_platforms. */
+const TARGET_PLATFORMS = ["instagram", "facebook", "linkedin", "youtube", "twitter"] as const;
+
 /** 1. Save or update Business Profile */
 export async function saveBusinessProfileAction(brandId: string, formData: FormData): Promise<ActionResult<BrandProfile>> {
   return guarded(async (ctx) => {
     const brand = await ownBrand(ctx, brandId);
+
+    // The business name lives on the brand itself.
+    const name = text(formData.get("business_name"), 120);
+    if (formData.has("business_name")) {
+      if (!name) return { error: "The business name cannot be empty." };
+      const { error: nameErr } = await ctx.supabase.from("brands").update({ name, updated_at: new Date().toISOString() }).eq("id", brand.id).eq("org_id", ctx.orgId);
+      if (nameErr) return { error: nameErr.message };
+    }
 
     const social_urls: Record<string, string> = {};
     for (const k of ["linkedin", "twitter", "instagram", "youtube", "facebook"]) {
       const v = text(formData.get(`social_${k}`), 300);
       if (v) social_urls[k] = v;
     }
+
+    const platforms = formData
+      .getAll("target_platforms")
+      .filter((v): v is string => typeof v === "string" && (TARGET_PLATFORMS as readonly string[]).includes(v));
 
     const payload = {
       org_id: brand.org_id,
@@ -77,9 +94,15 @@ export async function saveBusinessProfileAction(brandId: string, formData: FormD
       products_services: text(formData.get("products_services"), 3000),
       target_audience: text(formData.get("target_audience"), 3000),
       goals: text(formData.get("goals"), 3000),
+      brand_guidelines: text(formData.get("brand_guidelines"), 3000),
+      brand_voice_summary: text(formData.get("brand_voice_summary"), 1000),
+      target_platforms: Array.from(new Set(platforms)),
       website_url: text(formData.get("website_url"), 500),
       contact_email: text(formData.get("contact_email"), 200),
       contact_phone: text(formData.get("contact_phone"), 50),
+      contact_address: text(formData.get("contact_address"), 300),
+      operating_hours: text(formData.get("operating_hours"), 200),
+      additional_notes: text(formData.get("additional_notes"), 3000),
       social_urls,
       service_areas: list(formData.get("service_areas"), /,/, 30, 80),
       // Only touched when the form sends it, so saving the profile never flips the facts switch by accident.
@@ -92,6 +115,68 @@ export async function saveBusinessProfileAction(brandId: string, formData: FormD
     revalidatePath("/clients");
     revalidatePath("/dashboard");
     return { success: true, data: data as BrandProfile };
+  });
+}
+
+/**
+ * Set or clear the profile picture or the cover banner. These save the moment a file is chosen (like any
+ * profile picture), so they do not wait for the big Save button. Colours and fonts are left alone.
+ */
+export async function setBrandImageAction(brandId: string, field: "logo_url" | "cover_url", url: string | null): Promise<ActionResult> {
+  return guarded(async (ctx) => {
+    const brand = await ownBrand(ctx, brandId);
+    if (field !== "logo_url" && field !== "cover_url") return { error: "Unknown image." };
+    const clean = url ? url.trim().slice(0, 1000) : null;
+    // Only our own media domain (or a relative path) is accepted, never an arbitrary address.
+    if (clean) {
+      const domain = process.env.NEXT_PUBLIC_MEDIA_DOMAIN;
+      const ok = clean.startsWith("/") ? !clean.startsWith("//") : domain ? clean.startsWith(`https://${domain}/`) : false;
+      if (!ok) return { error: "That image address is not allowed." };
+    }
+    const now = new Date().toISOString();
+    const change = field === "logo_url" ? { logo_url: clean } : { cover_url: clean };
+    const { data: updated, error } = await ctx.supabase
+      .from("brand_kits")
+      .update({ ...change, updated_at: now })
+      .eq("brand_id", brand.id)
+      .eq("org_id", ctx.orgId)
+      .select("id");
+    if (error) return { error: error.message };
+    if (!updated || updated.length === 0) {
+      const { error: insErr } = await ctx.supabase.from("brand_kits").insert({ org_id: brand.org_id, brand_id: brand.id, ...change });
+      if (insErr) return { error: insErr.message };
+    }
+    revalidatePath("/clients");
+    revalidatePath("/dashboard");
+    return { success: true };
+  });
+}
+
+/**
+ * Remove a brand asset: the file in storage and its record. The record is looked up with the caller's own
+ * session first (so another workspace's file can never be matched), then removed with the server key.
+ */
+export async function deleteBrandAssetAction(brandId: string, assetId: string): Promise<ActionResult> {
+  return guarded(async (ctx) => {
+    const brand = await ownBrand(ctx, brandId);
+    const { data: asset } = await ctx.supabase
+      .from("media_assets")
+      .select("id, path")
+      .eq("id", assetId)
+      .eq("brand_id", brand.id)
+      .eq("org_id", ctx.orgId)
+      .eq("kind", "brand-asset")
+      .maybeSingle();
+    if (!asset) return { error: "That file was not found." };
+    try {
+      await deleteObject(asset.path);
+    } catch {
+      return { error: "Could not remove the file from storage. Please try again." };
+    }
+    const { error } = await createAdminClient().from("media_assets").delete().eq("id", asset.id).eq("org_id", ctx.orgId);
+    if (error) return { error: "The file was removed but its record could not be cleared. Please refresh." };
+    revalidatePath("/clients");
+    return { success: true };
   });
 }
 
@@ -120,7 +205,8 @@ export async function saveBrandKitAction(brandId: string, formData: FormData): P
       brand_id: brand.id,
       logo_url: text(formData.get("logo_url"), 1000),
       logo_dark_url: text(formData.get("logo_dark_url"), 1000),
-      cover_url: text(formData.get("cover_url"), 1000),
+      // The cover banner is changed from the top of the Business screen, not from this form: leave it alone unless it is sent.
+      ...(formData.has("cover_url") ? { cover_url: text(formData.get("cover_url"), 1000) } : {}),
       colors: {
         primary: hex(formData.get("color_primary"), "#B1D997"),
         secondary: hex(formData.get("color_secondary"), "#63A5E7"),

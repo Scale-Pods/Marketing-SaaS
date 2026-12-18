@@ -5,7 +5,13 @@ import { createJob } from "@/lib/api/jobs";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { deleteObject, headObject, readHead } from "@/lib/server-only/r2";
 
-const input = z.object({ key: z.string().min(10).max(300) }).strict();
+const input = z.object({ key: z.string().min(10).max(300), fileName: z.string().max(300).optional() }).strict();
+
+/** The name is shown in lists only. Strip anything that is not a plain printable character and cap it. */
+function cleanName(name: string | undefined): string | null {
+  const s = (name ?? "").replace(/[\u0000-\u001f\u007f<>"']/g, "").trim().slice(0, 200);
+  return s || null;
+}
 
 /**
  * Step 2 of an upload: the browser says it finished. The server checks the object really exists,
@@ -42,6 +48,7 @@ export const POST = withOrg({ feature: "brand", level: "view", input }, async (c
       content_type: sniffed,
       size_bytes: head.size,
       created_by: ctx.user.id,
+      original_name: cleanName(i.fileName),
     })
     .select("id")
     .single();
