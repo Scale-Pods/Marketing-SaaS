@@ -120,6 +120,11 @@ async function main() {
   const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
   const store = supabaseJobStore(db);
   const objects = r2FromEnv(process.env);
+  // Say at startup whether files can be saved, instead of finding out after paying for a picture.
+  void objects.put("system/worker-write-check.txt", Buffer.from(new Date().toISOString()), "text/plain").then(
+    () => log.info("file storage check: ok"),
+    (e: unknown) => log.error(`file storage check failed: ${e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : "unknown"}`),
+  );
   /** Handlers by queue. Later phases add theirs here; a queue without a handler is not consumed. */
   const gateway = buildGatewayDeps(db, process.env);
   const research = supabaseResearchStore(db);

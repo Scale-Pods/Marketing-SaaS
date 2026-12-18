@@ -3,6 +3,9 @@ import { costUsd, usdToCredits, type CostSource } from "./costs";
 import { mapReserveError } from "./gateway";
 import { ProviderFailure, type CreditLedger, type UsageRecorder } from "./ports";
 
+/** The voiceover model (its price row carries the same id). */
+export const SPEECH_MODEL = "gemini-3.8-flash-lite-tts";
+
 export interface ClipRequest {
   engine: VideoEngine;
   resolution: VideoResolution;
@@ -150,16 +153,17 @@ export async function runVideo<T>(d: VideoDeps, a: VideoRunArgs, body: (s: Spend
     },
     async voice(v) {
       if (!isVoice(v.voice)) throw new AppError("VALIDATION_ERROR", "That voice is not available.", 400);
-      const row = await d.costs.get("gemini-2.5-flash-preview-tts");
+      const row = await d.costs.get(SPEECH_MODEL);
       try {
         const r = await providers.speech.speak(v, AbortSignal.timeout(120_000));
         const usd = costUsd(row, r.tokens / 1000);
         guard(usd);
-        add("gemini-2.5-flash-preview-tts", r.tokens / 1000, usd);
+        add(SPEECH_MODEL, r.tokens / 1000, usd);
         return r.wav;
       } catch (e) {
         if (e instanceof AppError) throw e;
-        throw new AppError("PROVIDER_ERROR", "The voiceover could not be made. You were not charged for it. Please try again.", 502);
+        const cause = e instanceof Error ? e.message.slice(0, 200) : "unknown";
+        throw new AppError("PROVIDER_ERROR", "The voiceover could not be made. You were not charged for it. Please try again.", 502, { cause });
       }
     },
     async music(m) {

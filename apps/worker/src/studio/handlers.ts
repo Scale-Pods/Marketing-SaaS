@@ -153,6 +153,14 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
     const ratio = s.aspect_ratio as StudioRatio;
     const folder = `org/${s.org_id}/brand/${s.brand_id}/studio/${s.id}`;
     const fail = async (message: string) => d.store.fail(s.id, job.org_id, message);
+    // Carries the storage service's own error name (AccessDenied, NoSuchBucket ...), so it can be acted on.
+    const storageFailed = (what: string) => (e: unknown): never => {
+      if (e instanceof AppError) throw e;
+      const name = e instanceof Error ? e.name : "error";
+      const cause = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : "unknown";
+      d.log.error(`file storage write failed: ${cause}`, { job_id: job.id });
+      throw new AppError("INTERNAL_ERROR", `${what} (${name}). Nothing was charged. Please tell your workspace owner.`, 503, { cause });
+    };
 
     // What to make: [slide index or variant number, prompt]
     const targets: { key: number; prompt: string }[] =
@@ -165,6 +173,9 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
     }
 
     try {
+      // Checked before any picture is bought: the AI service bills for pictures we then cannot save.
+      await d.objects.put(`${folder}/write-check.txt`, Buffer.from("ok"), "text/plain").catch(storageFailed("File storage is not accepting new files, so no picture was made"));
+
       const [logo, reference] = await Promise.all([
         d.store.logoKey(s.org_id, s.brand_id).then((k) => (k ? d.objects.get(k).catch(() => null) : null)),
         s.reference_media_path ? d.objects.get(s.reference_media_path).then((b): ImageBytes => ({ data: b, mimeType: "image/jpeg" })) : Promise.resolve(null),
@@ -198,7 +209,7 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
                 d.objects.put(out.path, f.stamped, "image/jpeg"),
                 d.objects.put(out.raw_path, f.raw, "image/jpeg"),
                 d.objects.put(out.thumb_path, f.thumb, "image/jpeg"),
-              ]);
+              ]).catch(storageFailed("The picture was made but could not be saved"));
               await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: out.path, sizeBytes: f.stamped.length, width: f.width, height: f.height, userId: job.created_by });
               if (s.post_type === "single") outputs.push(out);
               else {

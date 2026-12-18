@@ -258,6 +258,22 @@ async function main() {
     assert.equal(row.cost_credits, r.costCredits);
   }
 
+  // ---- storage that refuses files stops the job BEFORE any picture is bought -----------------------------------
+  for (const [refuse, expected] of [["write-check", /not accepting new files, so no picture was made \(AccessDenied\)/], [".jpg", /made but could not be saved \(AccessDenied\)/]] as const) {
+    const store = new MemStore(studioRow({ status: "generating", variant_count: 1, image_prompt: `${SUBJECT} Photo.` }));
+    const objects = memObjects();
+    const put = objects.put.bind(objects);
+    objects.put = async (key, body, type) => {
+      if (key.includes(refuse)) throw Object.assign(new Error("Access Denied"), { name: "AccessDenied" });
+      return put(key, body, type);
+    };
+    const im = imageDeps(["ok"]);
+    await assert.rejects(studioGenerateHandler({ store, images: im.d, objects, log: quietLog })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } })), expected);
+    assert.match(store.row().error_message!, expected);
+    assert.equal(im.log.some((x) => x.startsWith("reserve")), refuse === ".jpg", "no reservation when storage is checked first");
+    assert.ok(!im.log.some((x) => x.startsWith("settle")), "nothing is charged");
+  }
+
   // ---- no logo uploaded: the picture is kept, marked unstamped ------------------------------------------------
   {
     const store = new MemStore(studioRow({ status: "generating", variant_count: 1, image_prompt: `${SUBJECT} Photo.` }));

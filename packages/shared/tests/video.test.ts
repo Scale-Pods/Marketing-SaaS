@@ -15,7 +15,7 @@ import {
   storyboardProblem,
   totalSeconds,
   videoCostModel,
-  MUSIC_COST_USD,
+  MUSIC_COST_USD, VOICEOVER_ALLOWANCE_USD,
 } from "../src";
 
 // ---- prices and the estimate shown before spending --------------------------------------------------------------
@@ -32,7 +32,7 @@ assert.equal(videoCostModel("gemini-omni-1.2-flash", "1080p"), "gemini-omni-1.2-
   assert.equal(e.credits, 84);
   assert.equal(e.overCeiling, false);
   const withAudio = estimateVideo({ engine: "gemini-omni-1.2-flash", resolution: "720p", shots, voiceover: true, music: true });
-  assert.equal(withAudio.audioUsd, MUSIC_COST_USD + 0.01);
+  assert.equal(withAudio.audioUsd, MUSIC_COST_USD + VOICEOVER_ALLOWANCE_USD);
   assert.ok(withAudio.totalUsd > e.totalUsd);
 
   // finished shots are free

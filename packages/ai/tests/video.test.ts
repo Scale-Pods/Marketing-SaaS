@@ -11,6 +11,7 @@ import {
   type CreditLedger,
   type MusicProvider,
   type SpeechProvider,
+  googleSpeechProvider,
   type UsageRecord,
   type VideoDeps,
   type VideoProvider,
@@ -56,7 +57,7 @@ const scene = "Medium shot of a barista leaning over a busy counter, hands tampi
 }
 
 // ---- fakes for the video run ------------------------------------------------------------------------------------------------
-const prices: Record<string, number> = { "gemini-omni-1.2-flash@720p": 0.05, "gemini-2.5-flash-preview-tts": 0.01, "lyria-3-clip-preview": 0.04 };
+const prices: Record<string, number> = { "gemini-omni-1.2-flash@720p": 0.05, "gemini-3.8-flash-lite-tts": 0.01, "lyria-3-clip-preview": 0.04 };
 const costs: CostSource = { get: async (model) => ({ model, unit: "x", usdPerUnit: prices[model] ?? (() => { throw new Error(`no price for ${model}`); })() }) };
 
 function ledger() {
@@ -295,4 +296,27 @@ async function omni() {
   await assert.rejects(run(async () => new Response("<html>", { status: 200 })), (e: unknown) => e instanceof AppError);
 }
 
-main().then(omni).then(() => process.stdout.write("✓ video AI tests PASSED\n"));
+// The voiceover request, and the two shapes the audio can come back in
+async function speech() {
+  const wav = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(2000, 1)]);
+  const pcm = Buffer.alloc(2000, 2);
+  for (const audio of [wav, pcm]) {
+    let sent = {} as { model: string; input: { type: string; content: { text: string; annotations: { type: string }[] }[] }[]; generation_config: { speech_config: unknown } };
+    const fake = (async (_u: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body));
+      const body = { steps: [{ type: "model_output", content: [{ type: "audio", data: audio.toString("base64") }] }], usage: { total_tokens: 640 } };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+    const out = await googleSpeechProvider("k", fake).speak({ script: "Ship it on Friday.", voice: "Kore" });
+    assert.equal(sent.model, "gemini-3.8-flash-lite-tts");
+    assert.equal(sent.input[0]!.type, "user_input");
+    assert.equal(sent.input[0]!.content[0]!.text, "Ship it on Friday.", "only the script is spoken");
+    assert.equal(sent.input[0]!.content[0]!.annotations[0]!.type, "speech_metadata");
+    assert.deepEqual(sent.generation_config.speech_config, [{ voice: "Kore" }]);
+    assert.equal(out.tokens, 640);
+    assert.equal(String.fromCharCode(...out.wav.slice(0, 4)), "RIFF");
+    assert.equal(out.wav.length, audio === wav ? wav.length : pcm.length + 44, "a finished WAV is not wrapped twice");
+  }
+}
+
+main().then(speech).then(omni).then(() => process.stdout.write("✓ video AI tests PASSED\n"));

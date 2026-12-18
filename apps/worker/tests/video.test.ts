@@ -104,7 +104,7 @@ function memObjects(): ObjectStore & { files: Map<string, Buffer> } {
   return { files, get: async (k) => files.get(k) ?? Promise.reject(new AppError("NOT_FOUND", "missing", 404)), put: async (k, b) => void files.set(k, b), signedGet: async (k) => k };
 }
 
-const prices: Record<string, number> = { "gemini-omni-1.2-flash@720p": 0.05, "gemini-2.5-flash-preview-tts": 0.01, "lyria-3-clip-preview": 0.04 };
+const prices: Record<string, number> = { "gemini-omni-1.2-flash@720p": 0.05, "gemini-3.8-flash-lite-tts": 0.01, "lyria-3-clip-preview": 0.04 };
 function videoDeps(opts: { failOnCall?: number[] } = {}) {
   const log: string[] = [];
   const usage: UsageRecord[] = [];

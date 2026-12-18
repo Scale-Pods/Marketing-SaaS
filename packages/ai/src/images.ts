@@ -140,7 +140,9 @@ export async function runImages<T>(
   } catch (e) {
     await d.ledger.release({ orgId: a.orgId, jobId: a.jobId });
     if (e instanceof AppError) throw e;
-    throw new AppError("INTERNAL_ERROR", "Something went wrong while making the images. Nothing was charged.", 500);
+    // The reason is kept for the log: without it a failed job cannot be diagnosed.
+    const cause = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : "unknown";
+    throw new AppError("INTERNAL_ERROR", "Something went wrong while making the images. Nothing was charged.", 500, { cause });
   }
 
   const units = perImage * made;

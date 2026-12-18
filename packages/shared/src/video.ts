@@ -47,7 +47,7 @@ export function videoCostModel(engine: VideoEngine, resolution: VideoResolution)
 
 /** A flat charge for the music bed, and a small allowance for the spoken voiceover (token priced, a fraction of a cent). */
 export const MUSIC_COST_USD = 0.04;
-export const VOICEOVER_ALLOWANCE_USD = 0.01;
+export const VOICEOVER_ALLOWANCE_USD = 0.02;
 /** A single video can never cost more than this in AI spend. Enforced by the server, not only the screen. */
 export const VIDEO_CEILING_USD = COST_CAPS.JOB_USD_VIDEO;
 /** Courtesy conversion for display only: every real charge is in USD. */

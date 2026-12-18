@@ -1,10 +1,11 @@
-import type { ClipRequest, MusicProvider, SpeechProvider, VideoProvider } from "./video";
+import { SPEECH_MODEL, type ClipRequest, type MusicProvider, type SpeechProvider, type VideoProvider } from "./video";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
 
 /** Video engines this provider knows (Gemini Omni; the Veo preview models were shut down on 2026-10-22). */
 const OMNI_MODELS = new Set<string>(["gemini-omni-1.2-flash"]);
-const TTS_MODEL = "gemini-2.5-flash-preview-tts";
+/** How the voiceover is delivered. Sent beside the script, so it is never read aloud. */
+const TTS_STYLE = "confident, unhurried voiceover for a short marketing video; even pace, natural pauses at the punctuation, no hard sell";
 const MUSIC_MODEL = "lyria-3-clip-preview";
 const PCM = { rate: 24_000, channels: 1, bits: 16 };
 
@@ -180,19 +181,20 @@ async function interactions(apiKey: string, fetchImpl: typeof fetch, payload: un
   return res.json();
 }
 
+const isWavFile = (b: Uint8Array) => b.length > 4 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF";
+
 export function googleSpeechProvider(apiKey: string, fetchImpl: typeof fetch = fetch): SpeechProvider {
   return {
     async speak({ script, voice }, signal) {
-      const directed =
-        "Read the following as a confident, unhurried voiceover for a short marketing video. Even pace, natural pauses at the punctuation, no hard sell and no announcer energy. Read only the text itself, do not describe it:\n\n" +
-        script;
-      const body = (await interactions(apiKey, fetchImpl, { model: TTS_MODEL, input: directed, response_format: { type: "audio" }, generation_config: { speech_config: [{ voice }] } }, signal)) as {
+      const input = [{ type: "user_input", content: [{ type: "text", text: script, annotations: [{ type: "speech_metadata", style: TTS_STYLE }] }] }];
+      const body = (await interactions(apiKey, fetchImpl, { model: SPEECH_MODEL, input, response_format: { type: "audio" }, generation_config: { speech_config: [{ voice }] } }, signal)) as {
         usage?: { total_tokens?: number; totalTokens?: number };
       };
-      const pcm = new Uint8Array(Buffer.from(findAudioBase64(body), "base64"));
+      const audio = new Uint8Array(Buffer.from(findAudioBase64(body), "base64"));
       // The price is token based and tiny; when the service does not report tokens, assume a generous figure.
       const tokens = Number(body.usage?.total_tokens ?? body.usage?.totalTokens) || Math.ceil(script.length / 2);
-      return { wav: pcmToWav(pcm), tokens };
+      // 3.8 returns a finished WAV; anything headerless is raw PCM and gets the header here.
+      return { wav: isWavFile(audio) ? audio : pcmToWav(audio), tokens };
     },
   };
 }
@@ -204,8 +206,7 @@ export function googleMusicProvider(apiKey: string, fetchImpl: typeof fetch = fe
       const body = await interactions(apiKey, fetchImpl, { model: MUSIC_MODEL, input: directed, response_format: { type: "audio" } }, signal);
       const raw = new Uint8Array(Buffer.from(findAudioBase64(body), "base64"));
       // A clip arrives as a finished audio file (WAV starts with RIFF), otherwise treat it as MP3.
-      const isWav = raw.length > 4 && String.fromCharCode(raw[0]!, raw[1]!, raw[2]!, raw[3]!) === "RIFF";
-      return { audio: raw, ext: isWav ? "wav" : "mp3" };
+      return { audio: raw, ext: isWavFile(raw) ? "wav" : "mp3" };
     },
   };
 }

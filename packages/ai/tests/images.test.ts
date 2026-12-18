@@ -134,6 +134,16 @@ async function main() {
     assert.equal(usage.length, 0);
   }
 
+  // What actually went wrong is kept for the log, not thrown away
+  {
+    const { d } = deps(["ok"]);
+    const failed = await runImages(d, args, ["p"], async () => {
+      throw Object.assign(new Error("Access Denied"), { name: "AccessDenied" });
+    }).then(() => null, (e: unknown) => e as AppError);
+    assert.ok(failed);
+    assert.match((failed.details as { cause: string }).cause, /AccessDenied: Access Denied/);
+  }
+
   // Server errors are retried; the customer pays once
   {
     const { d, l, calls } = deps([new ProviderFailure("busy", 503, true), "ok"]);
