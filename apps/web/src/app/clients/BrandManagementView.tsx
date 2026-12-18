@@ -42,6 +42,8 @@ interface BrandManagementViewProps {
   voice: BrandVoice | null;
   competitors: Competitor[];
   assets: BrandAssetItem[];
+  /** Each brand's logo address, by brand id, for the All Brands list. */
+  brandLogos: Record<string, string>;
   userRole: OrgRole;
 }
 
@@ -56,6 +58,7 @@ export function BrandManagementView({
   voice: initialVoice,
   competitors: initialCompetitors,
   assets,
+  brandLogos,
   userRole: _userRole,
 }: BrandManagementViewProps) {
   const [activeTab, setActiveTab] = useState<TabKey>("profile");
@@ -511,9 +514,15 @@ export function BrandManagementView({
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-primary/20 text-primary flex items-center justify-center font-semibold text-sm">
-                        {b.name.charAt(0).toUpperCase()}
-                      </div>
+                      {(() => {
+                        // The active brand uses the live value, so a new logo shows at once without a reload.
+                        const logo = b.id === currentBrand.id ? logoUrl : brandLogos[b.id];
+                        return (
+                          <div className="w-9 h-9 shrink-0 overflow-hidden rounded-xl bg-primary/20 text-primary flex items-center justify-center font-semibold text-sm">
+                            {logo ? <img src={logo} alt={`${b.name} logo`} className="h-full w-full object-cover" /> : <span aria-hidden="true">{b.name.charAt(0).toUpperCase()}</span>}
+                          </div>
+                        );
+                      })()}
                       <div>
                         <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                           <span>{b.name}</span>

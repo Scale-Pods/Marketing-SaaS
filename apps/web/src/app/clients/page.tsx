@@ -135,6 +135,7 @@ export default async function ClientsPage() {
     { data: brandVoice },
     { data: competitors },
     { data: assetRows },
+    { data: kitRows },
   ] = await Promise.all([
     supabase
       .from("brand_profiles")
@@ -163,7 +164,13 @@ export default async function ClientsPage() {
       .eq("kind", "brand-asset")
       .order("created_at", { ascending: false })
       .limit(60),
+    supabase.from("brand_kits").select("brand_id, logo_url").eq("org_id", activeOrg.id),
   ]);
+
+  const brandLogos: Record<string, string> = {};
+  for (const k of (kitRows ?? []) as { brand_id: string; logo_url: string | null }[]) {
+    if (k.logo_url) brandLogos[k.brand_id] = k.logo_url;
+  }
 
   const assets = ((assetRows ?? []) as Pick<MediaAsset, "id" | "path" | "original_name" | "content_type" | "size_bytes">[]).map((a) => ({
     id: a.id,
@@ -193,6 +200,7 @@ export default async function ClientsPage() {
         voice={brandVoice as BrandVoice | null}
         competitors={(competitors as Competitor[]) || []}
         assets={assets}
+        brandLogos={brandLogos}
         userRole={userRole}
       />
     </AppShell>
