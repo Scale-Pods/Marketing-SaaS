@@ -1,5 +1,5 @@
 import { AppError, DEFAULT_TREND_COUNT, type ChargeSource } from "@growth-os/shared";
-import { buildTrendRankingPrompt, generateJson, runMetered, validateTrendRanking, type GatewayDeps, type RawTrendItem } from "@growth-os/ai";
+import { buildTrendRankingPrompt, generateJson, runMetered, validateSearchTopics, validateTrendRanking, type GatewayDeps, type RawTrendItem } from "@growth-os/ai";
 import type { Handler, Logger } from "../runner";
 import { childId } from "./ids";
 import type { TrendCollector } from "./collectors";
@@ -14,6 +14,17 @@ interface Deps {
 }
 
 const MIN_SCORE = 40;
+
+/** Topics from a job's input (chosen by the customer on the Trends screen), cleaned like any search text. Empty if unusable. */
+function chosenTopics(input: unknown): string[] {
+  const raw = (input as { topics?: unknown } | null)?.topics;
+  if (!Array.isArray(raw)) return [];
+  try {
+    return validateSearchTopics({ topics: raw.filter((t): t is string => typeof t === "string") });
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Collect from each chosen source, rank everything once against the brand, and save the signals.
@@ -31,7 +42,12 @@ export function trendScanHandler(d: Deps): Handler {
     const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
     const counts = ((job.input_ref ?? {}) as { counts?: Record<string, number> }).counts ?? {};
     const countFor = (source: string) => Math.max(1, Math.min(50, Math.round(counts[source] ?? DEFAULT_TREND_COUNT)));
-    await d.store.setRunRunning(run.id, job.org_id);
+    // What to search for: the topics the customer picked, else the ones in their latest intelligence report, else (no report)
+    // each source falls back to the brand's industry. The run records which, so the screen can say what it was based on.
+    const basis = await d.store.latestSearchBasis(job.org_id, job.brand_id);
+    const picked = chosenTopics(job.input_ref);
+    const terms = picked.length > 0 ? picked : (basis?.topics ?? []);
+    await d.store.setRunRunning(run.id, job.org_id, { reportId: basis?.reportId ?? null, topics: terms });
 
     const scan = async (charge: ChargeSource) => {
       const status: Record<string, { ok: boolean; items?: number; reason?: string }> = {};
@@ -44,7 +60,7 @@ export function trendScanHandler(d: Deps): Handler {
           status[source] = { ok: false, reason: "This source is not available yet." };
         } else {
           try {
-            const got = (await collector.collect({ ctx, count: countFor(source), charge })).map((it) => ({ ...it, topic: it.topic.trim().slice(0, 500) })).filter((it) => it.topic);
+            const got = (await collector.collect({ ctx, count: countFor(source), charge, terms })).map((it) => ({ ...it, topic: it.topic.trim().slice(0, 500) })).filter((it) => it.topic);
             items.push(...got);
             status[source] = { ok: true, items: got.length };
           } catch (e) {

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow } from "date-fns";
-import { AlertCircle, ArrowRight, Calendar, CheckCircle2, ChevronDown, ChevronUp, Clock, PlayCircle, Target, TrendingUp, X } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, ArrowRight, BrainCircuit, Calendar, CheckCircle2, ChevronDown, ChevronUp, Clock, PlayCircle, Target, TrendingUp, X } from "lucide-react";
 import { clsx } from "clsx";
 import type { Brand, TrendRun, TrendSignal } from "@growth-os/db";
 import type { TrendRange, TrendSource } from "@growth-os/shared";
@@ -26,6 +27,8 @@ interface TrendsViewProps {
   runs: TrendRun[];
   /** How many signals each run produced, for the History rows. */
   signalCountByRun: Record<string, number>;
+  /** Each brand's newest finished Intelligence report: what a scan is based on. */
+  reportByBrand: Record<string, { id: string; createdAt: string; topics: string[] }>;
 }
 
 const RUN_STATUS_META: Record<TrendRun["status"], { label: string; tone: BadgeTone }> = {
@@ -101,7 +104,7 @@ function HistoryRow({
   );
 }
 
-export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun }: TrendsViewProps) {
+export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun, reportByBrand }: TrendsViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -143,9 +146,13 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun }: T
     });
   const selectedIds = useMemo(() => new Set(selected.keys()), [selected]);
 
-  function startScan(sources: TrendSource[], counts: Partial<Record<TrendSource, number>>) {
+  const report = reportByBrand[brandId] ?? null;
+  const topics = report?.topics ?? [];
+  const canScan = topics.length > 0;
+
+  function startScan(sources: TrendSource[], counts: Partial<Record<TrendSource, number>>, chosenTopics: string[]) {
     startTransition(async () => {
-      const res = await startTrendScanAction({ brandId, sources, counts });
+      const res = await startTrendScanAction({ brandId, sources, counts, topics: chosenTopics });
       if (!res.ok) {
         notify(res.error.message, "error");
         return;
@@ -183,13 +190,56 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun }: T
         title={`Trend Intelligence — ${brand.name}`}
         subtitle="Ranked by relevance and read from Reddit, Instagram, YouTube, X, LinkedIn, Google Search, Google Trends, Google News and Hacker News. Run a scan whenever you want fresh signals."
         actions={
-          <Button variant="ghost" onClick={() => setScanOpen(true)} loading={isScanning}>
+          <Button
+            variant="ghost"
+            onClick={() => setScanOpen(true)}
+            loading={isScanning}
+            disabled={!canScan}
+            title={canScan ? undefined : "Generate the Intelligence report first: scans search for the topics in it"}
+          >
             <PlayCircle className="mr-1.5 h-4 w-4" /> Run manual scan
           </Button>
         }
       />
 
-      <ScanModal open={scanOpen} onClose={() => setScanOpen(false)} busy={isPending} brandName={brand.name} onStart={startScan} />
+      {canScan && <ScanModal open={scanOpen} onClose={() => setScanOpen(false)} busy={isPending} brandName={brand.name} topics={topics} onStart={startScan} />}
+
+      {/* The chain: Business, then the Intelligence report, then Trends. Scans are based on the report. */}
+      {canScan && report ? (
+        <Card className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+          <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+            <BrainCircuit className="h-4 w-4 text-primary" /> Based on your Intelligence report
+            <span className="font-normal text-muted-foreground">from {format(new Date(report.createdAt), "MMM d, yyyy")}</span>
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {topics.map((t) => (
+              <span key={t} className="badge !normal-case">
+                {t}
+              </span>
+            ))}
+          </div>
+          <Link href="/intelligence" className="ml-auto text-xs font-semibold text-primary hover:underline">
+            View report
+          </Link>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <BrainCircuit className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <div>
+              <p className="text-sm font-semibold text-foreground">{report ? "Run the Intelligence report again" : "Generate the Intelligence report first"}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {report
+                  ? "Your latest report has no search topics. Run it again, then come back to scan trends."
+                  : "Trend scans search for the topics in your Intelligence report, which is built from your Business details. Business, then Intelligence, then Trends."}
+              </p>
+            </div>
+          </div>
+          <Link href="/intelligence" className="btn-primary text-xs !px-4 !py-2">
+            Go to Intelligence <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </Card>
+      )}
 
       {activeJobId && <JobProgress jobId={activeJobId} label="Scanning trend sources" />}
 
@@ -254,6 +304,16 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun }: T
               </span>
             </div>
           </div>
+          {latestRun.search_topics?.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <span>Searched for:</span>
+              {latestRun.search_topics.map((t) => (
+                <span key={t} className="badge !normal-case">
+                  {t}
+                </span>
+              ))}
+            </div>
+          )}
           {latestRun.ai_summary && <p className="text-sm leading-relaxed text-muted-foreground">{latestRun.ai_summary}</p>}
           {latestRun.error_message && (
             <div role="alert" className="panel flex items-start gap-2 !bg-destructive/10 p-3 text-xs text-destructive">

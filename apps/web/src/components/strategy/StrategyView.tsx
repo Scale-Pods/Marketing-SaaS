@@ -311,7 +311,7 @@ export function StrategyView({
                 New marketing strategy
               </h2>
               <p className="text-xs text-muted-foreground">
-                Choose a planning window, optional channel focus, and trend signals to include.
+                Choose a planning window, optional channel focus, and trend signals to include. The strategy also builds on your Business profile and your latest Intelligence report.
               </p>
             </div>
             <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3 py-1 text-xs font-medium text-primary">

@@ -180,6 +180,30 @@ async function trends() {
   assert.equal(calls.at(-1)!.input.maxPosts, 10);
   assert.ok(calls.every((c) => c.maxChargeUsd > 0 && c.maxChargeUsd < 1));
 
+  // topics from the intelligence report replace the industry: the main one drives most sources, the first three the ones that take several
+  const topics = ["cobots for small plants", "factory automation roi", "safety compliance", "fourth topic"];
+  const t = meter();
+  await map.get("Reddit")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.equal(calls.at(-1)!.input.searchQuery, "cobots for small plants");
+  await map.get("YouTube")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.deepEqual(calls.at(-1)!.input.searchQueries, ["cobots for small plants"]);
+  await map.get("Google Search")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.equal(calls.at(-1)!.input.queries, "cobots for small plants");
+  await map.get("Instagram")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.deepEqual(calls.at(-1)!.input.directUrls, ["https://www.instagram.com/explore/tags/cobotsforsmallplants/"]);
+  await map.get("X")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.deepEqual(calls.at(-1)!.input.searchTerms, topics.slice(0, 3), "at most three topics");
+  await map.get("Google Trends")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.deepEqual(calls.at(-1)!.input.keywords, topics.slice(0, 3));
+  await map.get("LinkedIn")!.collect({ ctx, count: 5, charge: t.charge, terms: topics });
+  assert.deepEqual(calls.at(-1)!.input.searchQueries, ["cobots for small plants"]);
+  // topics also work for a brand with no industry saved, and an unusable first topic falls through to the next for Instagram
+  const bare = brand("  ");
+  await map.get("Reddit")!.collect({ ctx: bare, count: 5, charge: t.charge, terms: ["cobots"] });
+  assert.equal(calls.at(-1)!.input.searchQuery, "cobots");
+  await map.get("Instagram")!.collect({ ctx: bare, count: 5, charge: t.charge, terms: ["!!!", "factory automation"] });
+  assert.deepEqual(calls.at(-1)!.input.directUrls, ["https://www.instagram.com/explore/tags/factoryautomation/"]);
+
   // no industry: say what to fix, and call nothing
   const before = calls.length;
   for (const s of map.keys()) await assert.rejects(map.get(s)!.collect({ ctx: brand("  "), count: 5, charge: m.charge }), /industry/i);
@@ -277,6 +301,9 @@ async function freeSources() {
       { title: "Odd id", url: null, objectID: "../etc" },
     ] }), { status: 200 });
   }) as unknown as typeof fetch);
+  await hn.collect({ ctx, count: 3, terms: ["cobots for small plants", "other"] });
+  assert.match(urls[0]!, /query=cobots\+for\+small\+plants&/, "Hacker News searches the main topic");
+  urls.length = 0;
   const got = await hn.collect({ ctx, count: 10 });
   assert.deepEqual(got.map((i) => i.url), ["https://example.org/cobot", "https://news.ycombinator.com/item?id=22"]);
   assert.match(urls[0]!, /^https:\/\/hn\.algolia\.com\/api\/v1\/search\?query=Food\+manufacturing&tags=story&hitsPerPage=10$/);
@@ -293,6 +320,10 @@ async function freeSources() {
       return new Response(feed, { status: 200, headers: { "content-type": "application/rss+xml" } });
     },
   };
+  const withTopics = await googleNewsTrendCollector(deps).collect({ ctx, count: 2, terms: ["cobots for small plants", "factory automation roi"] });
+  assert.equal(withTopics.length, 2);
+  const q = decodeURIComponent(new URL(fetched.at(-1)!).searchParams.get("q") ?? "");
+  assert.match(q, /"cobots for small plants" OR "factory automation roi"/, "several topics are searched together");
   const news = await googleNewsTrendCollector(deps).collect({ ctx, count: 2 });
   assert.deepEqual(news.map((i) => i.topic), ["Story 1", "Story 2"]);
   assert.ok(news.every((i) => i.source === "Google News" && i.url?.startsWith("https://news.example.org/")));

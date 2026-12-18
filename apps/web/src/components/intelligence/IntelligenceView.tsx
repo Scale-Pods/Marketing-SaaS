@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   AlertCircle,
+  ArrowRight,
   BrainCircuit,
   Calendar,
   Coins,
@@ -313,6 +315,32 @@ export function IntelligenceView({
                 </h2>
                 {renderPlainParagraphs(
                   latestReport.sections?.[activeSection] ?? "",
+                )}
+              </Card>
+
+              {/* The next link in the chain: Business, then this report, then Trends, Trend Alerts and Strategy. */}
+              <Card className="space-y-3 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-foreground">Next: Trends</h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Trend scans search for these topics, taken from this report. Trend Alerts and Strategy build on them too.
+                    </p>
+                  </div>
+                  <Link href="/trends" className="btn-primary text-xs !px-4 !py-2">
+                    Go to Trends <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+                {latestReport.search_topics?.length ? (
+                  <div className="flex flex-wrap gap-1.5" aria-label="Search topics">
+                    {latestReport.search_topics.map((t) => (
+                      <span key={t} className="badge !normal-case">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">This report has no search topics. Regenerate it to create them.</p>
                 )}
               </Card>
             </div>

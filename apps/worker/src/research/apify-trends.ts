@@ -5,6 +5,12 @@ import { ACTORS, asItem, ceiling, link, organicResults, redditLink, text, type I
 import type { TrendCollector } from "./collectors";
 
 /** What to search for comes from the brand, never from code. One line: a new line would mean a second search. */
+/** What to search for: the report's topics when there are any, otherwise the brand's industry. */
+export function termsFor(ctx: BrandContext, terms?: string[]): string[] {
+  const own = (terms ?? []).map((t) => text(t, 60)).filter(Boolean);
+  return own.length > 0 ? own : [query(ctx)];
+}
+
 export function query(ctx: BrandContext): string {
   const industry = text(ctx.industry, 100);
   if (!industry) throw new Error("Add your industry in the brand profile so we know what to search for.");
@@ -15,14 +21,15 @@ const free: ChargeSource = async () => {};
 
 function collector(
   source: string,
-  run: (args: { q: string; count: number; charge: ChargeSource; maxChargeUsd: number }) => Promise<RawTrendItem[]>,
+  run: (args: { q: string; terms: string[]; count: number; charge: ChargeSource; maxChargeUsd: number }) => Promise<RawTrendItem[]>,
 ): TrendCollector {
   return {
     source,
     estimateUsd: (count) => trendSourceUsd(source, count),
-    async collect({ ctx, count, charge = free }) {
-      const q = query(ctx);
-      const items = await run({ q, count, charge, maxChargeUsd: ceiling(trendSourceUsd(source, count)) });
+    async collect({ ctx, count, charge = free, terms }) {
+      const all = termsFor(ctx, terms);
+      // `q` is the main topic. Sources that can take several (X, Google Trends) use up to the first three in `terms`.
+      const items = await run({ q: all[0]!, terms: all.slice(0, 3), count, charge, maxChargeUsd: ceiling(trendSourceUsd(source, count)) });
       return items.filter((i) => i.topic).slice(0, count);
     },
   };
@@ -80,8 +87,9 @@ export function apifyTrendCollectors(run: RunActor): Map<string, TrendCollector>
         return url ? [signal("Reddit", text(it.title), url, { subreddit: text(it.subreddit, 60), comments: it.numComments ?? 0 })] : [];
       });
     }),
-    collector("Instagram", async ({ q, count, charge, maxChargeUsd }) => {
-      const hashtag = q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 30);
+    collector("Instagram", async ({ q, terms, count, charge, maxChargeUsd }) => {
+      // The first topic that is made of letters we can turn into a hashtag.
+      const hashtag = [q, ...terms].map((t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 30)).find(Boolean) ?? "";
       if (!hashtag) throw new Error("Your industry has no letters we can turn into a hashtag.");
       const got = await run(ACTORS.instagram, { resultsType: "posts", directUrls: [`https://www.instagram.com/explore/tags/${hashtag}/`], resultsLimit: count }, { maxItems: count, maxChargeUsd });
       const posts = got.map(asItem).filter((it) => !it.error);
@@ -109,8 +117,8 @@ export function apifyTrendCollectors(run: RunActor): Map<string, TrendCollector>
         return url ? [signal("Google Search", text(it.title), url, { description: text(it.description, 300) })] : [];
       });
     }),
-    collector("X", async ({ q, count, charge, maxChargeUsd }) => {
-      const got = await run(ACTORS.twitter, { searchTerms: [q], maxItems: count, sort: "Top" }, { maxItems: count, maxChargeUsd });
+    collector("X", async ({ terms, count, charge, maxChargeUsd }) => {
+      const got = await run(ACTORS.twitter, { searchTerms: terms, maxItems: count, sort: "Top" }, { maxItems: count, maxChargeUsd });
       // The actor can return a "no results" marker item: it has no tweet text, so it is dropped below and not billed.
       const posts = got.map(asItem).filter((it) => !it.error && !it.noResults);
       await charge("apify/twitter", posts.length);
@@ -131,9 +139,9 @@ export function apifyTrendCollectors(run: RunActor): Map<string, TrendCollector>
         return url && topic ? [signal("LinkedIn", topic, url, { likes: engagement.likes ?? 0, comments: engagement.comments ?? 0, author: text(asItem(it.author).name, 100) })] : [];
       });
     }),
-    collector("Google Trends", async ({ q, charge, maxChargeUsd }) => {
+    collector("Google Trends", async ({ q, terms, charge, maxChargeUsd }) => {
       // Worldwide: a brand has no country setting yet, and none is assumed.
-      const got = await run(ACTORS.googleTrends, { mode: "keywords", keywords: [q], geo: "", timeRange: "today 3-m", includeRelatedQueries: true }, { maxItems: 5, maxChargeUsd });
+      const got = await run(ACTORS.googleTrends, { mode: "keywords", keywords: terms, geo: "", timeRange: "today 3-m", includeRelatedQueries: true }, { maxItems: 5 * terms.length, maxChargeUsd });
       await charge("apify/google-trends", 1);
       return fromGoogleTrends(got, q);
     }),

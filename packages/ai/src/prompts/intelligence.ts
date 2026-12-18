@@ -1,6 +1,7 @@
+import { z } from "zod";
 import type { BrandContext } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
-import { cap, systemFor, type Prompt } from "./common";
+import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
 
 export type IntelligenceKey = "website" | "instagram" | "facebook" | "linkedin" | "competitors" | "seo" | "audience";
 
@@ -77,4 +78,48 @@ export function buildIntelligenceSummaryPrompt(ctx: BrandContext, sections: Part
       "Return Markdown only.",
     ].join("\n\n"),
   };
+}
+
+/** What a trend scan searches for, written once with the report. Short phrases people would actually type into a search box. */
+export const MAX_SEARCH_TOPICS = 6;
+
+export function buildSearchTopicsPrompt(ctx: BrandContext, summary: string): Prompt {
+  return {
+    system: systemFor(ROLE, ctx),
+    user: [
+      `From this business intelligence report, list the ${MAX_SEARCH_TOPICS} best topics to search social media, search engines and news for, to find what this brand's audience is talking about right now.`,
+      "Each topic is a short plain phrase (2 to 5 words) that a person would type into a search box. No quotes, no hashtags, no search operators, no brand names unless the brand itself is the topic. Put the most important topic first.",
+      wrapUntrusted("report", cap(summary, 8000)),
+      'JSON shape: {"topics":["..."]}',
+      JSON_ONLY,
+    ].join("\n\n"),
+  };
+}
+
+const topicsAnswer = z.object({ topics: z.array(z.string()) });
+
+/**
+ * The model's topics, made safe to put in a search: letters, numbers, spaces, hyphen, apostrophe and dot only (no quotes,
+ * colons or brackets, so a topic cannot add a search operator), one line, at most 60 characters, no repeats, at most six.
+ */
+export function validateSearchTopics(value: unknown): string[] {
+  const r = topicsAnswer.safeParse(value);
+  if (!r.success) throw new Error(`search topics: ${r.error.issues[0]?.path.join(".") || "answer"} ${r.error.issues[0]?.message ?? "is invalid"}`);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of r.data.topics) {
+    const topic = raw
+      .replace(/[^\p{L}\p{N}\s\-'.]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60)
+      .trim();
+    const key = topic.toLowerCase();
+    if (topic.length < 3 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(topic);
+    if (out.length === MAX_SEARCH_TOPICS) break;
+  }
+  if (out.length === 0) throw new Error("search topics: no usable topics in the answer");
+  return out;
 }

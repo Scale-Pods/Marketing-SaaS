@@ -479,6 +479,8 @@ export type IntelligenceReport = {
   status: "pending" | "processing" | "completed" | "failed";
   sections: Partial<Record<IntelligenceSectionKey, string>>;
   full_report: string | null;
+  /** What a trend scan should search for, written with the report. */
+  search_topics: string[];
   error_message: string | null;
   created_by: string | null;
   created_at: string;
@@ -494,6 +496,9 @@ export type TrendRun = {
   sources_requested: string[];
   sources_completed: string[];
   source_status: Record<string, { ok: boolean; items?: number; reason?: string }>;
+  /** The topics this scan searched for (from the intelligence report), and which report they came from. */
+  search_topics: string[];
+  intelligence_report_id: string | null;
   ai_summary: string | null;
   error_message: string | null;
   created_by: string | null;

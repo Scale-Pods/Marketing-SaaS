@@ -49,6 +49,20 @@ export default async function TrendAlertsPage() {
       .limit(50),
   ]);
 
+  // The chain is Business, Intelligence, Trends, Trend Alerts, Strategy: the keywords a watch could use are the topics in the
+  // newest finished report of each brand.
+  const { data: reportRows } = await supabase
+    .from("intelligence_reports")
+    .select("brand_id, search_topics, created_at")
+    .eq("org_id", org.id)
+    .eq("status", "completed")
+    .order("created_at", { ascending: false })
+    .limit(30);
+  const suggestedKeywordsByBrand: Record<string, string[]> = {};
+  for (const r of (reportRows ?? []) as { brand_id: string; search_topics: string[] }[]) {
+    if (!suggestedKeywordsByBrand[r.brand_id] && r.search_topics?.length) suggestedKeywordsByBrand[r.brand_id] = r.search_topics;
+  }
+
   const watches = (watchesRes.data ?? []) as TrendWatch[];
   const rules = (rulesRes.data ?? []) as TrendRule[];
   const events = (eventsRes.data ?? []) as TrendEvent[];
@@ -77,6 +91,7 @@ export default async function TrendAlertsPage() {
         rules={rules}
         events={events}
         runs={runs}
+        suggestedKeywordsByBrand={suggestedKeywordsByBrand}
       />
     </AppShell>
   );

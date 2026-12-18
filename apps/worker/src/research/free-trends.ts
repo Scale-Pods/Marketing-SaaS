@@ -2,7 +2,7 @@ import type { RawTrendItem } from "@growth-os/ai";
 import { asItem, isoDate, link, text } from "../apify/items";
 import { buildGoogleNewsUrl, parseFeed } from "../alerts/feeds";
 import { defaultFetchDeps, fetchRawText, type FetchDeps } from "../web-text";
-import { query } from "./apify-trends";
+import { termsFor } from "./apify-trends";
 import type { TrendCollector } from "./collectors";
 
 /** Sources that cost nothing to read: no key, no spend ceiling. */
@@ -11,9 +11,8 @@ import type { TrendCollector } from "./collectors";
 export function googleNewsTrendCollector(d: FetchDeps = defaultFetchDeps): TrendCollector {
   return {
     source: "Google News",
-    async collect({ ctx, count }) {
-      const q = query(ctx);
-      const xml = await fetchRawText(buildGoogleNewsUrl({ keywords: [q], excludes: [], region: "US", lookbackHours: 24 * 14 }), d);
+    async collect({ ctx, count, terms }) {
+      const xml = await fetchRawText(buildGoogleNewsUrl({ keywords: termsFor(ctx, terms).slice(0, 3), excludes: [], region: "US", lookbackHours: 24 * 14 }), d);
       return parseFeed(xml, "Google News")
         .slice(0, count)
         .map<RawTrendItem>((m) => ({ source: "Google News", topic: m.title, url: m.url, meta: { published: m.publishedAt } }));
@@ -27,8 +26,8 @@ type Fetch = typeof fetch;
 export function hackerNewsTrendCollector(doFetch: Fetch = fetch): TrendCollector {
   return {
     source: "Hacker News",
-    async collect({ ctx, count }) {
-      const q = query(ctx);
+    async collect({ ctx, count, terms }) {
+      const q = termsFor(ctx, terms)[0]!;
       const u = new URL("https://hn.algolia.com/api/v1/search");
       u.searchParams.set("query", q);
       u.searchParams.set("tags", "story");

@@ -33,13 +33,33 @@ export const startTrendScanAction = withOrgAction(
         brandId: uuid,
         sources: z.array(z.enum(SOURCES)).max(SOURCES.length).optional(),
         counts: z.record(z.enum(SOURCES), z.number().int().min(1).max(50)).optional(),
+        /** Some of the topics in the brand's intelligence report. Omitted means all of them. */
+        topics: z.array(z.string().min(1).max(80)).max(10).optional(),
       })
       .strict(),
   },
   async (ctx, i) => {
+    // The chain is Business, then the Intelligence report, then Trends: a scan searches for the topics in the brand's newest
+    // finished report. The topics the browser sends only narrow that list, they can never add to it.
+    const { data: report } = await ctx.supabase
+      .from("intelligence_reports")
+      .select("id, search_topics")
+      .eq("org_id", ctx.orgId)
+      .eq("brand_id", i.brandId)
+      .eq("status", "completed")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!report) throw new AppError("VALIDATION_ERROR", "Generate the Intelligence report for this brand first. Trend scans search for the topics in it.", 400);
+    const available = (report.search_topics ?? []) as string[];
+    if (available.length === 0) throw new AppError("VALIDATION_ERROR", "The latest Intelligence report has no search topics. Run the report again, then scan trends.", 400);
+    const wanted = new Set((i.topics ?? []).map((t) => t.trim().toLowerCase()));
+    const topics = wanted.size > 0 ? available.filter((t) => wanted.has(t.toLowerCase())) : available;
+    if (topics.length === 0) throw new AppError("VALIDATION_ERROR", "Choose at least one search topic from the report.", 400);
+
     // No sources chosen means all of them (the database does the same).
     const estimate = estimateTrendScanCredits(i.sources?.length ? i.sources : SOURCES, i.counts ?? {});
-    const r = await startContentJob(ctx, "trends.scan", i.brandId, { sources: i.sources ?? [], counts: i.counts ?? {} }, estimate);
+    const r = await startContentJob(ctx, "trends.scan", i.brandId, { sources: i.sources ?? [], counts: i.counts ?? {}, topics }, estimate);
     revalidatePath("/trends");
     return r;
   },

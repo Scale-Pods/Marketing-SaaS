@@ -61,6 +61,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
     header: "Marketing Strategy",
     items: [
       { key: "business", label: "Business", href: "/clients", icon: Building2 },
+      { key: "intelligence", label: "Intelligence", href: "/intelligence", icon: BrainCircuit },
       { key: "trends", label: "Trends", href: "/trends", icon: TrendingUp },
       { key: "trend_alerts", label: "Trend Alerts", href: "/trend-alerts", icon: BellRing },
       { key: "strategy", label: "Strategy", href: "/strategy", icon: Target },
@@ -96,7 +97,6 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { key: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
       { key: "leads", label: "Leads", href: "/leads", icon: Inbox },
       { key: "automations", label: "Automations", href: "/automations", icon: Zap },
-      { key: "intelligence", label: "Intelligence", href: "/intelligence", icon: BrainCircuit },
       { key: "settings", label: "Settings", href: "/settings", icon: Settings },
       { key: "channels", label: "Channels", href: "/settings/channels", icon: Share2 },
       { key: "team", label: "Team & access", href: "/settings/team", icon: Users },

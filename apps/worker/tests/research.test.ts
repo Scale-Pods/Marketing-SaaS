@@ -49,6 +49,7 @@ class FakeAi {
       }
       const shape = /JSON shape: \{"(\w+)"/.exec(req.user)?.[1];
       if (shape && STRATEGY_JSON[shape]) return reply(JSON.stringify(STRATEGY_JSON[shape]));
+      if (shape === "topics") return reply(JSON.stringify({ topics: ["cobots for small plants", "factory automation roi"] }));
       if (shape === "summary") return reply(JSON.stringify({ summary: "Automation is rising.", signals: [{ index: 0, relevance_score: 90, reason: "Fits plant managers" }, { index: 1, relevance_score: 20, reason: "Weak" }, { index: 2, relevance_score: 70, reason: "Broad fit" }] }));
       if (/Write the "/.test(req.user) || /executive summary/.test(req.user) || /4 to 6 sentence/.test(req.user)) return reply("Analysis text for the section.");
       return reply("ok");
@@ -88,9 +89,11 @@ function gateway(ai: FakeAi): { deps: GatewayDeps; ledger: { balance: number; re
 
 // ---- in-memory store ----------------------------------------------------------------------------
 interface Mem {
-  report: { id: string; status: string; sections: Record<string, string>; full_report: string | null; error: string | null };
+  report: { id: string; status: string; sections: Record<string, string>; full_report: string | null; search_topics: string[]; error: string | null };
   strategy: StrategyRow;
-  run: { id: string; status: string; requested: string[]; completed: string[]; source_status: Record<string, unknown>; summary: string | null; error: string | null };
+  run: { id: string; status: string; requested: string[]; completed: string[]; source_status: Record<string, unknown>; summary: string | null; error: string | null; basis?: { reportId: string | null; topics: string[] } };
+  /** The newest finished intelligence report that has search topics. */
+  basis: { reportId: string; topics: string[] } | null;
   signals: Array<{ topic: string; source: string; relevance_score: number }>;
   competitors: { name: string; website: string | null }[];
   websiteUrl: string | null;
@@ -98,10 +101,11 @@ interface Mem {
 }
 function mem(over: Partial<Mem> = {}): Mem {
   return {
-    report: { id: "rep-1", status: "processing", sections: {}, full_report: null, error: null },
+    report: { id: "rep-1", status: "processing", sections: {}, full_report: null, search_topics: [], error: null },
     strategy: { id: "str-1", status: "processing", scope: "week", platform: "linkedin", content_type: "", source_signal_ids: ["s1"], source_signals_snapshot: [{ id: "s1", source: "Reddit", topic: "Cobots in small plants" }], sections: {}, content_calendar: [] },
     run: { id: "run-1", status: "pending", requested: ["Reddit", "YouTube", "Google Trends"], completed: [], source_status: {}, summary: null, error: null },
     signals: [],
+    basis: null,
     competitors: [],
     websiteUrl: null,
     signalRows: [{ source: "Reddit", topic: "Cobots in small plants", reason: "fits" }],
@@ -125,9 +129,13 @@ function store(m: Mem, ctx = brandCtx()): ResearchStore {
     async saveReportSection(_id, _org, key, text) {
       m.report.sections[key] = text;
     },
-    async finishReport(_id, _org, full) {
+    async finishReport(_id, _org, full, topics) {
       m.report.status = "completed";
       m.report.full_report = full;
+      m.report.search_topics = topics;
+    },
+    async latestSearchBasis() {
+      return m.basis;
     },
     async failReport(_id, _org, msg) {
       m.report.status = "failed";
@@ -162,8 +170,9 @@ function store(m: Mem, ctx = brandCtx()): ResearchStore {
     async getRunForJob() {
       return { id: m.run.id, status: m.run.status, sources_requested: m.run.requested };
     },
-    async setRunRunning() {
+    async setRunRunning(_id, _org, basis) {
       m.run.status = "running";
+      m.run.basis = basis;
     },
     async finishRun(_id, _org, r, signals) {
       m.run.status = r.status;
@@ -214,8 +223,11 @@ async function main() {
     assert.equal(m.report.status, "completed");
     assert.equal(Object.keys(m.report.sections).length, 7, "all seven sections are stored");
     assert.ok(m.report.full_report && m.report.full_report.length > 5);
-    // 4 section calls (website, competitors, seo, audience) + 1 summary
-    assert.equal(ai.calls.length, 5);
+    // 4 section calls (website, competitors, seo, audience) + 1 summary + 1 for the search topics
+    assert.equal(ai.calls.length, 6);
+    assert.deepEqual(m.report.search_topics, ["cobots for small plants", "factory automation roi"], "the report carries the topics a trend scan will search for");
+    const topicsCall = ai.calls.find((c) => /list the 6 best topics/i.test(c.user))!;
+    assert.ok(topicsCall.user.includes("<<<DATA report>>>"), "the report text is passed as delimited data");
     assert.match(m.report.sections.instagram!, /not set up|no data/i, "social sections say plainly that nothing was collected");
     assert.ok(!ai.calls.some((c) => /Instagram analysis|Facebook analysis|LinkedIn analysis/.test(c.user)), "no model call, no invented analysis for channels without data");
     const websiteCall = ai.calls.find((c) => /Website analysis/.test(c.user))!;
@@ -229,7 +241,7 @@ async function main() {
     const ai = new FakeAi();
     const h = intelligenceHandler({ store: store(m), gateway: gateway(ai).deps, model: MODEL, fetchPage: async () => "never", log: quietLog });
     await h(hctx(job("intelligence.generate")));
-    assert.equal(ai.calls.length, 2, "audience and summary only");
+    assert.equal(ai.calls.length, 3, "audience, summary and search topics only");
     assert.match(m.report.sections.website!, /no website/i);
     assert.match(m.report.sections.competitors!, /no competitors/i);
     assert.equal(m.report.status, "completed");
@@ -275,13 +287,24 @@ async function main() {
     const h = intelligenceHandler({ store: store(m), gateway: gateway(ai).deps, model: MODEL, fetchPage: async () => "Acme text", log: quietLog });
     await h(hctx(job("intelligence.generate")));
     assert.equal(m.report.sections.website, "Already done");
-    assert.equal(ai.calls.length, 2, "only audience and the summary");
+    assert.equal(ai.calls.length, 3, "only audience, the summary and the search topics");
     // a completed report is never regenerated
     const done = mem();
     done.report.status = "completed";
     const ai2 = new FakeAi();
     await intelligenceHandler({ store: store(done), gateway: gateway(ai2).deps, model: MODEL, fetchPage: async () => "", log: quietLog })(hctx(job("intelligence.generate")));
     assert.equal(ai2.calls.length, 0);
+  }
+
+  {
+    // if the search topics cannot be written the report says so, rather than finishing without them
+    const m = mem();
+    const ai = new FakeAi();
+    ai.overrides.push({ match: /best topics to search/i, respond: () => "not json" });
+    await expectAppError(intelligenceHandler({ store: store(m), gateway: gateway(ai).deps, model: MODEL, fetchPage: async () => "", log: quietLog })(hctx(job("intelligence.generate"))), /search topics/i);
+    assert.equal(m.report.status, "failed");
+    assert.match(m.report.error!, /search topics/i);
+    assert.ok(m.report.sections.audience, "the sections already written are kept");
   }
 
   // ---- STRATEGY -----------------------------------------------------------------------------------
@@ -381,6 +404,38 @@ async function main() {
     assert.deepEqual(m.signals.map((s) => s.topic), ["Cobots in small plants", "Factory automation"], "ranked best first, the weak one dropped");
     assert.ok(m.run.summary);
     assert.equal(ai.calls.length, 1, "one ranking call for all sources");
+  }
+  {
+    // a scan searches for the report's topics and records which report they came from
+    const seen: string[][] = [];
+    const spy: TrendCollector = {
+      source: "Reddit",
+      async collect({ terms }) {
+        seen.push(terms ?? []);
+        return [{ source: "Reddit", topic: "Cobots in small plants", url: "https://x.example/1", meta: {} }];
+      },
+    };
+    const one = () => mem({ run: { id: "run-1", status: "pending", requested: ["Reddit"], completed: [], source_status: {}, summary: null, error: null }, basis: { reportId: "rep-9", topics: ["cobots for small plants", "factory automation roi"] } });
+    const go = (m: Mem, input: unknown) => trendScanHandler({ store: store(m), gateway: gateway(new FakeAi()).deps, model: MODEL, collectors: new Map([["Reddit", spy]]), log: quietLog })(hctx(job("trends.scan", input)));
+
+    const m = one();
+    await go(m, {});
+    assert.deepEqual(seen.at(-1), ["cobots for small plants", "factory automation roi"], "the report's topics, in order");
+    assert.deepEqual(m.run.basis, { reportId: "rep-9", topics: ["cobots for small plants", "factory automation roi"] }, "the run records its basis");
+
+    // the customer can narrow it to some of the topics; whatever arrives is cleaned like any search text
+    const m2 = one();
+    await go(m2, { topics: ["Factory automation ROI", "site:evil.com x"] });
+    assert.deepEqual(seen.at(-1), ["Factory automation ROI", "site evil.com x"]);
+    assert.deepEqual(m2.run.basis!.topics, ["Factory automation ROI", "site evil.com x"]);
+    assert.equal(m2.run.basis!.reportId, "rep-9");
+
+    // no report with topics: the scan still works from the brand's industry and says there was no basis
+    const m3 = one();
+    m3.basis = null;
+    await go(m3, {});
+    assert.deepEqual(seen.at(-1), [], "collectors fall back to the industry");
+    assert.deepEqual(m3.run.basis, { reportId: null, topics: [] });
   }
   {
     // every source failing fails the run with a reason and costs nothing

@@ -47,6 +47,8 @@ interface TrendAlertsViewProps {
   rules: TrendRule[];
   events: TrendEvent[];
   runs: TrendWatchRun[];
+  /** The search topics of each brand's newest intelligence report, offered as keywords for a new watch. */
+  suggestedKeywordsByBrand: Record<string, string[]>;
 }
 
 export function TrendAlertsView({
@@ -56,6 +58,7 @@ export function TrendAlertsView({
   rules,
   events,
   runs,
+  suggestedKeywordsByBrand,
 }: TrendAlertsViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -427,6 +430,7 @@ export function TrendAlertsView({
         brands={brands}
         defaultBrandId={defaultBrandId}
         editingWatch={editingWatch}
+        suggestedKeywordsByBrand={suggestedKeywordsByBrand}
         onSaved={(watchId) => {
           setSelectedWatchId(watchId);
           router.refresh();

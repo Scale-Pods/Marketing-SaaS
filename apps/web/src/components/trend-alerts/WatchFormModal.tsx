@@ -20,6 +20,8 @@ interface WatchFormModalProps {
   brands: Brand[];
   defaultBrandId: string;
   editingWatch?: TrendWatch | null;
+  /** Topics from each brand's newest intelligence report: one click adds one as a keyword. */
+  suggestedKeywordsByBrand?: Record<string, string[]>;
   onSaved: (watchId: string) => void;
 }
 
@@ -131,6 +133,7 @@ export function WatchFormModal({
   brands,
   defaultBrandId,
   editingWatch,
+  suggestedKeywordsByBrand = {},
   onSaved,
 }: WatchFormModalProps) {
   const { notify } = useToast();
@@ -361,6 +364,27 @@ export function WatchFormModal({
           placeholder="Type a keyword and press Enter"
           onChange={setKeywords}
         />
+        {(() => {
+          const suggestions = (suggestedKeywordsByBrand[brandId] ?? []).filter((s) => !keywords.some((k) => k.toLowerCase() === s.toLowerCase()));
+          if (suggestions.length === 0 || keywords.length >= 10) return null;
+          return (
+            <div className="space-y-1.5" aria-label="Keyword suggestions from your Intelligence report">
+              <p className="text-xs text-muted-foreground">From your Intelligence report. Click to add:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {suggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setKeywords((prev) => (prev.length < 10 ? [...prev, s] : prev))}
+                    className="badge !normal-case transition-colors hover:bg-primary/25"
+                  >
+                    <Plus className="h-3 w-3" /> {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         <TagListInput
           id="watch-excludes"

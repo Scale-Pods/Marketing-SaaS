@@ -13,12 +13,18 @@ interface ScanModalProps {
   onClose: () => void;
   busy: boolean;
   brandName: string;
-  onStart: (sources: TrendSource[], counts: Partial<Record<TrendSource, number>>) => void;
+  /** The topics in the brand's Intelligence report: what the scan will search for. */
+  topics: string[];
+  onStart: (sources: TrendSource[], counts: Partial<Record<TrendSource, number>>, topics: string[]) => void;
 }
 
 /** The manual scan dialog: which sources to read, how many results from each, and what it will cost before anything is spent. */
-export function ScanModal({ open, onClose, busy, brandName, onStart }: ScanModalProps) {
+export function ScanModal({ open, onClose, busy, brandName, topics, onStart }: ScanModalProps) {
   const [selected, setSelected] = useState<Set<TrendSource>>(() => new Set(TREND_SOURCES));
+  // Topics the customer switched off; everything in the report is on by default.
+  const [offTopics, setOffTopics] = useState<Set<string>>(new Set());
+  const chosenTopics = topics.filter((t) => !offTopics.has(t));
+  const allSelected = selected.size === TREND_SOURCES.length;
   const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries(TREND_SOURCES.map((s) => [s, DEFAULT_TREND_COUNT])));
 
   const chosen = useMemo(() => TREND_SOURCES.filter((s) => selected.has(s)), [selected]);
@@ -32,10 +38,18 @@ export function ScanModal({ open, onClose, busy, brandName, onStart }: ScanModal
       return next;
     });
 
+  const toggleTopic = (t: string) =>
+    setOffTopics((prev) => {
+      const next = new Set(prev);
+      if (next.has(t)) next.delete(t);
+      else next.add(t);
+      return next;
+    });
+
   function start() {
     const payload: Partial<Record<TrendSource, number>> = {};
     for (const s of chosen) if (!TREND_SOURCES_WITHOUT_COUNT.includes(s)) payload[s] = counts[s];
-    onStart(chosen, payload);
+    onStart(chosen, payload, chosenTopics);
   }
 
   return (
@@ -44,6 +58,46 @@ export function ScanModal({ open, onClose, busy, brandName, onStart }: ScanModal
         <p className="text-sm text-muted-foreground">
           Choose where to look for {brandName}, and how many results to read from each before the AI ranks them by relevance.
         </p>
+
+        <section className="space-y-2" aria-label="Search topics">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">What to search for</h3>
+            <p className="text-xs text-muted-foreground">Topics from your Intelligence report. Switch off the ones you do not want this time.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {topics.map((t) => {
+              const on = !offTopics.has(t);
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleTopic(t)}
+                  className={clsx(
+                    "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                    on ? "border-primary/60 bg-primary/15 text-primary" : "border-border bg-fill-tertiary text-muted-foreground line-through",
+                  )}
+                >
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+          {chosenTopics.length === 0 && <p className="text-xs text-destructive">Keep at least one topic on.</p>}
+        </section>
+
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+          <span className="text-xs text-muted-foreground">
+            {selected.size} of {TREND_SOURCES.length} sources selected
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelected(allSelected ? new Set() : new Set(TREND_SOURCES))}
+            className="btn-ghost !px-3 !py-1.5 text-xs"
+          >
+            {allSelected ? "Clear all" : "Select all"}
+          </button>
+        </div>
 
         {SOURCE_GROUPS.map((group) => (
           <section key={group.title} className="space-y-2">
@@ -101,7 +155,7 @@ export function ScanModal({ open, onClose, busy, brandName, onStart }: ScanModal
             <Button variant="ghost" onClick={onClose} type="button">
               Cancel
             </Button>
-            <Button onClick={start} loading={busy} disabled={chosen.length === 0} type="button">
+            <Button onClick={start} loading={busy} disabled={chosen.length === 0 || chosenTopics.length === 0} type="button">
               <PlayCircle className="mr-1.5 h-4 w-4" /> Start scan
             </Button>
           </div>

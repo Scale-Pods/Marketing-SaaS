@@ -32,7 +32,9 @@ export interface ResearchStore {
 
   getReportForJob(jobId: string, orgId: string): Promise<{ id: string; status: string; sections: Record<string, string> } | null>;
   saveReportSection(reportId: string, orgId: string, key: string, text: string): Promise<void>;
-  finishReport(reportId: string, orgId: string, fullReport: string): Promise<void>;
+  finishReport(reportId: string, orgId: string, fullReport: string, searchTopics: string[]): Promise<void>;
+  /** The newest finished report of this brand that has search topics: what a trend scan is based on. */
+  latestSearchBasis(orgId: string, brandId: string): Promise<{ reportId: string; topics: string[] } | null>;
   failReport(reportId: string, orgId: string, message: string): Promise<void>;
 
   getStrategyForJob(jobId: string, orgId: string): Promise<StrategyRow | null>;
@@ -45,7 +47,8 @@ export interface ResearchStore {
   failStrategy(strategyId: string, orgId: string, message: string): Promise<void>;
 
   getRunForJob(jobId: string, orgId: string): Promise<{ id: string; status: string; sources_requested: string[] } | null>;
-  setRunRunning(runId: string, orgId: string): Promise<void>;
+  /** Marks the run as running and records what it searches for (and from which report), if anything. */
+  setRunRunning(runId: string, orgId: string, basis?: { reportId: string | null; topics: string[] }): Promise<void>;
   finishRun(runId: string, orgId: string, result: RunResult, signals: RankedSignal[]): Promise<void>;
   failRun(runId: string, orgId: string, message: string): Promise<void>;
 }
@@ -100,9 +103,24 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
       const up = await db.from("intelligence_reports").update({ sections }).eq("id", reportId).eq("org_id", orgId);
       must(up.error, "save section");
     },
-    async finishReport(reportId, orgId, fullReport) {
-      const { error } = await db.from("intelligence_reports").update({ status: "completed", full_report: fullReport, error_message: null }).eq("id", reportId).eq("org_id", orgId);
+    async finishReport(reportId, orgId, fullReport, searchTopics) {
+      const { error } = await db.from("intelligence_reports").update({ status: "completed", full_report: fullReport, search_topics: searchTopics, error_message: null }).eq("id", reportId).eq("org_id", orgId);
       must(error, "finish report");
+    },
+    async latestSearchBasis(orgId, brandId) {
+      const { data, error } = await db
+        .from("intelligence_reports")
+        .select("id, search_topics")
+        .eq("org_id", orgId)
+        .eq("brand_id", brandId)
+        .eq("status", "completed")
+        .not("search_topics", "eq", "{}")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      must(error, "load search topics");
+      const topics = (data?.search_topics ?? []) as string[];
+      return data && topics.length > 0 ? { reportId: data.id as string, topics } : null;
     },
     async failReport(reportId, orgId, message) {
       const { error } = await db.from("intelligence_reports").update({ status: "failed", error_message: message.slice(0, 1000) }).eq("id", reportId).eq("org_id", orgId);
@@ -163,8 +181,12 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
       must(error, "load run");
       return data ? { id: data.id as string, status: data.status as string, sources_requested: (data.sources_requested ?? []) as string[] } : null;
     },
-    async setRunRunning(runId, orgId) {
-      const { error } = await db.from("trend_runs").update({ status: "running" }).eq("id", runId).eq("org_id", orgId);
+    async setRunRunning(runId, orgId, basis) {
+      const { error } = await db
+        .from("trend_runs")
+        .update({ status: "running", ...(basis ? { search_topics: basis.topics, intelligence_report_id: basis.reportId } : {}) })
+        .eq("id", runId)
+        .eq("org_id", orgId);
       must(error, "start run");
     },
     async finishRun(runId, orgId, result, signals) {

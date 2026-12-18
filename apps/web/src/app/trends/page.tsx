@@ -29,6 +29,19 @@ export default async function TrendsPage() {
     for (const r of (rows ?? []) as { run_id: string }[]) signalCountByRun[r.run_id] = (signalCountByRun[r.run_id] ?? 0) + 1;
   }
 
+  // The chain is Business, Intelligence, Trends: each brand's newest finished report says what a scan searches for.
+  const { data: reportRows } = await supabase
+    .from("intelligence_reports")
+    .select("id, brand_id, search_topics, created_at")
+    .eq("org_id", org.id)
+    .eq("status", "completed")
+    .order("created_at", { ascending: false })
+    .limit(30);
+  const reportByBrand: Record<string, { id: string; createdAt: string; topics: string[] }> = {};
+  for (const r of (reportRows ?? []) as { id: string; brand_id: string; search_topics: string[] | null; created_at: string }[]) {
+    if (!reportByBrand[r.brand_id]) reportByBrand[r.brand_id] = { id: r.id, createdAt: r.created_at, topics: r.search_topics ?? [] };
+  }
+
   return (
     <AppShell
       currentOrg={org}
@@ -40,7 +53,7 @@ export default async function TrendsPage() {
       userRole={ctx.role}
       features={ctx.features}
     >
-      <TrendsView brands={brands} defaultBrandId={brand?.id ?? brands[0]?.id ?? null} runs={runs} signalCountByRun={signalCountByRun} />
+      <TrendsView brands={brands} defaultBrandId={brand?.id ?? brands[0]?.id ?? null} runs={runs} signalCountByRun={signalCountByRun} reportByBrand={reportByBrand} />
     </AppShell>
   );
 }

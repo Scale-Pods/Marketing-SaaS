@@ -3,8 +3,11 @@ import {
   INTELLIGENCE_SECTIONS,
   buildIntelligenceSectionPrompt,
   buildIntelligenceSummaryPrompt,
+  buildSearchTopicsPrompt,
   findUnapprovedStatistics,
+  generateJson,
   generateText,
+  validateSearchTopics,
   type Evidence,
   type GatewayDeps,
   type IntelligenceKey,
@@ -113,7 +116,23 @@ export function intelligenceHandler(d: Deps): Handler {
       // The summary only uses sections the model actually wrote.
       const written = Object.fromEntries(Object.entries(sections).filter(([, v]) => !v.startsWith(NO_ANALYSIS)));
       const summary = await ai("summary", buildIntelligenceSummaryPrompt(ctx, written as Partial<Record<IntelligenceKey, string>>));
-      await d.store.finishReport(report.id, job.org_id, summary);
+
+      // What a trend scan will search for, written once, from the summary. Without it the next step in the chain (Trends)
+      // has nothing to be based on, so a failure here fails the report (it says why) instead of finishing without it.
+      let topics: string[];
+      try {
+        const p = buildSearchTopicsPrompt(ctx, summary);
+        topics = (
+          await generateJson(d.gateway, {
+            orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "topics"), model: d.model, system: p.system, user: p.user, maxOutputTokens: 400,
+            validate: (v) => validateSearchTopics(v),
+          })
+        ).data;
+      } catch (e) {
+        const why = e instanceof AppError ? e.message : "The model's answer could not be used.";
+        throw new AppError("PROVIDER_ERROR", `All sections were written, but the search topics for Trends could not be created. ${why} Run the report again to finish it.`, 502);
+      }
+      await d.store.finishReport(report.id, job.org_id, summary, topics);
       await heartbeat({ percent: 100, label: "Done" });
       return { output: { reportId: report.id, sections: Object.keys(sections).length } };
     } catch (e) {

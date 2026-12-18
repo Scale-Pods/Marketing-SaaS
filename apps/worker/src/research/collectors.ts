@@ -9,7 +9,11 @@ export interface TrendCollector {
   readonly source: string;
   /** What fetching `count` items will cost us. Absent for free sources. */
   estimateUsd?(count: number): number;
-  collect(args: { ctx: BrandContext; count: number; charge?: ChargeSource }): Promise<RawTrendItem[]>;
+  /**
+   * `terms` are what to search for, most important first (from the intelligence report). Without them a source falls back to
+   * the brand's industry, and says so if there is none.
+   */
+  collect(args: { ctx: BrandContext; count: number; charge?: ChargeSource; terms?: string[] }): Promise<RawTrendItem[]>;
 }
 
 /** The sources the scan supports (same list the database accepts). */
