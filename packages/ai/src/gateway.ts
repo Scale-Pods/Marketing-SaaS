@@ -143,7 +143,7 @@ async function billed<T extends { text: string }>(
         throw e;
       }
     }
-    throw new AppError("PROVIDER_ERROR", "The AI service did not respond. Nothing was charged. Please try again.", 502, { status: last?.status ?? null });
+    throw new AppError("PROVIDER_ERROR", "The AI service did not respond. Nothing was charged. Please try again.", 502, { status: last?.status ?? null, reason: last?.message ?? null });
   };
 
   let result: T;

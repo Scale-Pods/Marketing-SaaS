@@ -73,7 +73,7 @@ async function main() {
   {
     const store = new MemStore(item());
     const g = gateway(() => ({ title: "Changeovers, faster", body: "Shorter. Our robots cut changeover time by 5 hours per week. Now 300% faster.", hashtags: ["robots", "#factory"], cta: "Book a demo" }));
-    const r = await contentReviseHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "make it shorter" }));
+    const r = await contentReviseHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "make it shorter" }));
     assert.equal(store.applied.length, 1, "the revision is applied once");
     assert.equal(store.applied[0]!.actor, "user-1");
     assert.equal(store.applied[0]!.note, "make it shorter");
@@ -88,7 +88,7 @@ async function main() {
   {
     const store = new MemStore(item());
     const g = gateway(() => ({}));
-    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "   " })), /what should change/);
+    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "   " })), /what should change/);
     assert.deepEqual(g.log, [], "no credits touched");
     assert.equal(store.applied.length, 0);
   }
@@ -97,7 +97,7 @@ async function main() {
   for (const status of ["in_review", "approved", "published"]) {
     const store = new MemStore(item({ status }));
     const g = gateway(() => ({}));
-    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" })), /in review or already approved/);
+    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" })), /in review or already approved/);
     assert.deepEqual(g.log, [], `no credits touched for ${status}`);
   }
 
@@ -105,7 +105,7 @@ async function main() {
   {
     const store = new MemStore(item({ org_id: OTHER_ORG }));
     const g = gateway(() => ({}));
-    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" })), /not found/);
+    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" })), /not found/);
     assert.deepEqual(g.log, []);
   }
 
@@ -113,7 +113,7 @@ async function main() {
   {
     const store = new MemStore(item());
     const g = gateway(() => ({ title: "x", body: "", hashtags: [], cta: "" }));
-    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" })));
+    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" })));
     assert.ok(g.log.includes("release"), "nothing charged for a failed revision");
     assert.equal(store.applied.length, 0);
   }
@@ -122,7 +122,7 @@ async function main() {
   {
     const store = new MemStore(item());
     const g = gateway(() => ({}));
-    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({})), /no post to revise/);
+    await assert.rejects(contentReviseHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({})), /no post to revise/);
   }
 
   console.log("review revision tests passed");

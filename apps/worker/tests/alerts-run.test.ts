@@ -189,7 +189,7 @@ function build(m: Mem, ai: Ai, collectors: WatchCollector[], posts: { url: strin
   const handler = alertsRunHandler({
     store: store(m, existing),
     metered: meteredDeps.deps,
-    textModel: "gpt-4o-mini",
+    textModel: "gpt-6-luna",
     embedModel: "text-embedding-3-small",
     collectors: new Map(collectors.map((c) => [c.source, c])),
     post: async (url, body) => {
@@ -374,7 +374,7 @@ async function main() {
     const h2 = alertsRunHandler({
       store: store(m2),
       metered: meteredDeps.deps,
-      textModel: "gpt-4o-mini",
+      textModel: "gpt-6-luna",
       embedModel: "text-embedding-3-small",
       collectors: new Map([["Google News", collector("Google News", [m1("verge", "OpenAI ships a faster image model")])]]),
       post: async () => {
@@ -459,7 +459,7 @@ async function main() {
     poor.deps.ledger.reserve = async () => {
       throw new Error("INSUFFICIENT_CREDITS: balance 0 is below the 17 needed");
     };
-    const h4 = alertsRunHandler({ store: store(m4), metered: poor.deps, textModel: "gpt-4o-mini", embedModel: "text-embedding-3-small", collectors: new Map([["Reddit", paid([], undefined, ran)]]), post: async () => ({ ok: true, status: 200 }), now: () => NOW, log: quietLog });
+    const h4 = alertsRunHandler({ store: store(m4), metered: poor.deps, textModel: "gpt-6-luna", embedModel: "text-embedding-3-small", collectors: new Map([["Reddit", paid([], undefined, ran)]]), post: async () => ({ ok: true, status: 200 }), now: () => NOW, log: quietLog });
     await assert.rejects(h4(hctx), (e: unknown) => e instanceof AppError && e.code === "INSUFFICIENT_CREDITS");
     assert.deepEqual(ran, []);
     assert.equal(m4.finished?.status, "failed");

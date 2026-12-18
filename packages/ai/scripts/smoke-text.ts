@@ -22,7 +22,7 @@ async function main() {
   const usage: UsageRecord[] = [];
 
   const runs: Array<[string, string | undefined, () => ReturnType<typeof openAiTextProvider>]> = [
-    ["gpt-4o-mini", openai, () => openAiTextProvider(openai!)],
+    ["gpt-6-luna", openai, () => openAiTextProvider(openai!)],
     ["gemini-3.1-flash-lite", google, () => googleTextProvider(google!)],
   ];
 

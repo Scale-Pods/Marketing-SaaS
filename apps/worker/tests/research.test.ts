@@ -198,7 +198,7 @@ function store(m: Mem, ctx = brandCtx()): ResearchStore {
 const job = (kind: string, input: unknown = {}): JobRow => ({ id: "11111111-1111-4111-8111-111111111111", org_id: "org-1", brand_id: "brand-1", kind, status: "running", input_ref: input, created_by: "user-1" });
 const hctx = (j: JobRow): HandlerContext => ({ job: j, heartbeat: async () => {} });
 const NOW = () => new Date("2026-12-01T09:00:00.000Z");
-const MODEL = "gpt-4o-mini";
+const MODEL = "gpt-6-luna";
 async function expectAppError(p: Promise<unknown>, match?: RegExp) {
   try {
     await p;

@@ -10,7 +10,7 @@ import {
   validateStudioBrief,
   ProviderFailure,
   openAiImageProvider,
-  currentImageModel,
+  currentModel,
   imageModels,
   DEFAULT_IMAGE_MODEL,
   type CreditLedger,
@@ -186,9 +186,9 @@ async function main() {
 // ---- OpenAI retired the older picture models, so saved jobs must keep working -----------------
 assert.equal(DEFAULT_IMAGE_MODEL, "gpt-image-2.6-flare");
 assert.ok(!imageModels().some((m) => m.id === "gpt-image-1" || m.id === "gpt-image-1-mini"), "retired models are not offered");
-assert.equal(currentImageModel("gpt-image-1-mini"), "gpt-image-2.6-flare");
-assert.equal(currentImageModel("gpt-image-1"), "gpt-image-2.6-sunburst");
-assert.equal(currentImageModel("gemini-2.5-flash-image"), "gemini-2.5-flash-image");
+assert.equal(currentModel("gpt-image-1-mini"), "gpt-image-2.6-flare");
+assert.equal(currentModel("gpt-image-1"), "gpt-image-2.6-sunburst");
+assert.equal(currentModel("gemini-2.5-flash-image"), "gemini-2.5-flash-image");
 
 const reply = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
 const request = { model: "gpt-image-2.6-flare", prompt: "a", aspectRatio: "1:1" };

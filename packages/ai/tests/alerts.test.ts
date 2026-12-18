@@ -67,7 +67,7 @@ function deps(opts: { balance?: number; text?: Array<string | ProviderFailure>; 
   };
   return { d, s, usage, textCalls };
 }
-const args = { orgId: "o", userId: "u", jobId: "11111111-1111-4111-8111-111111111111", estimateUsd: 0.01, uses: { text: "gpt-4o-mini", embed: "text-embedding-3-small" } };
+const args = { orgId: "o", userId: "u", jobId: "11111111-1111-4111-8111-111111111111", estimateUsd: 0.01, uses: { text: "gpt-6-luna", embed: "text-embedding-3-small" } };
 
 async function expectApp(p: Promise<unknown>, code: string) {
   try {

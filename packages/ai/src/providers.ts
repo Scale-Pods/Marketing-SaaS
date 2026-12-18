@@ -1,8 +1,8 @@
 import { ProviderFailure, type Embedder, type TextProvider, type TextRequest, type TextResponse } from "./ports";
 
 function failure(provider: string, status: number, body: string): ProviderFailure {
-  // Keep the message short and free of anything that could contain a key or the prompt.
-  const snippet = body.replace(/\s+/g, " ").slice(0, 160);
+  // Short, with anything that looks like a key removed: this text goes into the worker log.
+  const snippet = body.replace(/(sk-|AIza)[A-Za-z0-9_*.-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 160);
   return new ProviderFailure(`${provider} returned ${status}: ${snippet}`, status, status === 429 || status >= 500);
 }
 
@@ -21,6 +21,8 @@ export function openAiTextProvider(apiKey: string, fetchImpl: typeof fetch = fet
               { role: "user", content: req.user },
             ],
             max_completion_tokens: req.maxOutputTokens,
+            // GPT-6 reasons by default, and hidden reasoning is billed and counts against the limit above.
+            ...(req.model.startsWith("gpt-6") ? { reasoning_effort: "none" } : {}),
             ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
             ...(req.jsonMode ? { response_format: { type: "json_object" } } : {}),
           }),

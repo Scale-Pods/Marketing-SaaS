@@ -116,7 +116,7 @@ async function main() {
   {
     const store = new MemStore(row());
     const g = gateway({ caption: "We grew 300% last year. Swipe for the steps.", hashtags: ["coffee"], slides: [{ ...outline[0], headline: "Brew 3x better" }, outline[1], outline[2]] });
-    const r = await carouselOutlineHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(job());
+    const r = await carouselOutlineHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(job());
     assert.equal(store.r.status, "draft_ready");
     assert.equal((store.r.outline[0] as { headline: string }).headline, "Brew better", "an invented multiplier is removed from the headline");
     assert.deepEqual(store.copy, { body: "Swipe for the steps.", hashtags: ["#coffee"] }, "an invented figure is cut from the caption");
@@ -126,7 +126,7 @@ async function main() {
   {
     const store = new MemStore(row());
     const g = gateway({ slides: [outline[1], outline[0], outline[2]] });
-    await assert.rejects(carouselOutlineHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(job()));
+    await assert.rejects(carouselOutlineHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(job()));
     assert.equal(store.r.status, "failed", "an unusable outline fails the row with a reason");
     assert.ok(store.failed);
     assert.ok(g.log.includes("release"), "and nothing is charged");

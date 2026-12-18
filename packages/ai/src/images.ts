@@ -1,7 +1,7 @@
 import { AppError, COST_CAPS } from "@growth-os/shared";
 import { costUsd, usdToCredits, type CostSource } from "./costs";
 import { mapReserveError } from "./gateway";
-import { currentImageModel, getModel } from "./models";
+import { currentModel, getModel } from "./models";
 import { ProviderFailure, type CreditLedger, type Moderator, type UsageRecorder } from "./ports";
 
 export interface ImageBytes {
@@ -53,7 +53,7 @@ export function imageUnits(model: string, aspectRatio: string): number {
 
 /** The estimate shown before generating: the same numbers the job reserves. */
 export async function estimateImages(costs: CostSource, a: { model: string; aspectRatio: string; count: number }): Promise<{ usd: number; credits: number }> {
-  const model = currentImageModel(a.model);
+  const model = currentModel(a.model);
   const row = await costs.get(model);
   const usd = costUsd(row, imageUnits(model, a.aspectRatio) * a.count);
   return { usd, credits: usdToCredits(usd) };
@@ -87,7 +87,7 @@ export async function runImages<T>(
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   if (a.maxImages < 1 || a.maxImages > 8) throw new AppError("VALIDATION_ERROR", "Choose between 1 and 8 images.", 400);
 
-  const model = currentImageModel(a.model);
+  const model = currentModel(a.model);
   const row = await d.costs.get(model);
   const perImage = imageUnits(model, a.aspectRatio);
   const estimateUsd = costUsd(row, perImage * a.maxImages);

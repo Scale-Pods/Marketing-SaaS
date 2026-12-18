@@ -149,7 +149,7 @@ async function main() {
       providerFor: () => ({ generate: async () => ({ text: JSON.stringify(reply), inputTokens: 500, outputTokens: 500 }) }),
       sleep: async () => {},
     };
-    const r = await videoStoryboardHandler({ store, gateway: g, model: "gpt-4o-mini", log: quietLog })(ctxFor({ kind: "video.storyboard", input_ref: { shot_count: 3, seconds: 4 } }));
+    const r = await videoStoryboardHandler({ store, gateway: g, model: "gpt-6-luna", log: quietLog })(ctxFor({ kind: "video.storyboard", input_ref: { shot_count: 3, seconds: 4 } }));
     assert.equal(store.row.status, "draft_ready");
     assert.equal(store.saved.shots!.length, 3);
     const type = getVideoType("problem-fix")!;
@@ -172,7 +172,7 @@ async function main() {
       providerFor: () => ({ generate: async () => ({ text: JSON.stringify(bad), inputTokens: 100, outputTokens: 100 }) }),
       sleep: async () => {},
     };
-    await assert.rejects(videoStoryboardHandler({ store, gateway: g, model: "gpt-4o-mini", log: quietLog })(ctxFor({ kind: "video.storyboard", input_ref: { shot_count: 1, seconds: 4 } })));
+    await assert.rejects(videoStoryboardHandler({ store, gateway: g, model: "gpt-6-luna", log: quietLog })(ctxFor({ kind: "video.storyboard", input_ref: { shot_count: 1, seconds: 4 } })));
     assert.equal(store.row.status, "failed");
     assert.ok(log.includes("release"));
   }

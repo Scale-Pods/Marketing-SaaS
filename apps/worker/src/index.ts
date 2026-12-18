@@ -32,6 +32,7 @@ import { supabaseAnalyticsStore } from "./analytics-store";
 import { supabaseCommentStore, supabaseCredentialStore } from "@growth-os/db";
 import { sendLeadDm, syncAutomationComments } from "./comments";
 import { supabaseCommentsStore } from "./comments-store";
+import { currentModel } from "@growth-os/ai";
 import { buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
 import { alertsRunHandler } from "./alerts/run";
 import { runDigest } from "./alerts/digest";
@@ -122,7 +123,8 @@ async function main() {
   /** Handlers by queue. Later phases add theirs here; a queue without a handler is not consumed. */
   const gateway = buildGatewayDeps(db, process.env);
   const research = supabaseResearchStore(db);
-  const model = process.env.AI_DEFAULT_TEXT_MODEL || DEFAULT_TEXT_MODEL;
+  // A server setting may still name a model that is being shut down.
+  const model = currentModel(process.env.AI_DEFAULT_TEXT_MODEL || DEFAULT_TEXT_MODEL);
   const researchDeps = { store: research, gateway, model, now: () => new Date(), log };
   // Few connections on purpose: the database gateway allows 15 clients in total, shared by every worker copy (two run
   // side by side during a deploy) and the web app. PGBOSS_MAX_CONNECTIONS can raise it on a bigger database plan.

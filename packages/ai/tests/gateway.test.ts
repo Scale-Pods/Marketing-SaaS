@@ -6,6 +6,9 @@ import {
   wrapUntrusted,
   mapReserveError,
   ProviderFailure,
+  openAiTextProvider,
+  currentModel,
+  getModel,
   type CreditLedger,
   type UsageRecord,
   type TextProvider,
@@ -264,6 +267,33 @@ async function main() {
     assert.equal(state.balance, 1000);
   }
 
+  // gpt-4o-mini shuts down on 2027-01-14: the default, and a server setting still naming it, use the replacement
+  {
+    assert.equal(currentModel("gpt-4o-mini"), "gpt-6-luna");
+    assert.equal(currentModel("gemini-3.8-flash"), "gemini-3.8-flash");
+    assert.equal(getModel("gpt-6-luna").capability, "text");
+    const bodies: Record<string, unknown>[] = [];
+    const fake = (async (_u: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 3, completion_tokens: 1 } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const request = { system: "s", user: "u", maxOutputTokens: 50 };
+    await openAiTextProvider("k", fake).generate({ ...request, model: "gpt-6-luna" });
+    await openAiTextProvider("k", fake).generate({ ...request, model: "gpt-4.1-mini" });
+    assert.equal(bodies[0]!.reasoning_effort, "none", "without this the answer budget is spent on hidden reasoning");
+    assert.equal(bodies[0]!.max_completion_tokens, 50);
+    assert.ok(!("reasoning_effort" in bodies[1]!), "older models do not take the setting");
+  }
+  // A refused call keeps what the service said for the log, without any key
+  {
+    const refused = (async () => new Response("Unsupported parameter. key sk-proj-abc123XYZ", { status: 400 })) as unknown as typeof fetch;
+    const failed = await openAiTextProvider("k", refused)
+      .generate({ system: "s", user: "u", model: "gpt-6-luna", maxOutputTokens: 5 })
+      .then(() => null, (e: unknown) => e as Error);
+    assert.ok(failed);
+    assert.match(failed.message, /400: Unsupported parameter/);
+    assert.ok(!failed.message.includes("abc123"), "keys are removed");
+  }
   console.log("✓ ai gateway tests PASSED");
 }
 

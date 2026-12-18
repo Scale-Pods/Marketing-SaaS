@@ -19,7 +19,7 @@ export interface ModelInfo {
 export const MODELS: readonly ModelInfo[] = [
   { id: "gemini-3.1-flash-lite", provider: "google", capability: "text", label: "Gemini 3.1 Flash-Lite" },
   { id: "gemini-3.8-flash", provider: "google", capability: "text", label: "Gemini 3.8 Flash" },
-  { id: "gpt-4o-mini", provider: "openai", capability: "text", label: "GPT-4o mini" },
+  { id: "gpt-6-luna", provider: "openai", capability: "text", label: "GPT-6 Luna" },
   { id: "text-embedding-3-small", provider: "openai", capability: "text", label: "OpenAI embeddings (small)" },
   // Image models: one image per call; variants are separate calls. Every ratio is cropped to exact size by the worker.
   {
@@ -67,16 +67,18 @@ export const MODELS: readonly ModelInfo[] = [
 export const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-flare";
 
 /**
- * Image models their maker has shut down, with what replaces them. Saved jobs and batches still name the old id,
- * so it is swapped here: "Try again" keeps working. (OpenAI: gpt-image-1 on 2026-10-23, -1-mini on 2026-12-01.)
+ * Models their maker has shut down or is shutting down, with what replaces them. Saved jobs, batches and server
+ * settings may still name the old id, so it is swapped here. (OpenAI: gpt-image-1 on 2026-10-23, gpt-image-1-mini
+ * on 2026-12-01, gpt-4o-mini on 2027-01-14.)
  */
-const RETIRED_IMAGE_MODELS: Record<string, string> = {
+const RETIRED_MODELS: Record<string, string> = {
   "gpt-image-1-mini": "gpt-image-2.6-flare",
   "gpt-image-1": "gpt-image-2.6-sunburst",
+  "gpt-4o-mini": "gpt-6-luna",
 };
 
-export function currentImageModel(id: string): string {
-  return RETIRED_IMAGE_MODELS[id] ?? id;
+export function currentModel(id: string): string {
+  return RETIRED_MODELS[id] ?? id;
 }
 
 export function imageModels(): ModelInfo[] {

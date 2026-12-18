@@ -194,7 +194,7 @@ async function main() {
   {
     const store = new MemStore(studioRow());
     const g = textGateway(() => ({ hook: "Changeovers in minutes. 300% faster.", body: "Our robots cut changeover time by 5 hours per week.", hashtags: ["robots"], cta: "Book a demo", subject: SUBJECT, poster_line: "", slides: [] }));
-    const r = await studioBriefHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({}));
+    const r = await studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
     const row = store.row();
     assert.equal(row.status, "draft_ready");
     assert.ok(row.image_prompt!.startsWith(SUBJECT), "the subject leads the image prompt");
@@ -209,7 +209,7 @@ async function main() {
   {
     const store = new MemStore(studioRow({ style_id: "typographic-poster" }));
     const g = textGateway(() => ({ hook: "Faster", body: "b", hashtags: [], cta: "", subject: SUBJECT, poster_line: "10x faster changeovers", slides: [] }));
-    await studioBriefHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({}));
+    await studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
     assert.ok(!store.row().poster_line, "the poster line with 10x is not used");
     assert.match(store.row().image_prompt!, /Use no words at all/);
   }
@@ -218,7 +218,7 @@ async function main() {
   {
     const store = new MemStore(studioRow());
     const g = textGateway(() => ({ hook: "x", body: "y", hashtags: [], cta: "", subject: "The Acme logo on a wall.", poster_line: "", slides: [] }));
-    await assert.rejects(studioBriefHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({})));
+    await assert.rejects(studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({})));
     assert.equal(store.row().status, "failed");
     assert.ok(store.row().error_message);
     assert.ok(g.log.includes("release"), "nothing charged for a failed brief");
@@ -228,7 +228,7 @@ async function main() {
   {
     const store = new MemStore(studioRow({ status: "draft_ready" }));
     const g = textGateway(() => ({}));
-    const r = await studioBriefHandler({ store, gateway: g.d, model: "gpt-4o-mini", log: quietLog })(ctxFor({}));
+    const r = await studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
     assert.deepEqual(r.output, { studioJobId: "studio-1", skipped: true });
     assert.equal(g.log.length, 0);
   }
@@ -337,19 +337,19 @@ async function main() {
   {
     const store = new MemStore(studioRow({ auto_mode: "images", batch_id: "batch-1" }));
     const c = chainSpy();
-    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-6-luna", log: quietLog, chain: c.chain })(ctxFor({}));
     assert.deepEqual(c.calls, ["generate:studio-1"], "an images batch item starts its picture after the brief");
   }
   {
     const store = new MemStore(studioRow({ auto_mode: "caption", batch_id: "batch-1" }));
     const c = chainSpy();
-    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-6-luna", log: quietLog, chain: c.chain })(ctxFor({}));
     assert.deepEqual(c.calls, ["save:studio-1"], "a captions-only item is saved straight after the brief");
   }
   {
     const store = new MemStore(studioRow({ auto_mode: "images", batch_id: "batch-1" }));
     const c = chainSpy(true);
-    const r = await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    const r = await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-6-luna", log: quietLog, chain: c.chain })(ctxFor({}));
     assert.equal(store.row().status, "draft_ready", "the brief is kept when the picture cannot start");
     assert.ok((r.costCredits ?? 0) >= 1);
     assert.match(store.notes[0]!, /caption is ready but the picture was not started: You do not have enough credits/);
@@ -357,7 +357,7 @@ async function main() {
   {
     const store = new MemStore(studioRow());
     const c = chainSpy();
-    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-4o-mini", log: quietLog, chain: c.chain })(ctxFor({}));
+    await studioBriefHandler({ store, gateway: textGateway(briefReply).d, model: "gpt-6-luna", log: quietLog, chain: c.chain })(ctxFor({}));
     assert.deepEqual(c.calls, [], "a normal studio job is never chained");
   }
   {

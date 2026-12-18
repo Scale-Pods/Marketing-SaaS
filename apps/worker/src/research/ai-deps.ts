@@ -15,7 +15,7 @@ import {
 } from "@growth-os/ai";
 
 /** Default text model for research jobs. A model with a price row in ai_cost_table. */
-export const DEFAULT_TEXT_MODEL = "gpt-4o-mini";
+export const DEFAULT_TEXT_MODEL = "gpt-6-luna";
 
 /**
  * The AI gateway wired to the real ledger, usage table, price table and providers.
