@@ -5,7 +5,7 @@ alter table public.social_connect_states
 drop function if exists public.consume_connect_state(text);
 
 create function public.consume_connect_state(p_hash text)
-returns table (org_id uuid, brand_id uuid, user_id uuid, code_verifier text)
+returns table (org_id uuid, brand_id uuid, user_id uuid, platform text, code_verifier text)
 language sql
 security definer
 set search_path = ''
@@ -13,7 +13,7 @@ as $$
   update public.social_connect_states s
      set used_at = now()
    where s.state_hash = p_hash and s.used_at is null and s.expires_at > now()
-  returning s.org_id, s.brand_id, s.user_id, s.code_verifier;
+  returning s.org_id, s.brand_id, s.user_id, s.platform, s.code_verifier;
 $$;
 
 alter function public.consume_connect_state(text) owner to postgres;
