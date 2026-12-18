@@ -20,9 +20,9 @@ export interface TokenSet {
 /** One platform's direct API. The direct provider adds the shared parts: tokens, refresh, error handling. */
 export interface PlatformAdapter {
   readonly platform: SocialPlatform;
-  connectUrl(a: { state: string; redirectUri: string }): string;
+  connectUrl(a: { state: string; redirectUri: string; codeChallenge?: string }): string;
   /** Swap the code for a login and say which account it belongs to. */
-  connect(a: { code: string; redirectUri: string }): Promise<{ account: Omit<ProviderAccount, "credentials">; tokens: TokenSet }>;
+  connect(a: { code: string; redirectUri: string; codeVerifier?: string }): Promise<{ account: Omit<ProviderAccount, "credentials">; tokens: TokenSet }>;
   /** Only for platforms that issue refresh tokens. A rejected refresh token must throw `socialError("AUTH_EXPIRED")`. */
   refresh?(refreshToken: string): Promise<TokenSet>;
   publish(a: { accessToken: string; providerAccountId: string; req: PublishRequest }): Promise<PublishResult>;

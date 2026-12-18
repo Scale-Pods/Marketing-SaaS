@@ -3,6 +3,7 @@ import { DirectSocialProvider } from "./direct/provider";
 import { linkedinAdapter } from "./direct/linkedin";
 import { youtubeAdapter } from "./direct/youtube";
 import { DEFAULT_META_GRAPH_VERSION, facebookAdapter, instagramAdapter } from "./direct/meta";
+import { xAdapter } from "./direct/x";
 import type { CredentialStore, FetchLike, PlatformAdapter } from "./direct/types";
 import type { SocialProvider } from "./types";
 
@@ -12,6 +13,7 @@ export { FakeSocialProvider } from "./fake";
 export { DirectSocialProvider } from "./direct/provider";
 export { linkedinAdapter } from "./direct/linkedin";
 export { youtubeAdapter } from "./direct/youtube";
+export { xAdapter } from "./direct/x";
 export {
   DEFAULT_META_GRAPH_VERSION,
   checkMetaTokenHealth,
@@ -39,6 +41,8 @@ export interface SocialEnv {
   META_CONFIG_ID?: string;
   META_CONFIG_ID_INSTAGRAM?: string;
   META_GRAPH_VERSION?: string;
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
 }
 
 export interface SocialDeps {
@@ -67,6 +71,9 @@ export function directAdapters(env: SocialEnv, deps: SocialDeps = {}): PlatformA
   }
   if (env.META_APP_ID && env.META_APP_SECRET && env.META_CONFIG_ID_INSTAGRAM) {
     out.push(instagramAdapter({ appId: env.META_APP_ID, appSecret: env.META_APP_SECRET, configId: env.META_CONFIG_ID_INSTAGRAM, graphVersion: metaVersion, fetch: fetchFn }));
+  }
+  if (env.X_CLIENT_ID && env.X_CLIENT_SECRET) {
+    out.push(xAdapter({ clientId: env.X_CLIENT_ID, clientSecret: env.X_CLIENT_SECRET, fetch: fetchFn }));
   }
   return out;
 }

@@ -54,8 +54,11 @@ export async function GET(req: NextRequest) {
   const platform = SOCIAL_PLATFORMS.find((p) => p === row.platform);
   if (!platform) return back(req, "error=invalid_state");
 
-  // The customer pressed Cancel (or the platform refused): the state is used up either way.
-  if (platformError) return back(req, "error=cancelled");
+  // The customer pressed Cancel (or the platform refused): surface distinct error codes.
+  if (platformError) {
+    const safeCode = /^[a-z0-9_]{1,40}$/i.test(platformError) ? platformError : "cancelled";
+    return back(req, `error=${encodeURIComponent(safeCode)}`);
+  }
 
   // Re-check at the moment of return: still an owner/admin of that workspace, and two-factor done.
   const { data: role } = await supabase.rpc("my_role", { p_org: row.org_id });
@@ -76,7 +79,13 @@ export async function GET(req: NextRequest) {
   }
   let accounts;
   try {
-    accounts = await socialProvider().accountsFromCallback({ params, brandId: row.brand_id, platform: platform as SocialPlatform, redirectUri });
+    accounts = await socialProvider().accountsFromCallback({
+      params,
+      brandId: row.brand_id,
+      platform: platform as SocialPlatform,
+      redirectUri,
+      codeVerifier: (row as { code_verifier?: string | null }).code_verifier ?? undefined,
+    });
   } catch (e) {
     // SocialError text is fixed wording (never a response body), so it is safe to log.
     log.error("provider callback failed", { org_id: row.org_id, platform, error: e instanceof Error ? e.message : String(e) });
