@@ -8,7 +8,8 @@ export interface DashboardDay {
 export interface DashboardActivity {
   id: string;
   title: string;
-  platform: string;
+  /** Content written for no particular platform (and not yet posted) has none. */
+  platform: string | null;
   status: string;
 }
 

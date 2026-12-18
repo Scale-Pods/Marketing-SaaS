@@ -57,6 +57,18 @@ async function loadDashboard({ supabase, org, brand }: Ctx): Promise<{ data: Das
     week.find((d) => d.key === p.scheduled_for.slice(0, 10))?.items.push({ title: p.caption || "Untitled post", platform: platformOf.get(p.social_account_id) ?? "linkedin" });
   }
 
+  // A post written without a platform still went somewhere: take it from the channel it was sent to.
+  const latest = rows<{ id: string; title: string | null; platform: string | null; status: string }>(recent);
+  const unplaced = latest.filter((r) => !r.platform).map((r) => r.id);
+  const sentTo = new Map<string, string>();
+  if (unplaced.length > 0) {
+    const res = await posts("content_item_id, social_account_id").in("content_item_id", unplaced);
+    for (const p of rows<{ content_item_id: string; social_account_id: string }>(res)) {
+      const platform = platformOf.get(p.social_account_id);
+      if (platform) sentTo.set(p.content_item_id, platform);
+    }
+  }
+
   return {
     hasActivity: (activity.count ?? 0) > 0,
     data: {
@@ -65,7 +77,7 @@ async function loadDashboard({ supabase, org, brand }: Ctx): Promise<{ data: Das
       publishedThisMonth: published.count ?? 0,
       totalEngagement: rows<{ engagement: number | null }>(engagement).reduce((sum, r) => sum + (r.engagement ?? 0), 0),
       week,
-      recent: rows<{ id: string; title: string | null; platform: string; status: string }>(recent).map((r) => ({ ...r, title: r.title || "Untitled post" })),
+      recent: latest.map((r) => ({ ...r, title: r.title || "Untitled post", platform: r.platform ?? sentTo.get(r.id) ?? null })),
       live: [...new Set(channels.filter((a) => a.status === "active").map((a) => family(a.platform)))],
     },
   };

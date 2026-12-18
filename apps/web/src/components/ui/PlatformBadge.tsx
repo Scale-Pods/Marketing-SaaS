@@ -4,7 +4,8 @@ import { clsx } from "clsx";
 export type SocialPlatform = "instagram" | "facebook" | "linkedin" | "youtube" | "x";
 
 interface PlatformBadgeProps {
-  platform: SocialPlatform | string;
+  /** Missing for content that was not written for one platform: no badge is shown. */
+  platform: SocialPlatform | string | null | undefined;
   size?: "sm" | "md";
   className?: string;
 }
@@ -67,6 +68,7 @@ function lookup(platform: string) {
 
 /** Solid brand-colour pill with the platform's glyph. An unknown platform gets a neutral pill with its own name. */
 export function PlatformBadge({ platform, size = "sm", className }: PlatformBadgeProps) {
+  if (!platform) return null;
   const found = lookup(platform);
   const known = found?.meta;
   const meta = known ?? { bg: "var(--fill-tertiary)", label: platform, glyph: null };
