@@ -20,6 +20,7 @@ export interface DirectProviderDeps {
 export class DirectSocialProvider implements SocialProvider {
   readonly name = "direct";
   private readonly adapters = new Map<SocialPlatform, PlatformAdapter>();
+  private readonly refreshLocks = new Map<string, Promise<ProviderCredentials>>();
 
   constructor(private readonly deps: DirectProviderDeps) {
     for (const a of deps.adapters) this.adapters.set(a.platform, a);
@@ -36,14 +37,14 @@ export class DirectSocialProvider implements SocialProvider {
     return a;
   }
 
-  async getConnectUrl({ state, platform, redirectUri }: { state: string; platform: SocialPlatform; redirectUri: string }): Promise<string> {
-    return this.adapter(platform).connectUrl({ state, redirectUri });
+  async getConnectUrl({ state, platform, redirectUri, codeChallenge }: { state: string; platform: SocialPlatform; redirectUri: string; codeChallenge?: string }): Promise<string> {
+    return this.adapter(platform).connectUrl({ state, redirectUri, codeChallenge });
   }
 
-  async accountsFromCallback({ params, platform, redirectUri }: { params: Record<string, string>; brandId: string; platform: SocialPlatform; redirectUri: string }): Promise<ProviderAccount[]> {
+  async accountsFromCallback({ params, platform, redirectUri, codeVerifier }: { params: Record<string, string>; brandId: string; platform: SocialPlatform; redirectUri: string; codeVerifier?: string }): Promise<ProviderAccount[]> {
     const code = params.code;
     if (!code) throw socialError("PLATFORM_REJECTED", "The platform did not send back a connection code.");
-    const { account, tokens } = await this.adapter(platform).connect({ code, redirectUri });
+    const { account, tokens } = await this.adapter(platform).connect({ code, redirectUri, codeVerifier });
     return [{ ...account, credentials: { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAt: tokens.expiresAt, scopes: tokens.scopes } }];
   }
 
@@ -59,10 +60,36 @@ export class DirectSocialProvider implements SocialProvider {
 
   private async refresh(socialAccountId: string, adapter: PlatformAdapter, stored: ProviderCredentials): Promise<ProviderCredentials> {
     if (!adapter.refresh || !stored.refreshToken) throw socialError("AUTH_EXPIRED"); // no way to renew: the customer reconnects
-    const fresh = await adapter.refresh(stored.refreshToken);
-    const next: ProviderCredentials = { accessToken: fresh.accessToken, refreshToken: fresh.refreshToken ?? stored.refreshToken, expiresAt: fresh.expiresAt, scopes: fresh.scopes.length ? fresh.scopes : stored.scopes };
-    await this.deps.credentials.save(socialAccountId, next, { replace: false });
-    return next;
+    const inflight = this.refreshLocks.get(socialAccountId);
+    if (inflight) return inflight;
+
+    const run = (async () => {
+      try {
+        const fresh = await adapter.refresh!(stored.refreshToken!);
+        const next: ProviderCredentials = {
+          accessToken: fresh.accessToken,
+          refreshToken: fresh.refreshToken ?? stored.refreshToken,
+          expiresAt: fresh.expiresAt,
+          scopes: fresh.scopes.length ? fresh.scopes : stored.scopes,
+        };
+        await this.deps.credentials.save(socialAccountId, next, { replace: false });
+        return next;
+      } catch (e) {
+        // Another process (web vs worker) may have just rotated the refresh token.
+        if (e instanceof SocialError && e.code === "AUTH_EXPIRED") {
+          const latest = await this.deps.credentials.load(socialAccountId);
+          if (latest && latest.refreshToken && latest.refreshToken !== stored.refreshToken) {
+            return latest;
+          }
+        }
+        throw e;
+      }
+    })().finally(() => {
+      this.refreshLocks.delete(socialAccountId);
+    });
+
+    this.refreshLocks.set(socialAccountId, run);
+    return run;
   }
 
   /** Run a call with a valid token. If the platform says the token is dead early, refresh once and try again. */

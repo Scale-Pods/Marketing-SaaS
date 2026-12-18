@@ -22,7 +22,7 @@ export const CHANNEL_PLATFORMS: Record<ChannelPlatformKey, ChannelPlatformConfig
   facebook: { name: "Facebook", enabled: true, skipExpiryWarning: true },
   linkedin: { name: "LinkedIn", enabled: true },
   youtube: { name: "YouTube", enabled: true, skipExpiryWarning: true },
-  x: { name: "X (Twitter)", enabled: false, comingSoonLabel: "Coming soon" },
+  x: { name: "X (Twitter)", enabled: true, skipExpiryWarning: true },
 };
 
 export const CHANNEL_PLATFORM_ORDER: ChannelPlatformKey[] = [

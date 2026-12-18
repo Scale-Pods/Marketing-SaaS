@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { z } from "zod";
 import { AppError, appBaseUrl } from "@growth-os/shared";
 import { newConnectState, hashConnectState } from "@growth-os/shared/src/connect-state";
@@ -34,9 +35,11 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
 
   // Build the link first: a platform we cannot connect must not leave an unused state behind.
   const state = newConnectState();
+  const codeVerifier = platform === "x" ? crypto.randomBytes(32).toString("base64url") : null;
+  const codeChallenge = codeVerifier ? crypto.createHash("sha256").update(codeVerifier).digest("base64url") : undefined;
   let url: string;
   try {
-    url = await socialProvider().getConnectUrl({ state, platform, redirectUri: `${appUrl}/api/social/callback` });
+    url = await socialProvider().getConnectUrl({ state, platform, redirectUri: `${appUrl}/api/social/callback`, codeChallenge });
   } catch (e) {
     if (e instanceof SocialError) throw new AppError("VALIDATION_ERROR", e.message, 400);
     throw e;
@@ -50,6 +53,7 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
       user_id: ctx.user.id,
       state_hash: hashConnectState(state),
       platform,
+      code_verifier: codeVerifier as never,
       expires_at: new Date(Date.now() + STATE_LIFETIME_MS).toISOString(),
     });
   if (error) {

@@ -104,12 +104,12 @@ export interface ProviderAccount {
 export interface SocialProvider {
   readonly name: string;
   /** URL the customer is sent to, to connect an account. `state` must come back unchanged. */
-  getConnectUrl(args: { state: string; platform: SocialPlatform; redirectUri: string }): Promise<string>;
+  getConnectUrl(args: { state: string; platform: SocialPlatform; redirectUri: string; codeChallenge?: string }): Promise<string>;
   /**
    * After the provider redirects back: which accounts did the customer connect?
    * `platform` is the one chosen when the connection started (taken from our stored state, never from the URL).
    */
-  accountsFromCallback(args: { params: Record<string, string>; brandId: string; platform: SocialPlatform; redirectUri: string }): Promise<ProviderAccount[]>;
+  accountsFromCallback(args: { params: Record<string, string>; brandId: string; platform: SocialPlatform; redirectUri: string; codeVerifier?: string }): Promise<ProviderAccount[]>;
   publish(req: PublishRequest): Promise<PublishResult>;
   /** Is the connection still valid? Used by the daily health check. */
   checkAccount(providerAccountId: string, ref?: AccountRef & { platform?: SocialPlatform }): Promise<{ status: AccountHealth }>;
