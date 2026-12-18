@@ -40,6 +40,7 @@ import { watchCollectorsFromEnv } from "./alerts/collectors";
 import { collectorsFromEnv } from "./research/collectors";
 import { supabaseResearchStore } from "./research/store";
 import { intelligenceHandler } from "./research/intelligence";
+import { socialReaderFromEnv } from "./research/social-profiles";
 import { strategyHandler, strategySectionHandler } from "./research/strategy";
 import { trendScanHandler } from "./research/trends";
 import { fetchPageText, safePostJson } from "./web-text";
@@ -146,7 +147,14 @@ async function main() {
     [QUEUE_NAMES.SYSTEM_DUMMY]: dummyHandler,
     [QUEUE_NAMES.MEDIA_NORMALIZE]: mediaNormalizeHandler(db, objects),
     [QUEUE_NAMES.AI_TEXT]: byKind({
-      "intelligence.generate": intelligenceHandler({ store: research, gateway, model, fetchPage: (u) => fetchPageText(u), log }),
+      "intelligence.generate": intelligenceHandler({
+        store: research,
+        gateway,
+        model,
+        fetchPage: (u) => fetchPageText(u),
+        social: socialReaderFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS, APIFY_TOKEN: process.env.APIFY_TOKEN }),
+        log,
+      }),
       "strategy.generate": strategyHandler(researchDeps),
       "strategy.regenerate_section": strategySectionHandler(researchDeps),
       "studio.brief": studioBriefHandler({ store: studio, gateway, model, log, chain: studioChain }),

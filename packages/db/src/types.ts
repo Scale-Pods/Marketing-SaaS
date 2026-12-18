@@ -470,7 +470,7 @@ export type PostEdit = {
   created_at: string;
 };
 
-export type IntelligenceSectionKey = "website" | "instagram" | "facebook" | "linkedin" | "competitors" | "seo" | "audience";
+export type IntelligenceSectionKey = "website" | "instagram" | "facebook" | "linkedin" | "youtube" | "twitter" | "competitors" | "seo" | "audience";
 export type IntelligenceReport = {
   id: string;
   org_id: string;

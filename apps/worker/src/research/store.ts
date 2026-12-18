@@ -29,6 +29,8 @@ export interface ResearchStore {
   loadBrandContext(orgId: string, brandId: string): Promise<BrandContext>;
   listCompetitors(orgId: string, brandId: string): Promise<{ name: string; website: string | null }[]>;
   websiteUrl(orgId: string, brandId: string): Promise<string | null>;
+  /** The profile addresses on the Business page, by platform. */
+  socialUrls(orgId: string, brandId: string): Promise<Record<string, string>>;
 
   getReportForJob(jobId: string, orgId: string): Promise<{ id: string; status: string; sections: Record<string, string> } | null>;
   saveReportSection(reportId: string, orgId: string, key: string, text: string): Promise<void>;
@@ -89,6 +91,12 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
       const { data, error } = await db.from("brand_profiles").select("website_url").eq("brand_id", brandId).eq("org_id", orgId).maybeSingle();
       must(error, "load website");
       return (data?.website_url as string | null) ?? null;
+    },
+
+    async socialUrls(orgId, brandId) {
+      const { data, error } = await db.from("brand_profiles").select("social_urls").eq("brand_id", brandId).eq("org_id", orgId).maybeSingle();
+      must(error, "load social links");
+      return (data?.social_urls ?? {}) as Record<string, string>;
     },
 
     async getReportForJob(jobId, orgId) {

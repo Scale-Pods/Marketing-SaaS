@@ -280,7 +280,7 @@ function prices() {
   assert.equal(trendSourceUsd("Hacker News", 50), 0, "free");
   // the estimate shown to customers and the price billed from the database must be the same numbers
   const dir = join(__dirname, "../../../packages/db/supabase/migrations");
-  const sql = readFileSync(join(dir, "20261210000027_scraping_prices.sql"), "utf8") + readFileSync(join(dir, "20261218000031_trend_sources.sql"), "utf8");
+  const sql = readFileSync(join(dir, "20261210000027_scraping_prices.sql"), "utf8") + readFileSync(join(dir, "20261218000031_trend_sources.sql"), "utf8") + readFileSync(join(dir, "20261218000035_intelligence_social_prices.sql"), "utf8");
   for (const [model, usd] of Object.entries(SCRAPE_PRICE_USD)) {
     const row = new RegExp(`\\('${model}',\\s*'apify',\\s*'data',\\s*'per_[a-z]+',\\s*([0-9.]+)\\)`).exec(sql);
     assert.ok(row, `migration has a price row for ${model}`);

@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
+import { Markdown } from "@/components/ui/Markdown";
 import { useJob } from "@/lib/use-job";
 import { startIntelligenceAction } from "@/app/research/actions";
 
@@ -31,13 +32,21 @@ interface IntelligenceViewProps {
   brands: Brand[];
   defaultBrandId: string | null;
   reports: IntelligenceReport[];
+  /** Per brand: what a report will cost about, and which profile pages it will read. */
+  plans: Record<string, { credits: number; reads: string[]; missing: string[] }>;
 }
 
-const SECTIONS: { key: IntelligenceSectionKey; label: string }[] = [
+/** "summary" is the report's executive summary, stored apart from the sections. */
+type TabKey = IntelligenceSectionKey | "summary";
+
+const SECTIONS: { key: TabKey; label: string }[] = [
+  { key: "summary", label: "Summary" },
   { key: "website", label: "Website" },
   { key: "instagram", label: "Instagram" },
   { key: "facebook", label: "Facebook" },
   { key: "linkedin", label: "LinkedIn" },
+  { key: "youtube", label: "YouTube" },
+  { key: "twitter", label: "X" },
   { key: "competitors", label: "Competitors" },
   { key: "seo", label: "SEO" },
   { key: "audience", label: "Audience" },
@@ -53,38 +62,11 @@ const STATUS_META: Record<
   failed: { label: "Failed", tone: "orange" },
 };
 
-function renderPlainParagraphs(text: string) {
-  const paragraphs = text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  if (paragraphs.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No notes recorded for this section.
-      </p>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      {paragraphs.map((para, idx) => (
-        <p
-          key={idx}
-          className="whitespace-pre-line text-sm leading-relaxed text-foreground"
-        >
-          {para}
-        </p>
-      ))}
-    </div>
-  );
-}
-
 export function IntelligenceView({
   brands,
   defaultBrandId,
   reports,
+  plans,
 }: IntelligenceViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -93,10 +75,10 @@ export function IntelligenceView({
   const [selectedBrandId, setSelectedBrandId] = useState<string>(
     defaultBrandId ?? brands[0]?.id ?? "",
   );
-  const [activeSection, setActiveSection] =
-    useState<IntelligenceSectionKey>("website");
+  const [activeSection, setActiveSection] = useState<TabKey>("summary");
   const [jobByBrand, setJobByBrand] = useState<Record<string, string>>({});
-  const [estimateLabel, setEstimateLabel] = useState<string>("About 8 credits");
+  const plan = plans[selectedBrandId] ?? { credits: 8, reads: [], missing: [] };
+  const estimateLabel = `About ${plan.credits} credits`;
 
   const latestReport = useMemo(() => {
     return reports.find((r) => r.brand_id === selectedBrandId) ?? null;
@@ -140,9 +122,6 @@ export function IntelligenceView({
       if (!res.ok) {
         notify(res.error.message, "error");
         return;
-      }
-      if (typeof res.data.estimatedCredits === "number") {
-        setEstimateLabel(`About ${res.data.estimatedCredits} credits`);
       }
       setJobByBrand((prev) => ({
         ...prev,
@@ -200,6 +179,20 @@ export function IntelligenceView({
         </div>
       </Card>
 
+      <p className="text-xs text-muted-foreground">
+        {plan.reads.length ? `Reads your website and these pages: ${plan.reads.join(", ")}.` : "Reads your website."}
+        {plan.missing.length ? (
+          <>
+            {" "}
+            No usable link yet for {plan.missing.join(", ")}.{" "}
+            <Link href="/clients" className="text-primary underline underline-offset-2">
+              Add it on the Business page
+            </Link>
+            .
+          </>
+        ) : null}
+      </p>
+
       {activeJobId && (
         <JobProgress
           jobId={activeJobId}
@@ -212,14 +205,14 @@ export function IntelligenceView({
         <EmptyState
           icon={<BrainCircuit className="h-5 w-5" />}
           title="No intelligence report yet"
-          hint="Generate a 7-part research report covering your website, Instagram, Facebook, LinkedIn, competitors, SEO, and target audience. Takes about 8 credits."
+          hint={`Generate a research report on your website, social pages, competitors, SEO and audience, with a summary and next actions. Takes ${estimateLabel.toLowerCase()}.`}
           action={
             <Button
               onClick={handleGenerate}
               loading={isPending}
               className="min-h-[40px]"
             >
-              Generate report (About 8 credits)
+              Generate report ({estimateLabel})
             </Button>
           }
         />
@@ -313,9 +306,10 @@ export function IntelligenceView({
                 <h2 className="text-base font-semibold text-foreground">
                   {SECTIONS.find((s) => s.key === activeSection)?.label}
                 </h2>
-                {renderPlainParagraphs(
-                  latestReport.sections?.[activeSection] ?? "",
-                )}
+                <Markdown
+                  text={(activeSection === "summary" ? latestReport.full_report : latestReport.sections?.[activeSection]) ?? ""}
+                  empty={activeSection === "youtube" || activeSection === "twitter" ? "This report was made before this section existed. Regenerate it to get this analysis." : undefined}
+                />
               </Card>
 
               {/* The next link in the chain: Business, then this report, then Trends, Trend Alerts and Strategy. */}

@@ -18,6 +18,11 @@ export const SCRAPE_PRICE_USD = {
   // Public pay-per-event prices checked 2026-12-18 (free tier, the highest).
   "apify/twitter": 0.0004,
   "apify/linkedin": 0.002,
+  // Reading a brand's own profiles for the intelligence report (checked 2026-12-18).
+  "apify/linkedin-company": 0.004,
+  "apify/facebook-page": 0.012,
+  "apify/facebook-post": 0.005,
+  "apify/x-profile": 0.016,
 } as const;
 
 export type ScrapeModel = keyof typeof SCRAPE_PRICE_USD;

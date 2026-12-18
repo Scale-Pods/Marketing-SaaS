@@ -42,10 +42,10 @@ function ctx(over: { onlyCite?: boolean; facts?: { statement: string; approved: 
 }
 
 // ---- intelligence prompts --------------------------------------------------------------------
-assert.equal(INTELLIGENCE_SECTIONS.length, 7, "seven sub-analyses");
+assert.equal(INTELLIGENCE_SECTIONS.length, 9, "nine sub-analyses");
 assert.deepEqual(
   INTELLIGENCE_SECTIONS.map((s) => s.key),
-  ["website", "instagram", "facebook", "linkedin", "competitors", "seo", "audience"],
+  ["website", "instagram", "facebook", "linkedin", "youtube", "twitter", "competitors", "seo", "audience"],
 );
 
 {

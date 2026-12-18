@@ -1,4 +1,4 @@
-import { AppError } from "@growth-os/shared";
+import { AppError, SOCIAL_PROFILE_LABELS, SOCIAL_PROFILE_PLATFORMS, profileUrl, socialProfileUsd, type SocialProfilePlatform } from "@growth-os/shared";
 import {
   INTELLIGENCE_SECTIONS,
   buildIntelligenceSectionPrompt,
@@ -7,6 +7,7 @@ import {
   findUnapprovedStatistics,
   generateJson,
   generateText,
+  runMetered,
   validateSearchTopics,
   type Evidence,
   type GatewayDeps,
@@ -17,15 +18,17 @@ import type { Handler, Logger } from "../runner";
 import { childId } from "./ids";
 import { removeUnapprovedStatistics } from "./clean";
 import type { ResearchStore } from "./store";
+import type { SocialReader } from "./social-profiles";
 
 /** Marks a section we did not send to the model because there was nothing to analyse. */
 const NO_ANALYSIS = "_No analysis available._";
 
-const NO_DATA: Record<"instagram" | "facebook" | "linkedin", string> = {
-  instagram: `${NO_ANALYSIS}\n\nAutomatic collection from Instagram is not set up yet, so there is nothing to analyse here. We did not guess.`,
-  facebook: `${NO_ANALYSIS}\n\nAutomatic collection from Facebook is not set up yet, so there is nothing to analyse here. We did not guess.`,
-  linkedin: `${NO_ANALYSIS}\n\nAutomatic collection from LinkedIn is not set up yet, so there is nothing to analyse here. We did not guess.`,
-};
+const isSocial = (key: string): key is SocialProfilePlatform => (SOCIAL_PROFILE_PLATFORMS as readonly string[]).includes(key);
+
+const noLink = (p: SocialProfilePlatform, raw: string) =>
+  raw
+    ? `${NO_ANALYSIS}\n\nThe ${SOCIAL_PROFILE_LABELS[p]} link on the Business page is not a ${p === "linkedin" ? "company page" : "profile page"} address, so it was not read. Correct it and run the report again.`
+    : `${NO_ANALYSIS}\n\nNo ${SOCIAL_PROFILE_LABELS[p]} link is set for this brand. Add it under Social platforms on the Business page to get this analysis.`;
 
 interface Deps {
   store: ResearchStore;
@@ -33,6 +36,8 @@ interface Deps {
   model: string;
   /** Fetch a web page as plain text (safe against private addresses). */
   fetchPage: (url: string) => Promise<string>;
+  /** Reads the brand's social profiles. Null when no data service is set up. */
+  social?: SocialReader | null;
   log: Logger;
 }
 
@@ -51,7 +56,7 @@ export function intelligenceHandler(d: Deps): Handler {
     const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
     const sections: Record<string, string> = { ...report.sections };
     const total = INTELLIGENCE_SECTIONS.length + 1;
-    let step = 0;
+    let step = Object.keys(sections).length;
 
     const ai = async (key: string, prompt: Prompt): Promise<string> => {
       const base = { orgId: job.org_id, userId: job.created_by, model: d.model, system: prompt.system, maxOutputTokens: 1500 };
@@ -72,6 +77,44 @@ export function intelligenceHandler(d: Deps): Handler {
     try {
       const url = await d.store.websiteUrl(job.org_id, job.brand_id);
       const competitors = await d.store.listCompetitors(job.org_id, job.brand_id);
+      const socialUrls = await d.store.socialUrls(job.org_id, job.brand_id);
+
+      const save = async (key: IntelligenceKey, title: string, text: string) => {
+        step++;
+        sections[key] = text;
+        await d.store.saveReportSection(report.id, job.org_id, key, text);
+        await heartbeat({ percent: Math.round((step / total) * 100), label: title });
+      };
+      const titleOf = (key: string) => INTELLIGENCE_SECTIONS.find((s) => s.key === key)?.title ?? key;
+
+      // Social profiles first. Reading them is paid for separately: reserved before the search, and charged only once
+      // the sections that use it are written (the reservation is released if writing them fails).
+      const pending = SOCIAL_PROFILE_PLATFORMS.filter((p) => !sections[p]);
+      const readable = d.social ? pending.flatMap((p) => { const url = profileUrl(p, socialUrls[p]); return url ? [{ p, url }] : []; }) : [];
+      if (d.social && readable.length > 0) {
+        const reader = d.social;
+        const estimateUsd = readable.reduce((sum, r) => sum + socialProfileUsd(r.p), 0);
+        await runMetered(d.gateway, { orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "social"), usageJobId: job.id, estimateUsd, uses: {} }, async (m) => {
+          await heartbeat({ percent: 5, label: "Reading your social pages" });
+          const read = await Promise.all(
+            readable.map(async ({ p, url }) => {
+              try {
+                return { p, evidence: await reader.read(p, url, (model, units) => m.external(model, units)) };
+              } catch (e) {
+                // Recorded in the section, not hidden: one unreadable page does not fail the report.
+                d.log.warn("social page could not be read", { job_id: job.id, org_id: job.org_id, platform: p });
+                return { p, reason: (e instanceof Error ? e.message : "The page could not be read.").slice(0, 300) };
+              }
+            }),
+          );
+          for (const r of read) {
+            const text = r.evidence
+              ? await ai(r.p, buildIntelligenceSectionPrompt(r.p, ctx, { evidence: { [r.p]: r.evidence }, competitors }))
+              : `${NO_ANALYSIS}\n\n${r.reason} Check the link on the Business page and run the report again.`;
+            await save(r.p, titleOf(r.p), text);
+          }
+        });
+      }
 
       // Evidence: only the website can be collected today. A failure is recorded in the section, it does not fail the report.
       let websiteText: string | null = null;
@@ -93,12 +136,14 @@ export function intelligenceHandler(d: Deps): Handler {
 
       for (const section of INTELLIGENCE_SECTIONS) {
         const key = section.key as IntelligenceKey;
-        step++;
-        if (sections[key]) continue; // already done in an earlier run
+        if (sections[key]) continue; // already done in an earlier run, or just now
 
         let text: string;
-        if (key === "instagram" || key === "facebook" || key === "linkedin") {
-          text = NO_DATA[key as "instagram" | "facebook" | "linkedin"];
+        if (isSocial(key)) {
+          const raw = (socialUrls[key] ?? "").trim();
+          text = profileUrl(key, raw)
+            ? `${NO_ANALYSIS}\n\nReading ${SOCIAL_PROFILE_LABELS[key]} pages is not set up on the server yet, so there is nothing to analyse here. We did not guess.`
+            : noLink(key, raw);
         } else if (key === "website") {
           text = websiteText ? await ai(key, buildIntelligenceSectionPrompt(key, ctx, { evidence, competitors })) : websiteNote;
         } else if (key === "competitors") {
@@ -108,9 +153,7 @@ export function intelligenceHandler(d: Deps): Handler {
         } else {
           text = await ai(key, buildIntelligenceSectionPrompt(key, ctx, { evidence, competitors }));
         }
-        sections[key] = text;
-        await d.store.saveReportSection(report.id, job.org_id, key, text);
-        await heartbeat({ percent: Math.round((step / total) * 100), label: section.title });
+        await save(key, section.title, text);
       }
 
       // The summary only uses sections the model actually wrote.

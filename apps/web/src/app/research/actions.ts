@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, TREND_SOURCES, estimateTrendScanCredits } from "@growth-os/shared";
+import { AppError, TREND_SOURCES, estimateIntelligenceCredits, estimateTrendScanCredits } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { startContentJob } from "@/lib/api/content-jobs";
 
@@ -20,7 +20,10 @@ const localDate = z
 const brandOnly = z.object({ brandId: uuid }).strict();
 
 export const startIntelligenceAction = withOrgAction({ ...OPTS, input: brandOnly }, async (ctx, i) => {
-  const r = await startContentJob(ctx, "intelligence.generate", i.brandId, {});
+  // The estimate includes reading each profile link on the Business page, so a short balance is refused up front.
+  const { data: profile } = await ctx.supabase.from("brand_profiles").select("social_urls").eq("org_id", ctx.orgId).eq("brand_id", i.brandId).maybeSingle();
+  const estimate = estimateIntelligenceCredits((profile?.social_urls ?? {}) as Record<string, string>);
+  const r = await startContentJob(ctx, "intelligence.generate", i.brandId, {}, estimate);
   revalidatePath("/intelligence");
   return r;
 });

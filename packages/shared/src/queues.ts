@@ -75,7 +75,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "render.carousel": 30,
   "render.video": 120,
   "media.normalize": 5,
-  "intelligence.generate": 90,
+  "intelligence.generate": 180,
   "strategy.generate": 120,
   "strategy.regenerate_section": 25,
   "trends.scan": 60,
