@@ -102,6 +102,18 @@ async function main() {
     for (const secret of ["THE-CODE", "SECRET", "SHORT-SECRET-VALUE"]) assert.ok(!e.message.includes(secret), "message leaked " + secret);
   });
 
+  await test("a refused code exchange keeps Meta's own reason for the log, with nothing secret in it", async () => {
+    const reply = { error: { code: 1, error_subcode: 36008, type: "OAuthException", message: "Error validating client secret. See https://x.example/a?access_token=EAAB1234567890abcdefgh for SECRET" } };
+    for (const adapter of [facebookAdapter, instagramAdapter]) {
+      const m = mockFetch(() => json(reply, 400));
+      const e = await expectError(adapter({ ...CFG, fetch: m.fn }).connect({ code: "THE-CODE", redirectUri: "https://app.example/cb" }), "PLATFORM_REJECTED");
+      assert.ok(e.detail);
+      assert.match(e.detail, /HTTP 400, code 1, subcode 36008, OAuthException: Error validating client secret/);
+      for (const secret of ["EAAB1234567890abcdefgh", "SECRET", "https://"]) assert.ok(!e.detail.includes(secret), "detail leaked " + secret);
+      assert.ok(!e.message.includes("validating"), "the customer is not shown Meta's internal wording");
+    }
+  });
+
   await test("listPages: only Pages the login may create content on, and the proof is sent", async () => {
     const m = mockFetch((url) => {
       assert.equal(url.searchParams.get("appsecret_proof"), computeAppSecretProof("USER", "SECRET"));

@@ -38,6 +38,18 @@ export function computeAppSecretProof(accessToken: string, appSecret: string): s
   return createHmac("sha256", appSecret).update(accessToken).digest("hex");
 }
 
+/** Meta's answer to a refused request, safe to log: no addresses, no app secret, nothing long enough to be a token. */
+function refusal(res: { status: number; data: { error?: { code?: number; error_subcode?: number; type?: string; message?: string } } }, appSecret: string): string {
+  const e = res.data.error ?? {};
+  const message = String(e.message ?? "no message")
+    .replace(/https?:\/\/\S+/g, "[link]")
+    .split(appSecret)
+    .join("[secret]")
+    .replace(/[A-Za-z0-9_|-]{16,}/g, "[hidden]")
+    .slice(0, 200);
+  return `HTTP ${res.status}, code ${e.code ?? "-"}, subcode ${e.error_subcode ?? "-"}, ${e.type ?? "-"}: ${message}`;
+}
+
 /**
  * Shared Meta Graph fetch helper.
  * Never logs or throws URLs, query strings, tokens, codes, or secrets.
@@ -46,7 +58,7 @@ async function metaGraphJson<T>(
   fetchFn: FetchLike,
   url: string,
   init?: RequestInit,
-): Promise<{ ok: boolean; status: number; data: T & { error?: { code?: number; error_subcode?: number; type?: string } } }> {
+): Promise<{ ok: boolean; status: number; data: T & { error?: { code?: number; error_subcode?: number; type?: string; message?: string } } }> {
   let res: Response;
   try {
     res = await fetchFn(url, init);
@@ -285,7 +297,7 @@ export function facebookAdapter(cfg: MetaConfig): PlatformAdapter {
         }),
       });
       if (!shortRes.ok || !shortRes.data.access_token) {
-        throw socialError("PLATFORM_REJECTED", "Facebook did not accept the connection.");
+        throw socialError("PLATFORM_REJECTED", "Facebook did not accept the connection.", refusal(shortRes, cfg.appSecret));
       }
 
       // Exchange for long-lived user token before /me/accounts so Page tokens do not expire on a timer:
@@ -303,7 +315,7 @@ export function facebookAdapter(cfg: MetaConfig): PlatformAdapter {
       });
       // A short-lived login would stop working within hours and leave the channel looking connected, so do not fall back to it.
       if (!longRes.ok || !longRes.data.access_token) {
-        throw socialError("PLATFORM_REJECTED", "Facebook did not accept the connection. Please try again.");
+        throw socialError("PLATFORM_REJECTED", "Facebook did not accept the connection. Please try again.", refusal(longRes, cfg.appSecret));
       }
       const userToken = longRes.data.access_token;
 
@@ -386,7 +398,7 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
         }),
       });
       if (!res.ok || !res.data.access_token) {
-        throw socialError("PLATFORM_REJECTED", "Instagram did not accept the connection.");
+        throw socialError("PLATFORM_REJECTED", "Instagram did not accept the connection.", refusal(res, cfg.appSecret));
       }
 
       // System-user token (Expiration: Never): expiresAt = null

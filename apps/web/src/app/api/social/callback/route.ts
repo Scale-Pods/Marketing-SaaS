@@ -87,8 +87,8 @@ export async function GET(req: NextRequest) {
       codeVerifier: (row as { code_verifier?: string | null }).code_verifier ?? undefined,
     });
   } catch (e) {
-    // SocialError text is fixed wording (never a response body), so it is safe to log.
-    log.error("provider callback failed", { org_id: row.org_id, platform, error: e instanceof Error ? e.message : String(e) });
+    // SocialError text is fixed wording; `detail` is the platform's answer with addresses, secrets and tokens removed.
+    log.error("provider callback failed", { org_id: row.org_id, platform, error: e instanceof Error ? e.message : String(e), detail: e instanceof SocialError ? e.detail : undefined });
     return back(req, e instanceof SocialError && e.code === "PLATFORM_REJECTED" ? "error=platform_rejected" : "error=connect_failed");
   }
 

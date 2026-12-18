@@ -23,15 +23,17 @@ export class SocialError extends Error {
     public readonly code: SocialErrorCode,
     message: string,
     public readonly retryable: boolean,
+    /** What the platform answered, for the server log only. Never shown to a customer, never holds a token. */
+    public readonly detail?: string,
   ) {
     super(message);
     this.name = "SocialError";
   }
 }
 
-export function socialError(code: SocialErrorCode, message?: string): SocialError {
+export function socialError(code: SocialErrorCode, message?: string, detail?: string): SocialError {
   const d = DEFAULTS[code];
-  return new SocialError(code, message ?? d.message, d.retryable);
+  return new SocialError(code, message ?? d.message, d.retryable, detail);
 }
 
 export function isSocialErrorCode(v: string): v is SocialErrorCode {
