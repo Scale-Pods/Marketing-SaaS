@@ -18,6 +18,7 @@ export * from "./analytics";
 export * from "./automations";
 export * from "./scraping";
 export * from "./social-profiles";
+export * from "./search-terms";
 export * from "./auth-rules";
 export * from "./trends-range";
 export * from "./app-url";

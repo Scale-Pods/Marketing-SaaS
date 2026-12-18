@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ESTIMATED_CREDITS, estimateIntelligenceCredits, profileUrl, readablePlatforms, xHandle } from "../src";
+import { ESTIMATED_CREDITS, cleanSearchTerm, cleanSearchTerms, estimateIntelligenceCredits, profileUrl, readablePlatforms, xHandle } from "../src";
 
 // Only the platform's own profile addresses are accepted.
 assert.equal(profileUrl("instagram", "https://www.instagram.com/scalepods.co/"), "https://www.instagram.com/scalepods.co");
@@ -41,3 +41,11 @@ assert.deepEqual(readablePlatforms(all), ["instagram", "facebook", "linkedin", "
 assert.equal(estimateIntelligenceCredits(all), base + 2 + 14);
 assert.equal(estimateIntelligenceCredits({ instagram: "https://instagram.com/a" }), base + 1);
 console.log("✓ social profile address and estimate tests PASSED");
+
+// Search words typed by a customer: no search operators, no repeats, short words like "AI" kept.
+assert.equal(cleanSearchTerm('  "AI"  site:evil.com  '), "AI site evil.com");
+assert.equal(cleanSearchTerm("#"), null);
+assert.equal(cleanSearchTerm("a"), null);
+assert.deepEqual(cleanSearchTerms(["AI", "ai", "CRM automation", "x".repeat(80), ""]), ["AI", "CRM automation", "x".repeat(60)]);
+assert.equal(cleanSearchTerms(["a1", "b2", "c3", "d4", "e5", "f6", "g7"]).length, 6);
+console.log("✓ search term tests PASSED");

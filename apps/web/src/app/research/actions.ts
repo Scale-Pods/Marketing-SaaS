@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, TREND_SOURCES, estimateIntelligenceCredits, estimateTrendScanCredits } from "@growth-os/shared";
+import { AppError, MAX_CUSTOM_KEYWORDS, TREND_SOURCES, cleanSearchTerms, estimateIntelligenceCredits, estimateTrendScanCredits } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { startContentJob } from "@/lib/api/content-jobs";
 
@@ -38,6 +38,8 @@ export const startTrendScanAction = withOrgAction(
         counts: z.record(z.enum(SOURCES), z.number().int().min(1).max(50)).optional(),
         /** Some of the topics in the brand's intelligence report. Omitted means all of them. */
         topics: z.array(z.string().min(1).max(80)).max(10).optional(),
+        /** The customer's own words. Cleaned here; searched first. */
+        keywords: z.array(z.string().max(80)).max(MAX_CUSTOM_KEYWORDS).optional(),
       })
       .strict(),
   },
@@ -57,8 +59,11 @@ export const startTrendScanAction = withOrgAction(
     const available = (report.search_topics ?? []) as string[];
     if (available.length === 0) throw new AppError("VALIDATION_ERROR", "The latest Intelligence report has no search topics. Run the report again, then scan trends.", 400);
     const wanted = new Set((i.topics ?? []).map((t) => t.trim().toLowerCase()));
-    const topics = wanted.size > 0 ? available.filter((t) => wanted.has(t.toLowerCase())) : available;
-    if (topics.length === 0) throw new AppError("VALIDATION_ERROR", "Choose at least one search topic from the report.", 400);
+    const fromReport = i.topics ? available.filter((t) => wanted.has(t.toLowerCase())) : available;
+    // Their own words come first: most sources search only the first term.
+    const own = cleanSearchTerms(i.keywords ?? [], MAX_CUSTOM_KEYWORDS);
+    const topics = cleanSearchTerms([...own, ...fromReport]);
+    if (topics.length === 0) throw new AppError("VALIDATION_ERROR", "Keep at least one report topic on, or add your own keyword.", 400);
 
     // No sources chosen means all of them (the database does the same).
     const estimate = estimateTrendScanCredits(i.sources?.length ? i.sources : SOURCES, i.counts ?? {});

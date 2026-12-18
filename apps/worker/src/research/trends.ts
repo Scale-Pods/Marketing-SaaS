@@ -1,5 +1,5 @@
-import { AppError, DEFAULT_TREND_COUNT, type ChargeSource } from "@growth-os/shared";
-import { buildTrendRankingPrompt, generateJson, runMetered, validateSearchTopics, validateTrendRanking, type GatewayDeps, type RawTrendItem } from "@growth-os/ai";
+import { AppError, DEFAULT_TREND_COUNT, cleanSearchTerms, type ChargeSource } from "@growth-os/shared";
+import { buildTrendRankingPrompt, generateJson, runMetered, validateTrendRanking, type GatewayDeps, type RawTrendItem } from "@growth-os/ai";
 import type { Handler, Logger } from "../runner";
 import { childId } from "./ids";
 import type { TrendCollector } from "./collectors";
@@ -15,15 +15,10 @@ interface Deps {
 
 const MIN_SCORE = 40;
 
-/** Topics from a job's input (chosen by the customer on the Trends screen), cleaned like any search text. Empty if unusable. */
+/** Topics from a job's input (chosen or typed by the customer on the Trends screen), cleaned like any search text. */
 function chosenTopics(input: unknown): string[] {
   const raw = (input as { topics?: unknown } | null)?.topics;
-  if (!Array.isArray(raw)) return [];
-  try {
-    return validateSearchTopics({ topics: raw.filter((t): t is string => typeof t === "string") });
-  } catch {
-    return [];
-  }
+  return Array.isArray(raw) ? cleanSearchTerms(raw.filter((t): t is string => typeof t === "string")) : [];
 }
 
 /**

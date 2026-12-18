@@ -150,9 +150,9 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun, rep
   const topics = report?.topics ?? [];
   const canScan = topics.length > 0;
 
-  function startScan(sources: TrendSource[], counts: Partial<Record<TrendSource, number>>, chosenTopics: string[]) {
+  function startScan(sources: TrendSource[], counts: Partial<Record<TrendSource, number>>, chosenTopics: string[], keywords: string[]) {
     startTransition(async () => {
-      const res = await startTrendScanAction({ brandId, sources, counts, topics: chosenTopics });
+      const res = await startTrendScanAction({ brandId, sources, counts, topics: chosenTopics, keywords });
       if (!res.ok) {
         notify(res.error.message, "error");
         return;
