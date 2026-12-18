@@ -1,4 +1,5 @@
 import "server-only";
+import { AppError } from "@growth-os/shared";
 import { getSocialProvider, DirectSocialProvider, SOCIAL_PLATFORMS, type SocialPlatform, type SocialProvider } from "@growth-os/social";
 import { supabaseCredentialStore } from "@growth-os/db";
 import { createAdminClient } from "./supabase-admin";
@@ -7,6 +8,16 @@ let provider: SocialProvider | null = null;
 
 /** The configured social provider. In production SOCIAL_PROVIDER must be set on purpose (never defaults to the fake). */
 export function socialProvider(): SocialProvider {
+  try {
+    return socialProviderUnchecked();
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    // A setup problem (for example SOCIAL_PROVIDER missing). The wording is ours and holds no secret: show it, not "something went wrong".
+    throw new AppError("INTERNAL_ERROR", `Channel connections are not set up on this server. ${e instanceof Error ? e.message : ""}`.trim(), 500);
+  }
+}
+
+function socialProviderUnchecked(): SocialProvider {
   provider ??= getSocialProvider(
     {
       NODE_ENV: process.env.NODE_ENV,

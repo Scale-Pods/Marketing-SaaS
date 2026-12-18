@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createLogger } from "@growth-os/shared";
+import { appBaseUrl, createLogger, redirectBase } from "@growth-os/shared";
 import { SOCIAL_PLATFORMS, SocialError, type SocialPlatform } from "@growth-os/social";
 import { supabaseCredentialStore } from "@growth-os/db";
 import { hashConnectState } from "@growth-os/shared/src/connect-state";
@@ -11,8 +11,13 @@ import { audit } from "@/lib/api/audit";
 
 const log = createLogger({ service: "web", route: "social-callback" });
 
+/** Where the customer goes after the platform login. Always the configured app address: behind a tunnel or proxy the request's own address is not the public one. */
+function appUrl(req: NextRequest, path: string) {
+  return new URL(path, redirectBase(process.env.NEXT_PUBLIC_APP_URL, new URL(req.url).origin));
+}
+
 function back(req: NextRequest, query: string) {
-  return NextResponse.redirect(new URL(`/settings/channels?${query}`, req.url));
+  return NextResponse.redirect(appUrl(req, `/settings/channels?${query}`));
 }
 
 /**
@@ -25,7 +30,7 @@ export async function GET(req: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.redirect(new URL("/login", req.url));
+  if (!user) return NextResponse.redirect(appUrl(req, "/login"));
 
   const url = new URL(req.url);
   const state = url.searchParams.get("state");
@@ -62,7 +67,13 @@ export async function GET(req: NextRequest) {
     if (k !== "state" && v.length <= 500) params[k] = v;
   });
 
-  const redirectUri = `${(process.env.NEXT_PUBLIC_APP_URL ?? url.origin).replace(/\/$/, "")}/api/social/callback`;
+  // Must be exactly what was sent at the start, so the token exchange accepts it.
+  let redirectUri: string;
+  try {
+    redirectUri = `${appBaseUrl(process.env.NEXT_PUBLIC_APP_URL)}/api/social/callback`;
+  } catch {
+    redirectUri = `${url.origin}/api/social/callback`;
+  }
   let accounts;
   try {
     accounts = await socialProvider().accountsFromCallback({ params, brandId: row.brand_id, platform: platform as SocialPlatform, redirectUri });

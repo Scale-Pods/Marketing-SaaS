@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AppError } from "@growth-os/shared";
+import { AppError, appBaseUrl } from "@growth-os/shared";
 import { newConnectState, hashConnectState } from "@growth-os/shared/src/connect-state";
 import { SOCIAL_PLATFORMS, SocialError } from "@growth-os/social";
 import { withOrg } from "@/lib/api/with-org";
@@ -27,15 +27,16 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
   const { data: brand } = await ctx.supabase.from("brands").select("id").eq("id", i.brandId).eq("org_id", ctx.orgId).maybeSingle();
   if (!brand) throw new AppError("NOT_FOUND", "That brand was not found in this workspace.", 404);
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (!appUrl) throw new AppError("INTERNAL_ERROR", "The app address is not configured.", 500);
   const platform = i.platform as (typeof SOCIAL_PLATFORMS)[number];
+  // Meta (Facebook and Instagram) only accepts https redirect addresses; the others also work on http for local work.
+  const meta = platform === "instagram" || platform === "facebook";
+  const appUrl = appBaseUrl(process.env.NEXT_PUBLIC_APP_URL, { requireHttps: meta, platformName: "Meta" });
 
   // Build the link first: a platform we cannot connect must not leave an unused state behind.
   const state = newConnectState();
   let url: string;
   try {
-    url = await socialProvider().getConnectUrl({ state, platform, redirectUri: `${appUrl.replace(/\/$/, "")}/api/social/callback` });
+    url = await socialProvider().getConnectUrl({ state, platform, redirectUri: `${appUrl}/api/social/callback` });
   } catch (e) {
     if (e instanceof SocialError) throw new AppError("VALIDATION_ERROR", e.message, 400);
     throw e;
