@@ -5,12 +5,13 @@ import { createPortal } from "react-dom";
 import { clsx } from "clsx";
 import { X } from "lucide-react";
 
-type ModalSize = "md" | "lg" | "xl" | "video";
+type ModalSize = "md" | "lg" | "xl" | "2xl" | "video";
 
 const SIZES: Record<ModalSize, string> = {
   md: "max-w-md",
   lg: "max-w-2xl",
   xl: "max-w-4xl",
+  "2xl": "max-w-6xl",
   video: "max-w-4xl aspect-video",
 };
 

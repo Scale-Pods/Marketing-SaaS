@@ -6,7 +6,7 @@ import { AppError, WATCH_FREQUENCIES, WATCH_SOURCES, estimateWatchMonthlyCredits
 import { withOrgAction } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
-import type { TrendWatch } from "@growth-os/db";
+import type { TrendRule, TrendWatch } from "@growth-os/db";
 
 const uuid = z.string().uuid();
 const OPTS = { feature: "trend_alerts", level: "edit" } as const;
@@ -83,7 +83,7 @@ export const createWatchAction = withOrgAction({ ...OPTS, input: z.object({ bran
 
   const rule = await ctx.supabase.from("trend_rules").insert({ org_id: ctx.orgId, watch_id: data.id, name: "Tell me in the app", channel: "in_app", min_relevance: 70, min_importance: "medium", digest: "immediate" });
   if (rule.error) ctx.log.error("could not create the default rule", { watch_id: data.id, error: rule.error.message });
-  revalidatePath("/trend-alerts");
+  revalidatePath("/trend-alerts", "layout");
   const searchCredits = estimateWatchSearchCredits(i.sources ?? ["Google News"], i.keywords.length);
   return { watchId: data.id, estimate: estimateWatchMonthlyCredits({ frequencyMinutes: i.frequencyMinutes ?? 60, budget: i.monthlyBudgetCredits ?? 100, searchCredits }) };
 });
@@ -110,7 +110,7 @@ export const updateWatchAction = withOrgAction(
     const { data, error } = await ctx.supabase.from("trend_watches").update(patch).eq("id", i.watchId).eq("org_id", ctx.orgId).select("id");
     if (error) throw new AppError("VALIDATION_ERROR", error.message, 400);
     if (!data || data.length === 0) throw new AppError("NOT_FOUND", "That watch was not found.", 404);
-    revalidatePath("/trend-alerts");
+    revalidatePath("/trend-alerts", "layout");
     return { watchId: i.watchId };
   },
 );
@@ -119,7 +119,7 @@ export const deleteWatchAction = withOrgAction({ ...OPTS, input: z.object({ watc
   const { data, error } = await ctx.supabase.from("trend_watches").delete().eq("id", i.watchId).eq("org_id", ctx.orgId).select("id");
   if (error) throw new AppError("VALIDATION_ERROR", error.message, 400);
   if (!data || data.length === 0) throw new AppError("NOT_FOUND", "That watch was not found.", 404);
-  revalidatePath("/trend-alerts");
+  revalidatePath("/trend-alerts", "layout");
   return { watchId: i.watchId };
 });
 
@@ -163,15 +163,38 @@ export const createRuleAction = withOrgAction({ ...OPTS, input: ruleFields }, as
     .select("id")
     .single();
   if (error || !data) throw new AppError("VALIDATION_ERROR", error?.message ?? "Could not create the rule.", 400);
-  revalidatePath("/trend-alerts");
+  revalidatePath("/trend-alerts", "layout");
   return { ruleId: data.id };
+});
+
+/** Turn a rule on or off, or change it. A new destination is checked like a new rule's. */
+export const updateRuleAction = withOrgAction({ ...OPTS, input: ruleFields.partial().extend({ ruleId: uuid }).strict() }, async (ctx, i) => {
+  const patch: Partial<TrendRule> = {};
+  const map: Record<string, string> = { name: "name", watchId: "watch_id", minRelevance: "min_relevance", minImportance: "min_importance", sentiments: "sentiments", channel: "channel", target: "target", digest: "digest", enabled: "enabled" };
+  for (const [k, col] of Object.entries(map)) {
+    const v = (i as Record<string, unknown>)[k];
+    if (v !== undefined) (patch as Record<string, unknown>)[col] = v;
+  }
+  if (i.channel !== undefined) {
+    checkTarget(i.channel, i.target);
+    patch.target = i.channel === "in_app" ? null : i.target;
+  } else if (i.target !== undefined) {
+    throw new AppError("VALIDATION_ERROR", "Choose where to send it as well as the address.", 400);
+  }
+  if (Object.keys(patch).length === 0) throw new AppError("VALIDATION_ERROR", "Nothing to change.", 400);
+  // The database checks that the watch belongs to this workspace.
+  const { data, error } = await ctx.supabase.from("trend_rules").update(patch).eq("id", i.ruleId).eq("org_id", ctx.orgId).select("id");
+  if (error) throw new AppError("VALIDATION_ERROR", error.message, 400);
+  if (!data || data.length === 0) throw new AppError("NOT_FOUND", "That rule was not found.", 404);
+  revalidatePath("/trend-alerts", "layout");
+  return { ruleId: i.ruleId };
 });
 
 export const deleteRuleAction = withOrgAction({ ...OPTS, input: z.object({ ruleId: uuid }).strict() }, async (ctx, i) => {
   const { data, error } = await ctx.supabase.from("trend_rules").delete().eq("id", i.ruleId).eq("org_id", ctx.orgId).select("id");
   if (error) throw new AppError("VALIDATION_ERROR", error.message, 400);
   if (!data || data.length === 0) throw new AppError("NOT_FOUND", "That rule was not found.", 404);
-  revalidatePath("/trend-alerts");
+  revalidatePath("/trend-alerts", "layout");
   return { ruleId: i.ruleId };
 });
 
@@ -207,6 +230,6 @@ export const runWatchNowAction = withOrgAction({ ...OPTS, input: z.object({ watc
     ]);
     throw new AppError("INTERNAL_ERROR", message, 503);
   }
-  revalidatePath("/trend-alerts");
+  revalidatePath("/trend-alerts", "layout");
   return { jobId: row.job_id, runId: row.run_id };
 });

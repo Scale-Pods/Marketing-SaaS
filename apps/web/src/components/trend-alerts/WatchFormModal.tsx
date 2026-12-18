@@ -12,7 +12,8 @@ import {
   estimateWatchAction,
   updateWatchAction,
 } from "@/app/trend-alerts/actions";
-import { formatFrequency, WORKING_SOURCES } from "./watch-utils";
+import { Chip } from "./Chip";
+import { formatFrequency, SOURCE_HINTS, STRICTNESS, WORKING_SOURCES } from "./watch-utils";
 
 interface WatchFormModalProps {
   open: boolean;
@@ -285,282 +286,215 @@ export function WatchFormModal({
     });
   }
 
+  const strictness = STRICTNESS.find((s) => s.value === relevanceThreshold);
+  const label = "text-xs font-semibold text-foreground";
+  const help = "text-xs text-muted-foreground";
+
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={editingWatch ? "Edit trend watch" : "New trend watch"}
-      size="lg"
-    >
-      <form onSubmit={handleSubmit} className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
+    <Modal open={open} onClose={onClose} title={editingWatch ? "Edit watch item" : "New watch item"} size="2xl">
+      <form onSubmit={handleSubmit} className="max-h-[75vh] overflow-y-auto pr-1">
         {errorMsg && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 panel !bg-destructive/10 p-3 text-xs text-destructive"
-          >
+          <div role="alert" className="panel mb-4 flex items-start gap-2 !bg-destructive/10 p-3 text-xs text-destructive">
             <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        {!editingWatch && brands.length > 1 && (
-          <div className="space-y-1.5">
-            <label htmlFor="watch-brand" className="text-xs font-semibold text-foreground">
-              Brand
-            </label>
-            <select
-              id="watch-brand"
-              value={brandId}
-              onChange={(e) => setBrandId(e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5 sm:col-span-2">
-            <label htmlFor="watch-name" className="text-xs font-semibold text-foreground">
-              Watch name <span className="text-destructive">*</span>
-            </label>
-            <input
-              id="watch-name"
-              type="text"
-              required
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. AI marketing tools & competitor launches"
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <label htmlFor="watch-desc" className="text-xs font-semibold text-foreground">
-              Description (optional)
-            </label>
-            <textarea
-              id="watch-desc"
-              rows={2}
-              maxLength={1000}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What kind of stories should this watch look for?"
-              className="input w-full"
-            />
-          </div>
-        </div>
-
+        <div className="grid grid-cols-1 gap-x-7 gap-y-4 lg:grid-cols-3">
+          {/* What to watch */}
+          <div className="space-y-3">
+            {!editingWatch && brands.length > 1 && (
+              <div className="space-y-1.5">
+                <label htmlFor="watch-brand" className={label}>
+                  Brand
+                </label>
+                <select id="watch-brand" value={brandId} onChange={(e) => setBrandId(e.target.value)} className={INPUT_CLASS}>
+                  {brands.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label htmlFor="watch-name" className={label}>
+                Name <span className="text-destructive">*</span>
+              </label>
+              <input id="watch-name" type="text" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="AI automation competitors" className={INPUT_CLASS} />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="watch-desc" className={label}>
+                What counts, and what does not
+              </label>
+              <textarea
+                id="watch-desc"
+                rows={5}
+                maxLength={1000}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Launches, pricing changes and customer reactions for AI automation tools. Not funding or hiring news."
+                className="input w-full"
+              />
+              <p className={help}>The AI judges relevance against this, so be specific. Keywords only decide what gets collected.</p>
+            </div>
         <TagListInput
-          id="watch-keywords"
-          label="Keywords (at least 1, up to 10)"
-          items={keywords}
-          max={10}
-          placeholder="Type a keyword and press Enter"
-          onChange={setKeywords}
-        />
-        {(() => {
-          const suggestions = (suggestedKeywordsByBrand[brandId] ?? []).filter((s) => !keywords.some((k) => k.toLowerCase() === s.toLowerCase()));
-          if (suggestions.length === 0 || keywords.length >= 10) return null;
-          return (
-            <div className="space-y-1.5" aria-label="Keyword suggestions from your Intelligence report">
-              <p className="text-xs text-muted-foreground">From your Intelligence report. Click to add:</p>
-              <div className="flex flex-wrap gap-1.5">
-                {suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setKeywords((prev) => (prev.length < 10 ? [...prev, s] : prev))}
-                    className="badge !normal-case transition-colors hover:bg-primary/25"
-                  >
-                    <Plus className="h-3 w-3" /> {s}
-                  </button>
+              id="watch-keywords"
+              label="Keywords (at least 1, up to 10)"
+              items={keywords}
+              max={10}
+              placeholder="Type a keyword and press Enter"
+              onChange={setKeywords}
+            />
+            {(() => {
+              const suggestions = (suggestedKeywordsByBrand[brandId] ?? []).filter((s) => !keywords.some((k) => k.toLowerCase() === s.toLowerCase()));
+              if (suggestions.length === 0 || keywords.length >= 10) return null;
+              return (
+                <div className="space-y-1.5" aria-label="Keyword suggestions from your Intelligence report">
+                  <p className="text-xs text-muted-foreground">From your Intelligence report. Click to add:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setKeywords((prev) => (prev.length < 10 ? [...prev, s] : prev))}
+                        className="badge !normal-case transition-colors hover:bg-primary/25"
+                      >
+                        <Plus className="h-3 w-3" /> {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <TagListInput
+              id="watch-excludes"
+              label="Words to exclude (optional)"
+              items={excludes}
+              max={10}
+              placeholder="Type a word to ignore and press Enter"
+              onChange={setExcludes}
+            />
+          </div>
+
+          {/* Where to look */}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <span className={`block ${label}`}>Sources</span>
+              {WATCH_SOURCES.filter((src) => WORKING_SOURCES.has(src)).map((src) => (
+                <label key={src} className="flex cursor-pointer items-start gap-2 text-sm">
+                  <input type="checkbox" checked={sources.includes(src)} onChange={() => toggleSource(src)} className="mt-1 h-4 w-4 accent-primary" />
+                  <span>
+                    <span className="font-medium text-foreground">{src}</span>
+                    <span className={`block ${help}`}>{SOURCE_HINTS[src]}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {sources.includes("RSS") && (
+              <TagListInput id="watch-rss" label="RSS feed addresses (up to 5)" hint="Full https:// or http:// feed addresses." items={rssFeeds} max={5} placeholder="https://example.com/feed.xml" onChange={setRssFeeds} />
+            )}
+            <div className="space-y-1.5">
+              <span className={`block ${label}`}>How strict should relevance be?</span>
+              <div className="flex flex-wrap gap-2">
+                {STRICTNESS.map((s) => (
+                  <Chip key={s.value} active={relevanceThreshold === s.value} onClick={() => setRelevanceThreshold(s.value)}>
+                    {s.label}
+                  </Chip>
                 ))}
               </div>
+              <p className={help}>{strictness?.hint ?? `Custom: ${relevanceThreshold}% relevance or more.`}</p>
             </div>
-          );
-        })()}
+            <div className="space-y-1.5">
+              <label htmlFor="watch-budget" className={label}>
+                Monthly budget (credits) <span className="text-destructive">*</span>
+              </label>
+              <input id="watch-budget" type="number" required min={1} max={10000} value={monthlyBudgetCredits} onChange={(e) => setMonthlyBudgetCredits(Number(e.target.value))} className={INPUT_CLASS} />
+            </div>
+          </div>
 
-        <TagListInput
-          id="watch-excludes"
-          label="Words to exclude (optional)"
-          items={excludes}
-          max={10}
-          placeholder="Type a word to ignore and press Enter"
-          onChange={setExcludes}
-        />
-
-        <div className="space-y-2">
-          <span className="block text-xs font-semibold text-foreground">Sources</span>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {WATCH_SOURCES.map((src) => {
-              const supported = WORKING_SOURCES.has(src);
-              const checked = sources.includes(src);
-              return (
-                <label
-                  key={src}
-                  className={`panel flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-xs ${
-                    supported
-                      ? checked
-                        ? "cursor-pointer ring-1 ring-primary/60 bg-primary/10 text-foreground"
-                        : "cursor-pointer text-foreground hover:bg-fill-secondary"
-                      : "cursor-not-allowed text-muted-foreground opacity-60"
-                  }`}
-                >
-                  <span className="flex items-center gap-2 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={!supported}
-                      onChange={() => toggleSource(src)}
-                      className="h-4 w-4 accent-primary"
-                    />
-                    {src}
-                  </span>
-                  {!supported && (
-                    <span className="text-[11px] text-muted-foreground">
-                      Needs a data provider, coming soon
-                    </span>
-                  )}
+          {/* When, and what it costs */}
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="watch-frequency" className={label}>
+                  How often
                 </label>
-              );
-            })}
-          </div>
-        </div>
-
-        {sources.includes("RSS") && (
-          <TagListInput
-            id="watch-rss"
-            label="RSS feed addresses (up to 5)"
-            hint="Enter full https:// or http:// feed URLs."
-            items={rssFeeds}
-            max={5}
-            placeholder="https://example.com/feed.xml"
-            onChange={setRssFeeds}
-          />
-        )}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="space-y-1.5">
-            <label htmlFor="watch-region" className="text-xs font-semibold text-foreground">
-              Region (2 letters)
-            </label>
-            <input
-              id="watch-region"
-              type="text"
-              maxLength={2}
-              value={region}
-              onChange={(e) => setRegion(e.target.value.toUpperCase())}
-              placeholder="US"
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="watch-lookback" className="text-xs font-semibold text-foreground">
-              Look-back (6–168 hrs)
-            </label>
-            <input
-              id="watch-lookback"
-              type="number"
-              min={6}
-              max={168}
-              value={lookbackHours}
-              onChange={(e) => setLookbackHours(Number(e.target.value))}
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="watch-relevance" className="text-xs font-semibold text-foreground">
-              Min relevance ({relevanceThreshold}%)
-            </label>
-            <input
-              id="watch-relevance"
-              type="range"
-              min={0}
-              max={100}
-              value={relevanceThreshold}
-              onChange={(e) => setRelevanceThreshold(Number(e.target.value))}
-              className="mt-2 w-full accent-primary"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="watch-frequency" className="text-xs font-semibold text-foreground">
-              How often to check
-            </label>
-            <select
-              id="watch-frequency"
-              value={frequencyMinutes}
-              onChange={(e) => setFrequencyMinutes(Number(e.target.value))}
-              className={INPUT_CLASS}
-            >
-              {WATCH_FREQUENCIES.map((freq) => (
-                <option key={freq} value={freq}>
-                  {formatFrequency(freq)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="watch-budget" className="text-xs font-semibold text-foreground">
-              Monthly budget (credits) <span className="text-destructive">*</span>
-            </label>
-            <input
-              id="watch-budget"
-              type="number"
-              required
-              min={1}
-              max={10000}
-              value={monthlyBudgetCredits}
-              onChange={(e) => setMonthlyBudgetCredits(Number(e.target.value))}
-              className={INPUT_CLASS}
-            />
-          </div>
-        </div>
-
-        {estimate && (
-          <div className="panel flex items-start gap-2.5 !bg-primary/10 p-3 text-xs text-foreground">
-            <Coins className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
-            <div>
-              <p className="font-semibold">
-                About {estimate.typical} credits a month, at most {estimate.max}. It stops at your
-                budget.
-              </p>
-              <p className="mt-0.5 text-muted-foreground">
-                {estimate.searchCredits > 0
-                  ? `Up to ${estimate.checksPerMonth} checks/month. Reddit, Web and YouTube cost about ${estimate.searchCredits} credits on every check and search your first ${WATCH_LIMITS.keywords} keywords.`
-                  : `Up to ${estimate.checksPerMonth} checks/month. Checks that find nothing new cost 0 credits.`}
-              </p>
-              {estimate.searchCredits > 0 && estimate.budgetLastsDays < 30 && (
-                <p className="mt-1 font-medium text-destructive">
-                  This budget lasts about {estimate.budgetLastsDays} day{estimate.budgetLastsDays === 1 ? "" : "s"}.
-                  Check less often or raise the budget to cover the month.
-                </p>
-              )}
+                <select id="watch-frequency" value={frequencyMinutes} onChange={(e) => setFrequencyMinutes(Number(e.target.value))} className={INPUT_CLASS}>
+                  {WATCH_FREQUENCIES.map((freq) => (
+                    <option key={freq} value={freq}>
+                      {formatFrequency(freq)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="watch-lookback" className={label}>
+                  How far back
+                </label>
+                <select id="watch-lookback" value={lookbackHours} onChange={(e) => setLookbackHours(Number(e.target.value))} className={INPUT_CLASS}>
+                  {[...new Set([6, 24, 48, 72, 168, lookbackHours])]
+                    .sort((a, b) => a - b)
+                    .map((h) => (
+                      <option key={h} value={h}>
+                        {h < 48 ? `${h} hours` : h % 24 === 0 ? `${h / 24} days` : `${h} hours`}
+                      </option>
+                    ))}
+                </select>
+              </div>
             </div>
+            <div className="space-y-1.5">
+              <label htmlFor="watch-region" className={label}>
+                Region (2-letter country code)
+              </label>
+              <input id="watch-region" type="text" maxLength={2} list="watch-regions" value={region} onChange={(e) => setRegion(e.target.value.toUpperCase())} placeholder="US" className={INPUT_CLASS} />
+              <datalist id="watch-regions">
+                <option value="US">United States</option>
+                <option value="IN">India</option>
+                <option value="GB">United Kingdom</option>
+                <option value="AE">United Arab Emirates</option>
+                <option value="AU">Australia</option>
+                <option value="CA">Canada</option>
+                <option value="SG">Singapore</option>
+                <option value="DE">Germany</option>
+              </datalist>
+              <p className={help}>Applies to Google News and web search.</p>
+            </div>
+        {estimate && (
+              <div className="panel flex items-start gap-2.5 !bg-primary/10 p-3 text-xs text-foreground">
+                <Coins className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
+                <div>
+                  <p className="font-semibold">
+                    About {estimate.typical} credits a month, at most {estimate.max}. It stops at your
+                    budget.
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {estimate.searchCredits > 0
+                      ? `Up to ${estimate.checksPerMonth} checks/month. Reddit, Web and YouTube cost about ${estimate.searchCredits} credits on every check and search your first ${WATCH_LIMITS.keywords} keywords.`
+                      : `Up to ${estimate.checksPerMonth} checks/month. Checks that find nothing new cost 0 credits.`}
+                  </p>
+                  {estimate.searchCredits > 0 && estimate.budgetLastsDays < 30 && (
+                    <p className="mt-1 font-medium text-destructive">
+                      This budget lasts about {estimate.budgetLastsDays} day{estimate.budgetLastsDays === 1 ? "" : "s"}.
+                      Check less often or raise the budget to cover the month.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        )}
+        </div>
 
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-5">
           <Button type="button" variant="ghost" onClick={onClose} disabled={isPending} className="min-h-[40px]">
             Cancel
           </Button>
           <Button type="submit" loading={isPending} className="min-h-[40px]">
-            {editingWatch ? "Save changes" : "Create watch"}
+            {editingWatch ? "Save changes" : "Create watch item"}
           </Button>
         </div>
       </form>
     </Modal>
   );
 }
-
