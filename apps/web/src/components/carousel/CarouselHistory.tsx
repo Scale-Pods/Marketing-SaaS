@@ -1,108 +1,47 @@
 "use client";
 
 import { formatDistanceToNow } from "date-fns";
-import { Clapperboard } from "lucide-react";
+import { clsx } from "clsx";
 import type { CarouselJob } from "@growth-os/db";
-import { Card } from "@/components/ui/Card";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { EmptyState } from "@/components/ui/EmptyState";
 
-interface CarouselHistoryProps {
-  carousels: CarouselJob[];
-  selectedId: string | null;
-  signedUrls: Record<string, string>;
-  onSelect: (carousel: CarouselJob) => void;
-}
-
-const STATUS_META: Record<
-  CarouselJob["status"],
-  { label: string; tone: BadgeTone }
-> = {
+export const CAROUSEL_STATUS: Record<CarouselJob["status"], { label: string; tone: BadgeTone }> = {
   drafting: { label: "Drafting", tone: "blue" },
-  draft_ready: { label: "Slides ready", tone: "blue" },
+  draft_ready: { label: "Draft", tone: "grey" },
   rendering: { label: "Rendering", tone: "blue" },
   done: { label: "Done", tone: "green" },
   failed: { label: "Failed", tone: "orange" },
 };
 
-export function CarouselHistory({
-  carousels,
-  selectedId,
-  signedUrls,
-  onSelect,
-}: CarouselHistoryProps) {
-  if (carousels.length === 0) {
-    return (
-      <EmptyState
-        icon={<Clapperboard className="h-5 w-5" />}
-        title="No carousels yet"
-        hint="Your last 20 carousels for this brand will appear here."
-      />
-    );
-  }
-
+/** Every carousel of the brand, beside the one being worked on. */
+export function CarouselHistory({ carousels, selectedId, onSelect }: { carousels: CarouselJob[]; selectedId: string | null; onSelect: (c: CarouselJob) => void }) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-medium tracking-tight text-foreground">
-          Recent carousels ({carousels.length})
-        </h2>
-        <span className="text-xs text-muted-foreground">Click to reopen</span>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        {carousels.map((c) => {
-          const first = c.outputs?.slides?.[0];
-          const thumbPath = first ? first.thumb_path ?? first.png_path : null;
-          const thumbUrl = thumbPath ? signedUrls[thumbPath] : undefined;
-          const meta = STATUS_META[c.status];
-          const selected = c.id === selectedId;
-
-          return (
+    <ul className="space-y-2" aria-label="Carousels">
+      {carousels.map((c) => {
+        const status = CAROUSEL_STATUS[c.status];
+        const selected = c.id === selectedId;
+        return (
+          <li key={c.id}>
             <button
-              key={c.id}
               type="button"
               onClick={() => onSelect(c)}
-              className="group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl"
+              aria-current={selected ? "true" : undefined}
+              className={clsx("card w-full p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", selected && "ring-2 ring-primary")}
             >
-              <Card
-                className={`flex h-full flex-col justify-between gap-3 p-4 ${
-                  selected ? "ring-1 ring-primary/60" : ""
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden panel !p-0">
-                    {thumbUrl ? (
-                      <img
-                        src={thumbUrl}
-                        alt={c.topic}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <Clapperboard className="h-5 w-5 text-muted-foreground" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground group-hover:text-primary transition-colors">
-                      {c.topic}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {c.slide_count} slides · {c.aspect_ratio}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2.5 text-xs">
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                  <span className="text-muted-foreground">
-                    {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
+              <span className="line-clamp-2 text-xs text-foreground">{c.topic}</span>
+              <span className="mt-2 flex flex-wrap items-center gap-2">
+                <Badge tone={status.tone}>{status.label}</Badge>
+                {c.status === "rendering" && Boolean(c.progress?.total) && (
+                  <span className="text-[10px] tabular-nums text-muted-foreground">
+                    {c.progress.done ?? 0}/{c.progress.total}
                   </span>
-                </div>
-              </Card>
+                )}
+                <span className="ml-auto text-[10px] text-muted-foreground">{formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}</span>
+              </span>
             </button>
-          );
-        })}
-      </div>
-    </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

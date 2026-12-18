@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Play,
   Plus,
   Save,
   Trash2,
@@ -13,6 +14,7 @@ import {
   CAROUSEL_RATIOS,
   CAROUSEL_SLIDE_LIMITS,
   outlineProblem,
+  type CarouselExport,
   type CarouselRatio,
   type CarouselSlide,
 } from "@growth-os/shared";
@@ -21,12 +23,14 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { updateCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { renderCarouselAction, updateCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { ExportChoice } from "./ExportChoice";
 
 interface CarouselSlideEditorProps {
   carousel: CarouselJob;
   disabled?: boolean;
   onSaved: () => void;
+  onRenderStarted: (jobId: string) => void;
 }
 
 const INPUT_CLASS = "input w-full";
@@ -44,7 +48,9 @@ export function CarouselSlideEditor({
   carousel,
   disabled,
   onSaved,
+  onRenderStarted,
 }: CarouselSlideEditorProps) {
+  const [exports, setExports] = useState<CarouselExport[]>(carousel.exports?.length ? carousel.exports : ["png", "pdf"]);
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
@@ -111,31 +117,46 @@ export function CarouselSlideEditor({
       .map((t) => (t.startsWith("#") ? t : `#${t}`));
   }
 
-  function handleSave(e: React.FormEvent) {
-    e.preventDefault();
+  async function save(): Promise<boolean> {
     setServerError(null);
     if (problem) {
       setServerError(problem);
-      return;
+      return false;
     }
+    const res = await updateCarouselOutlineAction({
+      carouselJobId: carousel.id,
+      outline: slides,
+      aspectRatio,
+      copy: { body: body.trim(), hashtags: parseHashtags() },
+    });
+    if (!res.ok) {
+      setServerError(res.error.message);
+      notify(res.error.message, "error");
+    }
+    return res.ok;
+  }
 
+  function handleSave(e: React.FormEvent) {
+    e.preventDefault();
     startTransition(async () => {
-      const res = await updateCarouselOutlineAction({
-        carouselJobId: carousel.id,
-        outline: slides,
-        aspectRatio,
-        copy: {
-          body: body.trim(),
-          hashtags: parseHashtags(),
-        },
-      });
+      if (await save()) {
+        notify("Slides saved", "success");
+        onSaved();
+      }
+    });
+  }
+
+  // What is on screen is what gets rendered: edits are saved first, and nothing is rendered if that fails.
+  function approveAndRender() {
+    startTransition(async () => {
+      if (!(await save())) return;
+      const res = await renderCarouselAction({ carouselJobId: carousel.id, exports });
       if (!res.ok) {
-        setServerError(res.error.message);
         notify(res.error.message, "error");
         return;
       }
-      notify("Slides saved", "success");
-      onSaved();
+      notify("Rendering your slides…", "success");
+      onRenderStarted(res.data.jobId);
     });
   }
 
@@ -181,7 +202,7 @@ export function CarouselSlideEditor({
       )}
 
       <form onSubmit={handleSave} className="space-y-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {slides.map((slide, idx) => {
             const isFirst = idx === 0;
             const isLast = idx === slides.length - 1;
@@ -525,11 +546,17 @@ export function CarouselSlideEditor({
           </div>
         </div>
 
-        <div className="flex justify-end">
-          <Button type="submit" loading={isPending} disabled={busy || Boolean(problem)} className="min-h-[40px]">
-            <Save className="mr-1.5 h-4 w-4" />
-            Save slides &amp; caption
-          </Button>
+        <div className="space-y-3 border-t border-border/50 pt-4">
+          <ExportChoice value={exports} onChange={setExports} disabled={busy} />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto text-xs text-muted-foreground">Rendering is free.</span>
+            <Button type="submit" variant="ghost" disabled={busy || Boolean(problem)} className="min-h-[40px]">
+              <Save className="mr-1.5 h-4 w-4" /> Save draft
+            </Button>
+            <Button type="button" onClick={approveAndRender} loading={isPending} disabled={busy || Boolean(problem)} className="min-h-[40px]">
+              <Play className="mr-1.5 h-4 w-4" /> Approve &amp; render
+            </Button>
+          </div>
         </div>
       </form>
     </Card>

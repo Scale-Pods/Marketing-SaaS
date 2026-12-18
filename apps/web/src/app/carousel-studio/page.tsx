@@ -6,7 +6,6 @@ import { CarouselView } from "@/components/carousel/CarouselView";
 import type {
   CarouselJob,
   Strategy,
-  TrendRun,
   TrendSignal,
 } from "@growth-os/db";
 
@@ -16,7 +15,7 @@ export default async function CarouselStudioPage() {
   const ctx = await getAppContext();
   const { supabase, org, brand, brands } = ctx;
 
-  const [carouselsRes, strategiesRes, runsRes] = await Promise.all([
+  const [carouselsRes, strategiesRes, signalsRes] = await Promise.all([
     supabase
       .from("carousel_jobs")
       .select("*")
@@ -31,49 +30,25 @@ export default async function CarouselStudioPage() {
       .order("created_at", { ascending: false })
       .limit(30),
     supabase
-      .from("trend_runs")
-      .select("id, brand_id, created_at")
+      .from("trend_signals")
+      .select("*")
       .eq("org_id", org.id)
+      .gte("created_at", new Date(Date.now() - 30 * 86_400_000).toISOString())
       .order("created_at", { ascending: false })
-      .limit(30),
+      .order("relevance_score", { ascending: false })
+      .limit(150),
   ]);
 
   const carousels = (carouselsRes.data ?? []) as CarouselJob[];
   const strategies = (strategiesRes.data ?? []) as Strategy[];
-  const runs = (runsRes.data ?? []) as Pick<
-    TrendRun,
-    "id" | "brand_id" | "created_at"
-  >[];
-
   const strategiesByBrand: Record<string, Strategy[]> = {};
   for (const s of strategies) {
     if (!strategiesByBrand[s.brand_id]) strategiesByBrand[s.brand_id] = [];
     strategiesByBrand[s.brand_id]!.push(s);
   }
 
-  const latestRunByBrand = new Map<string, string>();
-  for (const r of runs) {
-    if (!latestRunByBrand.has(r.brand_id)) {
-      latestRunByBrand.set(r.brand_id, r.id);
-    }
-  }
-
-  const latestRunIds = Array.from(latestRunByBrand.values());
   const signalsByBrand: Record<string, TrendSignal[]> = {};
-
-  if (latestRunIds.length > 0) {
-    const { data: signalsData } = await supabase
-      .from("trend_signals")
-      .select("*")
-      .eq("org_id", org.id)
-      .in("run_id", latestRunIds)
-      .order("relevance_score", { ascending: false });
-
-    for (const sig of (signalsData ?? []) as TrendSignal[]) {
-      if (!signalsByBrand[sig.brand_id]) signalsByBrand[sig.brand_id] = [];
-      signalsByBrand[sig.brand_id]!.push(sig);
-    }
-  }
+  for (const sig of (signalsRes.data ?? []) as TrendSignal[]) (signalsByBrand[sig.brand_id] ??= []).push(sig);
 
   const pathsToSign: (string | null | undefined)[] = [];
   for (const c of carousels) {
@@ -98,7 +73,7 @@ export default async function CarouselStudioPage() {
       <PageHeader
         title="Carousel"
         serifWord="studio"
-        subtitle="Create branded, swipeable carousels with editable slide outlines, PDF export, and per-slide video."
+        subtitle="Topic in, branded carousel out. Draft the slides, review them, then render them as images, a PDF or videos."
       />
       <CarouselView
         brands={brands}

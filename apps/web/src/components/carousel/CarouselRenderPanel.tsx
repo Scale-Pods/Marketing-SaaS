@@ -2,294 +2,146 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import {
-  BookmarkCheck,
-  Download,
-  Film,
-  Maximize2,
-  Play,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, BookmarkCheck, Download, Film, Maximize2, RefreshCw } from "lucide-react";
 import type { CarouselExport } from "@growth-os/shared";
 import type { CarouselJob } from "@growth-os/db";
-import { Card } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import {
-  renderCarouselAction,
-  saveCarouselToContentAction,
-} from "@/app/carousel-studio/actions";
+import { submitForReviewAction } from "@/app/review/actions";
+import { renderCarouselAction, saveCarouselToContentAction } from "@/app/carousel-studio/actions";
+import { ExportChoice } from "./ExportChoice";
 
 interface CarouselRenderPanelProps {
   carousel: CarouselJob;
   signedUrls: Record<string, string>;
-  disabled?: boolean;
   onRenderStarted: (jobId: string) => void;
-  onSavedToContent: () => void;
+  onSaved: () => void;
 }
 
-export function CarouselRenderPanel({
-  carousel,
-  signedUrls,
-  disabled,
-  onRenderStarted,
-  onSavedToContent,
-}: CarouselRenderPanelProps) {
+/** The finished slides: view and download them, keep them, or send them for review. */
+export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onSaved }: CarouselRenderPanelProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
+  const [exports, setExports] = useState<CarouselExport[]>(carousel.exports?.length ? carousel.exports : ["png", "pdf"]);
+  const [zoom, setZoom] = useState<{ url: string; title: string } | null>(null);
+  const [contentId, setContentId] = useState<string | null>(carousel.content_item_id);
+  const [sent, setSent] = useState(false);
 
-  const [exportPdf, setExportPdf] = useState(
-    carousel.exports?.includes("pdf") ?? true,
-  );
-  const [exportMp4, setExportMp4] = useState(
-    carousel.exports?.includes("mp4") ?? false,
-  );
-  const [zoomUrl, setZoomUrl] = useState<string | null>(null);
-  const [zoomTitle, setZoomTitle] = useState<string>("");
-  const [savedContentId, setSavedContentId] = useState<string | null>(
-    carousel.content_item_id,
-  );
+  const slides = carousel.outputs?.slides ?? [];
+  const pdfUrl = carousel.outputs?.pdf_path ? signedUrls[carousel.outputs.pdf_path] : undefined;
 
-  function handleRender() {
-    const exports: CarouselExport[] = ["png"];
-    if (exportPdf) exports.push("pdf");
-    if (exportMp4) exports.push("mp4");
-
+  function render() {
     startTransition(async () => {
-      const res = await renderCarouselAction({
-        carouselJobId: carousel.id,
-        exports,
-      });
+      const res = await renderCarouselAction({ carouselJobId: carousel.id, exports });
       if (!res.ok) {
         notify(res.error.message, "error");
         return;
       }
-      notify("Rendering carousel slides…", "success");
+      notify("Rendering your slides…", "success");
       onRenderStarted(res.data.jobId);
     });
   }
 
-  function handleSaveToContent() {
+  /** Saves the carousel to the content library, and (optionally) sends that item to Creative Review. */
+  function keep(review: boolean) {
     startTransition(async () => {
-      const res = await saveCarouselToContentAction({
-        carouselJobId: carousel.id,
-      });
-      if (!res.ok) {
-        notify(res.error.message, "error");
+      const saved = await saveCarouselToContentAction({ carouselJobId: carousel.id });
+      if (!saved.ok) {
+        notify(saved.error.message, "error");
         return;
       }
-      setSavedContentId(res.data.contentItemId);
-      notify("Saved carousel to Content library", "success");
-      onSavedToContent();
+      const itemId = saved.data.contentItemId as string;
+      setContentId(itemId);
+      if (!review) notify("Saved to your content library", "success");
+      else {
+        const res = await submitForReviewAction({ itemId });
+        if (!res.ok) notify(`Saved to your content library, but it was not sent for review: ${res.error.message}`, "error");
+        else {
+          setSent(true);
+          notify("Sent to Creative Review", "success");
+        }
+      }
+      onSaved();
     });
   }
 
-  const busy = Boolean(disabled) || isPending;
-  const renderedSlides = carousel.outputs?.slides ?? [];
-  const pdfUrl = carousel.outputs?.pdf_path
-    ? signedUrls[carousel.outputs.pdf_path]
-    : undefined;
-
   return (
-    <Card className="space-y-6 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-        <div className="flex items-start gap-3.5">
-          <div className="panel flex h-11 w-11 flex-shrink-0 items-center justify-center !p-0 text-primary">
-            <Play className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">
-              3. Render &amp; export
-            </h2>
-            <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-              Rendering is free — export branded PNG slides, a LinkedIn PDF, or per-slide MP4 videos.
-            </p>
-          </div>
-        </div>
-
-        <Badge tone="green">Rendering is free</Badge>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="flex min-h-[52px] items-center gap-2.5 panel ring-1 ring-primary/60 !bg-primary/10 !px-3.5 !py-2.5 text-xs">
-          <input type="checkbox" checked disabled className="h-4 w-4 accent-primary" />
-          <div>
-            <p className="font-semibold text-foreground">Images (PNG)</p>
-            <p className="text-[11px] text-muted-foreground">Always included</p>
-          </div>
-        </label>
-
-        <label className="flex min-h-[52px] cursor-pointer items-center gap-2.5 panel !px-3.5 !py-2.5 text-xs hover:bg-fill-secondary">
-          <input
-            type="checkbox"
-            checked={exportPdf}
-            disabled={busy}
-            onChange={(e) => setExportPdf(e.target.checked)}
-            className="h-4 w-4 accent-primary"
-          />
-          <div>
-            <p className="font-semibold text-foreground">PDF document</p>
-            <p className="text-[11px] text-muted-foreground">For LinkedIn carousels</p>
-          </div>
-        </label>
-
-        <label className="flex min-h-[52px] cursor-pointer items-center gap-2.5 panel !px-3.5 !py-2.5 text-xs hover:bg-fill-secondary">
-          <input
-            type="checkbox"
-            checked={exportMp4}
-            disabled={busy}
-            onChange={(e) => setExportMp4(e.target.checked)}
-            className="h-4 w-4 accent-primary"
-          />
-          <div>
-            <p className="font-semibold text-foreground">Video (MP4 per slide)</p>
-            <p className="text-[11px] text-muted-foreground">~20 seconds per slide</p>
-          </div>
-        </label>
-      </div>
-
-      {carousel.status === "rendering" && carousel.progress && (
-        <div className="panel !p-3.5 text-xs">
-          <div className="flex items-center justify-between font-semibold text-foreground">
-            <span>{carousel.progress.stage ?? "Rendering slides…"}</span>
-            <span>
-              {carousel.progress.done ?? 0} of{" "}
-              {carousel.progress.total ?? carousel.slide_count}
-            </span>
-          </div>
-        </div>
-      )}
-
+    <Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button
-          type="button"
-          onClick={handleRender}
-          loading={isPending}
-          disabled={busy}
-          className="min-h-[40px]"
-        >
-          <Sparkles className="mr-1.5 h-4 w-4" />
-          {carousel.status === "done" ? "Render again" : "Render carousel"}
-        </Button>
-
+        <h3 className="text-sm font-semibold text-foreground">Rendered slides ({slides.length})</h3>
         {pdfUrl && (
-          <a
-            href={pdfUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-ghost min-h-[40px] !px-4 !py-2 text-xs"
-          >
-            <Download className="h-4 w-4 text-primary" />
-            Download PDF
+          <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="btn-ghost !px-3 !py-2 text-xs">
+            <Download className="h-4 w-4 text-primary" /> Download PDF
           </a>
         )}
       </div>
 
-      {carousel.status === "done" && renderedSlides.length > 0 && (
-        <div className="space-y-4 pt-2">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {renderedSlides.map((sl) => {
-              const thumbUrl = signedUrls[sl.thumb_path] ?? signedUrls[sl.png_path];
-              const fullUrl = signedUrls[sl.png_path] ?? thumbUrl;
-              const mp4Url = sl.mp4_path ? signedUrls[sl.mp4_path] : undefined;
-
-              return (
-                <div
-                  key={sl.idx}
-                  className="panel overflow-hidden !p-0"
-                >
-                  {thumbUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (fullUrl) {
-                          setZoomUrl(fullUrl);
-                          setZoomTitle(`Slide ${sl.idx + 1}`);
-                        }
-                      }}
-                      className="group relative block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      <img
-                        src={thumbUrl}
-                        alt={`Carousel slide ${sl.idx + 1}`}
-                        className="w-full object-cover"
-                      />
-                      <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-background/85 px-2 py-1 text-[11px] font-semibold text-foreground opacity-90 backdrop-blur-sm">
-                        <Maximize2 className="h-3 w-3" />
-                        Full size
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="flex aspect-[4/5] items-center justify-center bg-fill-tertiary text-xs text-muted-foreground">
-                      Preview unavailable
-                    </div>
+      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))" }}>
+        {slides.map((sl) => {
+          const thumb = signedUrls[sl.thumb_path] ?? signedUrls[sl.png_path];
+          const full = signedUrls[sl.png_path] ?? thumb;
+          const video = sl.mp4_path ? signedUrls[sl.mp4_path] : undefined;
+          const title = `Slide ${sl.idx + 1}`;
+          return (
+            <div key={sl.idx} className="panel overflow-hidden !p-0">
+              {video ? (
+                <video src={video} poster={thumb} controls preload="metadata" className="w-full" />
+              ) : thumb ? (
+                <button type="button" onClick={() => full && setZoom({ url: full, title })} aria-label={`View ${title} at full size`} className="block w-full">
+                  <img src={thumb} alt={title} className="w-full object-cover" />
+                </button>
+              ) : (
+                <div className="flex aspect-[4/5] items-center justify-center text-xs text-muted-foreground">Preview unavailable</div>
+              )}
+              <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="font-semibold text-foreground">{title}</span>
+                <span className="flex gap-3">
+                  {video && (
+                    <a href={video} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                      <Film className="h-3.5 w-3.5" /> MP4
+                    </a>
                   )}
+                  {full && (
+                    <button type="button" onClick={() => setZoom({ url: full, title })} className="inline-flex items-center gap-1 text-primary hover:underline">
+                      <Maximize2 className="h-3.5 w-3.5" /> Image
+                    </button>
+                  )}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                    <span className="font-semibold text-foreground">
-                      Slide {sl.idx + 1}
-                    </span>
-                    {mp4Url && (
-                      <a
-                        href={mp4Url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                      >
-                        <Film className="h-3.5 w-3.5" />
-                        MP4
-                      </a>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            {savedContentId ? (
-              <Link
-                href="/content"
-                className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
-              >
-                <BookmarkCheck className="h-4 w-4" />
-                Saved! Open Content library &rarr;
-              </Link>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                Save this rendered deck to your Content library.
-              </span>
-            )}
-
-            <Button
-              type="button"
-              onClick={handleSaveToContent}
-              loading={isPending}
-              disabled={busy}
-              className="min-h-[40px]"
-            >
-              <BookmarkCheck className="mr-1.5 h-4 w-4" />
-              {savedContentId ? "Save again to content" : "Save to content"}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <Modal
-        open={Boolean(zoomUrl)}
-        onClose={() => setZoomUrl(null)}
-        title={zoomTitle}
-        size="lg"
-      >
-        {zoomUrl && (
-          <img
-            src={zoomUrl}
-            alt={zoomTitle}
-            className="mx-auto max-h-[75vh] w-auto rounded-xl object-contain"
-          />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
+        {contentId ? (
+          <Link href={sent ? "/review" : "/content"} className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+            <BookmarkCheck className="h-4 w-4" /> {sent ? "Open Creative Review" : "Saved. Open the content library"} <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">Send it for review, or just keep it in your content library.</span>
         )}
+        <div className="flex gap-2">
+          <Button variant="ghost" onClick={() => keep(false)} disabled={isPending || slides.length === 0} className="min-h-[40px]">
+            Save to content
+          </Button>
+          <Button onClick={() => keep(true)} loading={isPending} disabled={slides.length === 0 || sent} className="min-h-[40px]">
+            {sent ? "Sent" : "Send to Review"} <ArrowRight className="ml-1.5 h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
+        <ExportChoice value={exports} onChange={setExports} disabled={isPending} />
+        <Button variant="ghost" onClick={render} disabled={isPending} className="min-h-[40px]">
+          <RefreshCw className="mr-1.5 h-4 w-4" /> Render again
+        </Button>
+      </div>
+
+      <Modal open={Boolean(zoom)} onClose={() => setZoom(null)} title={zoom?.title ?? ""} size="lg">
+        {zoom && <img src={zoom.url} alt={zoom.title} className="mx-auto max-h-[75vh] w-auto rounded-xl object-contain" />}
       </Modal>
     </Card>
   );

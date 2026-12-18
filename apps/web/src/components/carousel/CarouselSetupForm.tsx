@@ -1,19 +1,32 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { Clapperboard, Coins, Sparkles } from "lucide-react";
+import { useState, useTransition } from "react";
+import { Sparkles, Target, TrendingUp, Type } from "lucide-react";
 import {
   CAROUSEL_RATIOS,
   CAROUSEL_SLIDE_LIMITS,
+  ESTIMATED_CREDITS,
   STUDIO_PLATFORMS,
   type CarouselRatio,
   type StudioPlatformId,
 } from "@growth-os/shared";
 import type { Brand, Strategy, TrendSignal } from "@growth-os/db";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
+import { Chip } from "@/components/trend-alerts/Chip";
 import { startCarouselOutlineAction } from "@/app/carousel-studio/actions";
+
+type SourceKind = "topic" | "trend" | "strategy";
+
+const SOURCES: { value: SourceKind; label: string; icon: typeof Type }[] = [
+  { value: "topic", label: "My own topic", icon: Type },
+  { value: "trend", label: "A live trend", icon: TrendingUp },
+  { value: "strategy", label: "The strategy", icon: Target },
+];
+
+const PLATFORM_LABEL: Record<StudioPlatformId, string> = { instagram: "Instagram", linkedin: "LinkedIn", facebook: "Facebook", x: "X", youtube: "YouTube" };
+const SLIDE_COUNTS = Array.from({ length: CAROUSEL_SLIDE_LIMITS.max - CAROUSEL_SLIDE_LIMITS.min + 1 }, (_, i) => CAROUSEL_SLIDE_LIMITS.min + i);
 
 interface CarouselSetupFormProps {
   brands: Brand[];
@@ -21,81 +34,43 @@ interface CarouselSetupFormProps {
   onBrandChange: (brandId: string) => void;
   signals: TrendSignal[];
   strategies: Strategy[];
-  disabled?: boolean;
   onOutlineStarted: (carouselJobId: string, jobId: string) => void;
 }
 
-const INPUT_CLASS = "input w-full";
-
-const PLATFORM_LABEL: Record<StudioPlatformId, string> = {
-  instagram: "Instagram",
-  linkedin: "LinkedIn",
-  facebook: "Facebook",
-  x: "X",
-  youtube: "YouTube",
-};
-
-export function CarouselSetupForm({
-  brands,
-  selectedBrandId,
-  onBrandChange,
-  signals,
-  strategies,
-  disabled,
-  onOutlineStarted,
-}: CarouselSetupFormProps) {
+/** The "New carousel" panel: what it is about, a few choices, and one button that drafts the slides. */
+export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, signals, strategies, onOutlineStarted }: CarouselSetupFormProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const [sourceKind, setSourceKind] = useState<"topic" | "trend" | "strategy">("topic");
+  const [sourceKind, setSourceKind] = useState<SourceKind>("topic");
   const [topic, setTopic] = useState("");
   const [signalId, setSignalId] = useState("");
   const [strategyId, setStrategyId] = useState("");
   const [calendarIndex, setCalendarIndex] = useState(0);
-
   const [platform, setPlatform] = useState<StudioPlatformId>("instagram");
   const [aspectRatio, setAspectRatio] = useState<CarouselRatio>("4:5");
   const [slideCount, setSlideCount] = useState<number>(CAROUSEL_SLIDE_LIMITS.default);
 
-  const activeStrategy = useMemo(
-    () => strategies.find((s) => s.id === strategyId) ?? null,
-    [strategies, strategyId],
-  );
+  const strategy = strategies.find((s) => s.id === strategyId) ?? null;
 
-  function handleSignalSelect(id: string) {
+  function pickTrend(id: string) {
     setSignalId(id);
     const sig = signals.find((s) => s.id === id);
-    if (sig && !topic.trim()) setTopic(sig.topic);
+    if (sig) setTopic(sig.topic);
   }
 
-  function handleCalendarSelect(idx: number) {
+  function pickPlanned(idx: number, from: Strategy | null = strategy) {
     setCalendarIndex(idx);
-    const row = activeStrategy?.content_calendar?.[idx];
-    if (row) {
-      setTopic(row.title);
-      const p = row.platform.toLowerCase() as StudioPlatformId;
-      if ((STUDIO_PLATFORMS as readonly string[]).includes(p)) {
-        setPlatform(p);
-      }
-    }
+    const row = from?.content_calendar?.[idx];
+    if (!row) return;
+    setTopic(row.title);
+    const p = STUDIO_PLATFORMS.find((x) => x === row.platform.toLowerCase());
+    if (p) setPlatform(p);
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedBrandId) return;
-    if (!topic.trim()) {
-      notify("Enter a topic for this carousel.", "error");
-      return;
-    }
-    if (sourceKind === "trend" && !signalId) {
-      notify("Choose a trend signal.", "error");
-      return;
-    }
-    if (sourceKind === "strategy" && !strategyId) {
-      notify("Choose a strategy and calendar item.", "error");
-      return;
-    }
+  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(strategyId));
 
+  function draft() {
     startTransition(async () => {
       const res = await startCarouselOutlineAction({
         brandId: selectedBrandId,
@@ -108,252 +83,133 @@ export function CarouselSetupForm({
         strategyId: sourceKind === "strategy" ? strategyId : undefined,
         calendarIndex: sourceKind === "strategy" ? calendarIndex : undefined,
       });
-
       if (!res.ok) {
         notify(res.error.message, "error");
         return;
       }
-
-      notify("Writing carousel slides…", "success");
+      setTopic("");
+      notify("Drafting your slides…", "success");
       onOutlineStarted(res.data.carouselJobId, res.data.jobId);
     });
   }
 
-  const busy = Boolean(disabled) || isPending;
+  const row = "flex flex-wrap items-center gap-2";
+  const label = "w-16 shrink-0 text-xs font-semibold text-foreground";
 
   return (
-    <Card className="space-y-6 p-5 sm:p-7">
-      <div className="flex items-start gap-3.5 pb-2">
-        <div className="panel flex h-11 w-11 flex-shrink-0 items-center justify-center !p-0 text-primary">
-          <Clapperboard className="h-5 w-5" />
-        </div>
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            Set up your carousel
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-            Draft branded, swipeable slides in your brand&apos;s colours, logo, and handle.
-          </p>
-        </div>
+    <Card className="space-y-3 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-foreground">New carousel</h2>
+        {brands.length > 1 && (
+          <select aria-label="Brand" value={selectedBrandId} onChange={(e) => onBrandChange(e.target.value)} className="input !min-h-[36px] !w-auto !py-1 text-xs">
+            {brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="carousel-brand" className="text-xs font-semibold text-foreground">
-              Brand
-            </label>
+      <div className={row}>
+        {SOURCES.map((s) => (
+          <Chip key={s.value} active={sourceKind === s.value} onClick={() => setSourceKind(s.value)}>
+            <span className="flex items-center gap-1.5">
+              <s.icon className="h-3.5 w-3.5" /> {s.label}
+            </span>
+          </Chip>
+        ))}
+      </div>
+
+      {sourceKind === "trend" &&
+        (signals.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No trends in the last 30 days. Run a scan on the Trends page first.</p>
+        ) : (
+          <select aria-label="Trend" value={signalId} onChange={(e) => pickTrend(e.target.value)} className="input w-full">
+            <option value="">Pick a trend…</option>
+            {signals.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.source} · {s.topic.slice(0, 90)}
+              </option>
+            ))}
+          </select>
+        ))}
+
+      {sourceKind === "strategy" &&
+        (strategies.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No finished strategy for this brand yet. Generate one on the Strategy page.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
             <select
-              id="carousel-brand"
-              value={selectedBrandId}
-              disabled={busy}
-              onChange={(e) => onBrandChange(e.target.value)}
-              className={INPUT_CLASS}
+              aria-label="Strategy"
+              value={strategyId}
+              onChange={(e) => {
+                setStrategyId(e.target.value);
+                pickPlanned(0, strategies.find((s) => s.id === e.target.value) ?? null);
+              }}
+              className="input w-full"
             >
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
+              <option value="">Choose a strategy…</option>
+              {strategies.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.scope} plan ({s.status === "approved" ? "approved" : "not approved"}), {s.created_at.slice(0, 10)}
                 </option>
               ))}
             </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="carousel-source" className="text-xs font-semibold text-foreground">
-              Where the idea comes from
-            </label>
-            <select
-              id="carousel-source"
-              value={sourceKind}
-              disabled={busy}
-              onChange={(e) =>
-                setSourceKind(e.target.value as "topic" | "trend" | "strategy")
-              }
-              className={INPUT_CLASS}
-            >
-              <option value="topic">My own topic</option>
-              <option value="trend">A trend</option>
-              <option value="strategy">A strategy item</option>
-            </select>
-          </div>
-        </div>
-
-        {sourceKind === "trend" && (
-          <div className="space-y-1.5">
-            <label htmlFor="carousel-signal" className="text-xs font-semibold text-foreground">
-              Trend signal
-            </label>
-            {signals.length === 0 ? (
-              <p className="panel !p-3 text-xs text-muted-foreground">
-                No trend signals found for this brand yet. Run a scan on Trends or enter your own topic.
-              </p>
-            ) : (
-              <select
-                id="carousel-signal"
-                value={signalId}
-                disabled={busy}
-                onChange={(e) => handleSignalSelect(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                <option value="">Choose a trend…</option>
-                {signals.map((sig) => (
-                  <option key={sig.id} value={sig.id}>
-                    [{sig.source}] {sig.topic} ({sig.relevance_score}%)
+            {strategy && (
+              <select aria-label="Planned post" value={calendarIndex} onChange={(e) => pickPlanned(Number(e.target.value))} className="input w-full">
+                {(strategy.content_calendar ?? []).map((item, idx) => (
+                  <option key={idx} value={idx}>
+                    {item.scheduled_date ?? `Post ${idx + 1}`} · {item.platform}: {item.title}
                   </option>
                 ))}
               </select>
             )}
           </div>
-        )}
+        ))}
 
-        {sourceKind === "strategy" && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="carousel-strategy" className="text-xs font-semibold text-foreground">
-                Strategy
-              </label>
-              {strategies.length === 0 ? (
-                <p className="panel !p-3 text-xs text-muted-foreground">
-                  No completed or approved strategy for this brand yet.
-                </p>
-              ) : (
-                <select
-                  id="carousel-strategy"
-                  value={strategyId}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setStrategyId(e.target.value);
-                    setCalendarIndex(0);
-                  }}
-                  className={INPUT_CLASS}
-                >
-                  <option value="">Choose a strategy…</option>
-                  {strategies.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.scope.toUpperCase()} ({s.status})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+      <textarea
+        id="carousel-topic"
+        aria-label="Topic"
+        rows={2}
+        maxLength={1000}
+        value={topic}
+        onChange={(e) => setTopic(e.target.value)}
+        placeholder="Topic, e.g. Why manual CRM entry is finished"
+        className="input w-full"
+      />
 
-            {activeStrategy && (
-              <div className="space-y-1.5">
-                <label htmlFor="carousel-calendar-row" className="text-xs font-semibold text-foreground">
-                  Calendar item
-                </label>
-                <select
-                  id="carousel-calendar-row"
-                  value={calendarIndex}
-                  disabled={busy}
-                  onChange={(e) => handleCalendarSelect(Number(e.target.value))}
-                  className={INPUT_CLASS}
-                >
-                  {(activeStrategy.content_calendar ?? []).map((row, idx) => (
-                    <option key={`${row.title}-${idx}`} value={idx}>
-                      {row.scheduled_date ?? `Item ${idx + 1}`} · {row.platform}: {row.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-        )}
+      <div className={row}>
+        <span className={label}>Platform</span>
+        {STUDIO_PLATFORMS.map((p) => (
+          <Chip key={p} active={platform === p} onClick={() => setPlatform(p)}>
+            {PLATFORM_LABEL[p]}
+          </Chip>
+        ))}
+      </div>
+      <div className={row}>
+        <span className={label}>Shape</span>
+        {CAROUSEL_RATIOS.map((r) => (
+          <Chip key={r} active={aspectRatio === r} onClick={() => setAspectRatio(r)}>
+            {r === "4:5" ? "4:5 portrait" : "1:1 square"}
+          </Chip>
+        ))}
+      </div>
+      <div className={row}>
+        <span className={label}>Slides</span>
+        {SLIDE_COUNTS.map((n) => (
+          <Chip key={n} active={slideCount === n} onClick={() => setSlideCount(n)}>
+            {n}
+          </Chip>
+        ))}
+      </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="carousel-topic" className="text-xs font-semibold text-foreground">
-            Topic <span className="text-destructive">*</span>
-          </label>
-          <textarea
-            id="carousel-topic"
-            rows={2}
-            maxLength={1000}
-            required
-            disabled={busy}
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="e.g. 5 ways B2B teams waste ad spend (and how to fix it)"
-            className="input w-full"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="space-y-1.5">
-            <label htmlFor="carousel-platform" className="text-xs font-semibold text-foreground">
-              Platform
-            </label>
-            <select
-              id="carousel-platform"
-              value={platform}
-              disabled={busy}
-              onChange={(e) => setPlatform(e.target.value as StudioPlatformId)}
-              className={INPUT_CLASS}
-            >
-              {STUDIO_PLATFORMS.map((p) => (
-                <option key={p} value={p}>
-                  {PLATFORM_LABEL[p]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="carousel-ratio" className="text-xs font-semibold text-foreground">
-              Shape
-            </label>
-            <select
-              id="carousel-ratio"
-              value={aspectRatio}
-              disabled={busy}
-              onChange={(e) => setAspectRatio(e.target.value as CarouselRatio)}
-              className={INPUT_CLASS}
-            >
-              {CAROUSEL_RATIOS.map((r) => (
-                <option key={r} value={r}>
-                  {r === "4:5" ? "4:5 (Portrait — Instagram & LinkedIn)" : "1:1 (Square)"}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="carousel-slide-count" className="text-xs font-semibold text-foreground">
-              Number of slides ({CAROUSEL_SLIDE_LIMITS.min}–{CAROUSEL_SLIDE_LIMITS.max})
-            </label>
-            <input
-              id="carousel-slide-count"
-              type="number"
-              min={CAROUSEL_SLIDE_LIMITS.min}
-              max={CAROUSEL_SLIDE_LIMITS.max}
-              disabled={busy}
-              value={slideCount}
-              onChange={(e) =>
-                setSlideCount(
-                  Math.min(
-                    CAROUSEL_SLIDE_LIMITS.max,
-                    Math.max(
-                      CAROUSEL_SLIDE_LIMITS.min,
-                      Number(e.target.value) || CAROUSEL_SLIDE_LIMITS.default,
-                    ),
-                  ),
-                )
-              }
-              className={INPUT_CLASS}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-          <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3 py-1.5 text-xs font-medium text-primary">
-            <Coins className="h-3.5 w-3.5" />
-            Writing the slides costs about 1 credit
-          </span>
-          <Button type="submit" loading={isPending} disabled={busy} className="min-h-[40px]">
-            <Sparkles className="mr-1.5 h-4 w-4" />
-            Write slides
-          </Button>
-        </div>
-      </form>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <span className="text-xs text-muted-foreground">Drafting costs about {ESTIMATED_CREDITS["carousel.outline"]} credit. Rendering is free.</span>
+        <Button onClick={draft} loading={isPending} disabled={!ready} className="min-h-[40px]">
+          <Sparkles className="mr-1.5 h-4 w-4" /> Draft outline
+        </Button>
+      </div>
     </Card>
   );
 }
