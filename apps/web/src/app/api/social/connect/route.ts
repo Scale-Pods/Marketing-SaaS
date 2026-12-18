@@ -53,7 +53,7 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
       user_id: ctx.user.id,
       state_hash: hashConnectState(state),
       platform,
-      code_verifier: codeVerifier as never,
+      ...(codeVerifier ? { code_verifier: codeVerifier as never } : {}),
       expires_at: new Date(Date.now() + STATE_LIFETIME_MS).toISOString(),
     });
   if (error) {
