@@ -1,93 +1,57 @@
 "use client";
 
-import { useState } from "react";
-import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Image as ImageIcon } from "lucide-react";
+import { clsx } from "clsx";
 import { STUDIO_STYLES, type StudioStyle } from "@growth-os/shared";
 
-interface StudioLookPickerProps {
-  value: string;
-  onChange: (style: StudioStyle) => void;
-  disabled?: boolean;
-}
+/**
+ * Preview pictures for the look gallery: free stock images, listed with their sources in docs/studio-look-credits.md.
+ * A look without one shows an icon. They show the treatment, not what the model will draw.
+ */
+const WITH_PICTURE = new Set([
+  "editorial-photo",
+  "cinematic-portrait",
+  "typographic-poster",
+  "data-card",
+  "isometric-3d",
+  "neon-tech",
+  "paper-collage",
+  "whiteboard-diagram",
+  "split-before-after",
+  "macro-texture",
+]);
 
-const INITIAL_COUNT = 6;
-
-export function StudioLookPicker({
-  value,
-  onChange,
-  disabled,
-}: StudioLookPickerProps) {
-  const [expanded, setExpanded] = useState(false);
-
-  const visibleStyles = expanded
-    ? STUDIO_STYLES
-    : (() => {
-        const head = STUDIO_STYLES.slice(0, INITIAL_COUNT);
-        if (head.some((s) => s.id === value)) return head;
-        const active = STUDIO_STYLES.find((s) => s.id === value);
-        return active ? [active, ...head.slice(0, INITIAL_COUNT - 1)] : head;
-      })();
-
+export function StudioLookPicker({ value, onChange, disabled }: { value: string; onChange: (style: StudioStyle) => void; disabled?: boolean }) {
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {visibleStyles.map((style) => {
-          const selected = style.id === value;
-          return (
-            <button
-              key={style.id}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange(style)}
-              aria-pressed={selected}
-              className={`group panel flex min-h-[68px] items-start justify-between gap-3 !p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
-                selected
-                  ? "ring-1 ring-primary/60 bg-primary/10 text-foreground"
-                  : "text-foreground/90 hover:bg-fill-secondary"
-              }`}
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <p
-                  className={`truncate text-sm font-semibold ${
-                    selected ? "text-primary" : "text-foreground"
-                  }`}
-                >
-                  {style.label}
-                </p>
-                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                  {style.bestFor}
-                </p>
-              </div>
-
-              {selected && (
-                <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-primary text-ctaText">
-                  <Check className="h-3 w-3" />
-                </span>
+    <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
+      {STUDIO_STYLES.map((style) => {
+        const active = style.id === value;
+        return (
+          <button
+            key={style.id}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(style)}
+            aria-pressed={active}
+            className={clsx(
+              "overflow-hidden rounded-xl border-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50",
+              active ? "border-primary bg-fill-secondary" : "border-border bg-fill-tertiary hover:border-primary/40",
+            )}
+          >
+            <div className="flex aspect-[4/3] w-full items-center justify-center bg-fill-tertiary">
+              {WITH_PICTURE.has(style.id) ? (
+                <img src={`/studio-looks/${style.id}.jpg`} alt="" loading="lazy" className="h-full w-full object-cover" />
+              ) : (
+                <ImageIcon className="h-5 w-5 text-muted-foreground" />
               )}
-            </button>
-          );
-        })}
-      </div>
-
-      {STUDIO_STYLES.length > INITIAL_COUNT && (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-fill-tertiary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          {expanded ? (
-            <>
-              <ChevronUp className="h-3.5 w-3.5" />
-              Show fewer looks
-            </>
-          ) : (
-            <>
-              <ChevronDown className="h-3.5 w-3.5" />
-              Show all {STUDIO_STYLES.length} looks
-            </>
-          )}
-        </button>
-      )}
+            </div>
+            <div className="px-2.5 py-2">
+              <div className="text-xs font-semibold text-foreground">{style.label}</div>
+              <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{style.bestFor}</div>
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -1,0 +1,109 @@
+"use client";
+
+import { useEffect, useRef, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, RefreshCw } from "lucide-react";
+import { getStudioStyle } from "@growth-os/shared";
+import type { StudioJob } from "@growth-os/db";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { PlatformBadge } from "@/components/ui/PlatformBadge";
+import { useToast } from "@/components/ui/Toast";
+import { JobProgress } from "@/components/JobProgress";
+import { useJob } from "@/lib/use-job";
+import { generateStudioAction, startStudioBriefAction } from "@/app/studio/actions";
+import { StudioBriefEditor } from "./StudioBriefEditor";
+import { StudioResults } from "./StudioResults";
+
+interface StudioJobPanelProps {
+  studioJob: StudioJob;
+  signedUrls: Record<string, string>;
+  /** A job started in this visit that the page has not caught up with yet. */
+  startedJobId: string | null;
+  onStarted: (studioJobId: string, jobId: string) => void;
+  /** A retry that makes a new studio job (the brief had failed): show that one instead. */
+  onReplaced: (studioJobId: string, jobId: string) => void;
+}
+
+/** One studio post: its progress, then the brief to review, then the pictures. Used on the page and in the window. */
+export function StudioJobPanel({ studioJob, signedUrls, startedJobId, onStarted, onReplaced }: StudioJobPanelProps) {
+  const router = useRouter();
+  const { notify } = useToast();
+  const [isPending, startTransition] = useTransition();
+
+  const working = studioJob.status === "drafting" || studioJob.status === "generating";
+  const liveJobId = startedJobId ?? (working ? studioJob.job_id : null);
+  const { finished } = useJob(liveJobId);
+  const refreshedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (liveJobId && finished && refreshedFor.current !== liveJobId) {
+      refreshedFor.current = liveJobId;
+      router.refresh();
+    }
+  }, [liveJobId, finished, router]);
+
+  const started = (jobId: string) => {
+    onStarted(studioJob.id, jobId);
+    router.refresh();
+  };
+
+  function retry() {
+    startTransition(async () => {
+      // With a brief already written only the pictures are retried; otherwise the brief is written again.
+      if (studioJob.copy?.body || studioJob.image_prompt || studioJob.slides?.length) {
+        const res = await generateStudioAction({ studioJobId: studioJob.id });
+        if (!res.ok) notify(res.error.message, "error");
+        else started(res.data.jobId);
+        return;
+      }
+      const res = await startStudioBriefAction({
+        brandId: studioJob.brand_id,
+        topic: studioJob.topic,
+        platform: studioJob.platform,
+        styleId: studioJob.style_id,
+        aspectRatio: studioJob.aspect_ratio,
+        model: studioJob.model,
+        postType: studioJob.post_type,
+        variantCount: studioJob.post_type === "single" ? studioJob.variant_count : undefined,
+        slideCount: studioJob.post_type === "carousel" ? (studioJob.slide_count ?? 5) : undefined,
+      });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        onReplaced(res.data.studioJobId, res.data.jobId);
+        router.refresh();
+      }
+    });
+  }
+
+  const busy = working || Boolean(liveJobId && !finished);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <PlatformBadge platform={studioJob.platform} />
+        <Badge tone="blue">{studioJob.aspect_ratio}</Badge>
+        <Badge tone="orange">{getStudioStyle(studioJob.style_id)?.label ?? studioJob.style_id}</Badge>
+        {studioJob.post_type === "carousel" && <Badge tone="grey">Carousel</Badge>}
+        <span className="min-w-0 truncate text-xs text-muted-foreground">{studioJob.topic}</span>
+      </div>
+
+      {liveJobId && !finished && <JobProgress jobId={liveJobId} label={studioJob.status === "drafting" ? "Writing the brief" : "Making pictures"} />}
+
+      {studioJob.status === "failed" && !busy && (
+        <div role="alert" className="panel flex flex-col justify-between gap-3 !bg-destructive/10 p-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-2.5 text-sm text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{studioJob.error_message ?? "Something went wrong. Please try again."}</span>
+          </div>
+          <Button onClick={retry} loading={isPending} className="min-h-[40px] shrink-0">
+            <RefreshCw className="mr-1.5 h-4 w-4" /> Try again
+          </Button>
+        </div>
+      )}
+
+      {studioJob.status === "draft_ready" && !busy && <StudioBriefEditor key={studioJob.updated_at} studioJob={studioJob} onSaved={() => router.refresh()} onPicturesStarted={started} />}
+
+      {studioJob.status === "done" && !busy && <StudioResults studioJob={studioJob} signedUrls={signedUrls} onRedoStarted={started} onSaved={() => router.refresh()} />}
+    </div>
+  );
+}

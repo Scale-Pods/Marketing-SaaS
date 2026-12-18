@@ -32,6 +32,12 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
   // card) would be sized to that ancestor instead of the screen.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // Callers pass a new onClose on every render. Kept in a ref so that opening (and only opening) moves the focus: a page
+  // refresh behind an open window must not throw the reader back to its top.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -41,7 +47,7 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
 
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        onClose();
+        close.current();
         return;
       }
       if (e.key !== "Tab" || !panel) return;
@@ -62,7 +68,7 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
       document.removeEventListener("keydown", onKey);
       previouslyFocused?.focus();
     };
-  }, [open, onClose]);
+  }, [open, mounted]);
 
   if (!open || !mounted) return null;
 

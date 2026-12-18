@@ -4,11 +4,12 @@
  * The server repeats every check, so the early checks here are only for friendly messages.
  */
 
-export type BrandUploadKind = "logo" | "brand-cover" | "brand-asset";
+export type BrandUploadKind = "logo" | "brand-cover" | "brand-asset" | "reference-image";
 
 const RULES: Record<BrandUploadKind, { maxBytes: number; types: string[]; label: string }> = {
   logo: { maxBytes: 5 * 1024 * 1024, types: ["image/png", "image/jpeg", "image/webp"], label: "a PNG, JPG or WebP image up to 5 MB" },
   "brand-cover": { maxBytes: 10 * 1024 * 1024, types: ["image/png", "image/jpeg", "image/webp"], label: "a PNG, JPG or WebP image up to 10 MB" },
+  "reference-image": { maxBytes: 20 * 1024 * 1024, types: ["image/png", "image/jpeg", "image/webp"], label: "a PNG, JPG or WebP image up to 20 MB" },
   "brand-asset": {
     maxBytes: 20 * 1024 * 1024,
     types: ["image/png", "image/jpeg", "image/webp", "application/pdf"],

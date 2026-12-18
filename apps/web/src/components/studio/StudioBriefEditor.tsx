@@ -1,115 +1,78 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Coins, Image as ImageIcon, Save } from "lucide-react";
+import { Save, Wand2 } from "lucide-react";
 import type { StudioJob } from "@growth-os/db";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
-import {
-  estimateStudioAction,
-  generateStudioAction,
-  updateStudioDraftAction,
-} from "@/app/studio/actions";
+import { estimateStudioAction, generateStudioAction, updateStudioDraftAction } from "@/app/studio/actions";
 
 interface StudioBriefEditorProps {
   studioJob: StudioJob;
-  disabled?: boolean;
   onSaved: () => void;
   onPicturesStarted: (jobId: string) => void;
 }
 
-const INPUT_CLASS = "input w-full";
+const field = "block space-y-1.5 text-xs font-semibold text-foreground";
 
-export function StudioBriefEditor({
-  studioJob,
-  disabled,
-  onSaved,
-  onPicturesStarted,
-}: StudioBriefEditorProps) {
+/** The copy and the image prompt, editable before any picture is paid for. */
+export function StudioBriefEditor({ studioJob, onSaved, onPicturesStarted }: StudioBriefEditorProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
   const [hook, setHook] = useState(studioJob.copy?.hook ?? "");
   const [body, setBody] = useState(studioJob.copy?.body ?? "");
-  const [hashtagsText, setHashtagsText] = useState(
-    (studioJob.copy?.hashtags ?? []).join(" "),
-  );
+  const [hashtags, setHashtags] = useState((studioJob.copy?.hashtags ?? []).join(" "));
   const [cta, setCta] = useState(studioJob.copy?.cta ?? "");
-  const [imagePrompt, setImagePrompt] = useState(studioJob.image_prompt ?? "");
+  const [prompt, setPrompt] = useState(studioJob.image_prompt ?? "");
   const [slides, setSlides] = useState(studioJob.slides ?? []);
-  const [imageCredits, setImageCredits] = useState<number | null>(null);
+  const [credits, setCredits] = useState<number | null>(null);
+
+  const carousel = studioJob.post_type === "carousel";
+  const count = carousel ? Math.max(1, studioJob.slides?.length || studioJob.slide_count || 1) : Math.max(1, studioJob.variant_count || 1);
 
   useEffect(() => {
-    setHook(studioJob.copy?.hook ?? "");
-    setBody(studioJob.copy?.body ?? "");
-    setHashtagsText((studioJob.copy?.hashtags ?? []).join(" "));
-    setCta(studioJob.copy?.cta ?? "");
-    setImagePrompt(studioJob.image_prompt ?? "");
-    setSlides(studioJob.slides ?? []);
-  }, [studioJob]);
-
-  useEffect(() => {
-    const count =
-      studioJob.post_type === "single"
-        ? Math.max(1, studioJob.variant_count || 1)
-        : Math.max(1, studioJob.slides?.length || studioJob.slide_count || 1);
     let cancelled = false;
-    void estimateStudioAction({
-      model: studioJob.model,
-      aspectRatio: studioJob.aspect_ratio,
-      count,
-    }).then((res) => {
-      if (!cancelled && res.ok) {
-        setImageCredits(res.data.credits);
-      }
+    void estimateStudioAction({ model: studioJob.model, aspectRatio: studioJob.aspect_ratio, count }).then((res) => {
+      if (!cancelled && res.ok) setCredits(res.data.credits);
     });
     return () => {
       cancelled = true;
     };
-  }, [studioJob]);
+  }, [studioJob.model, studioJob.aspect_ratio, count]);
 
-  function parseHashtags(): string[] {
-    return hashtagsText
-      .split(/[\s,]+/)
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .map((t) => (t.startsWith("#") ? t : `#${t}`));
-  }
-
-  function handleSaveDraft(e: React.FormEvent) {
-    e.preventDefault();
-    startTransition(async () => {
-      const res = await updateStudioDraftAction({
-        studioJobId: studioJob.id,
-        copy: {
-          hook: hook.trim(),
-          body: body.trim(),
-          hashtags: parseHashtags(),
-          cta: cta.trim(),
-        },
-        ...(studioJob.post_type === "single"
-          ? { imagePrompt: imagePrompt.trim() }
-          : {
-              slides: slides.map((s) => ({
-                idx: s.idx,
-                title: s.title,
-                caption: s.caption,
-                imagePrompt: s.image_prompt,
-              })),
-            }),
-      });
-      if (!res.ok) {
-        notify(res.error.message, "error");
-        return;
-      }
-      notify("Draft updated", "success");
-      onSaved();
+  async function save(): Promise<boolean> {
+    const res = await updateStudioDraftAction({
+      studioJobId: studioJob.id,
+      copy: {
+        hook: hook.trim(),
+        body: body.trim(),
+        cta: cta.trim(),
+        hashtags: hashtags
+          .split(/[\s,]+/)
+          .map((t) => t.trim().replace(/^#+/, ""))
+          .filter(Boolean)
+          .map((t) => `#${t}`),
+      },
+      ...(carousel ? { slides: slides.map((s) => ({ idx: s.idx, title: s.title, caption: s.caption, imagePrompt: s.image_prompt })) } : { imagePrompt: prompt.trim() }),
     });
+    if (!res.ok) notify(res.error.message, "error");
+    return res.ok;
   }
 
-  function handleGeneratePictures() {
+  const saveOnly = () =>
     startTransition(async () => {
+      if (await save()) {
+        notify("Draft saved", "success");
+        onSaved();
+      }
+    });
+
+  // What is on screen is what gets drawn: edits are saved first, and nothing is generated if that fails.
+  const generate = () =>
+    startTransition(async () => {
+      if (!(await save())) return;
       const res = await generateStudioAction({ studioJobId: studioJob.id });
       if (!res.ok) {
         notify(res.error.message, "error");
@@ -118,222 +81,63 @@ export function StudioBriefEditor({
       notify("Making pictures…", "success");
       onPicturesStarted(res.data.jobId);
     });
-  }
 
-  const busy = Boolean(disabled) || isPending;
+  const setSlide = (idx: number, patch: Partial<(typeof slides)[number]>) => setSlides((prev) => prev.map((s) => (s.idx === idx ? { ...s, ...patch } : s)));
+  const noun = carousel ? (count === 1 ? "slide" : "slides") : count === 1 ? "image" : "images";
 
   return (
-    <Card className="space-y-6 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-        <div className="flex items-start gap-3.5">
-          <div className="panel flex h-11 w-11 flex-shrink-0 items-center justify-center !p-0 text-primary">
-            <Save className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">
-              Review the brief
-            </h2>
-            <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-              Fine-tune the caption and image prompt before generating pictures.
-            </p>
-          </div>
-        </div>
-        {imageCredits !== null && (
-          <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3.5 py-1.5 text-xs font-medium text-primary">
-            <Coins className="h-3.5 w-3.5" />
-            Pictures cost {imageCredits} credits
-          </span>
-        )}
-      </div>
+    <div className="space-y-5">
+      <Card className="space-y-4 p-5">
+        <h3 className="text-sm font-semibold text-foreground">Copy</h3>
+        <label className={field}>
+          Hook
+          <input value={hook} maxLength={300} onChange={(e) => setHook(e.target.value)} className="input w-full font-normal" />
+        </label>
+        <label className={field}>
+          Body
+          <textarea rows={4} maxLength={3000} value={body} onChange={(e) => setBody(e.target.value)} className="input w-full font-normal" />
+        </label>
+        <label className={field}>
+          Call to action
+          <input value={cta} maxLength={300} onChange={(e) => setCta(e.target.value)} className="input w-full font-normal" />
+        </label>
+        <label className={field}>
+          Hashtags
+          <input value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#marketing #growth" className="input w-full font-normal" />
+        </label>
+      </Card>
 
-      <form onSubmit={handleSaveDraft} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="brief-hook" className="text-xs font-semibold text-foreground">
-              Hook
-            </label>
-            <input
-              id="brief-hook"
-              type="text"
-              maxLength={300}
-              disabled={busy}
-              value={hook}
-              onChange={(e) => setHook(e.target.value)}
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="brief-cta" className="text-xs font-semibold text-foreground">
-              Call to action
-            </label>
-            <input
-              id="brief-cta"
-              type="text"
-              maxLength={300}
-              disabled={busy}
-              value={cta}
-              onChange={(e) => setCta(e.target.value)}
-              className={INPUT_CLASS}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label htmlFor="brief-body" className="text-xs font-semibold text-foreground">
-            Body
-          </label>
-          <textarea
-            id="brief-body"
-            rows={4}
-            maxLength={3000}
-            disabled={busy}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            className="input w-full"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label htmlFor="brief-hashtags" className="text-xs font-semibold text-foreground">
-            Hashtags (space-separated)
-          </label>
-          <input
-            id="brief-hashtags"
-            type="text"
-            disabled={busy}
-            value={hashtagsText}
-            onChange={(e) => setHashtagsText(e.target.value)}
-            placeholder="#marketing #growth"
-            className={INPUT_CLASS}
-          />
-        </div>
-
-        {studioJob.post_type === "single" ? (
-          <div className="space-y-1.5">
-            <label htmlFor="brief-prompt" className="text-xs font-semibold text-foreground">
-              Image prompt
-            </label>
-            <textarea
-              id="brief-prompt"
-              rows={3}
-              maxLength={4000}
-              disabled={busy}
-              value={imagePrompt}
-              onChange={(e) => setImagePrompt(e.target.value)}
-              className="input w-full"
-            />
+      <Card className="space-y-3 p-5">
+        <h3 className="text-sm font-semibold text-foreground">{carousel ? `Slides (${slides.length})` : "Image prompt"}</h3>
+        <p className="text-xs text-muted-foreground">Written by AI from your source, in the look you picked. Edit anything before generating: no picture has been paid for yet.</p>
+        {carousel ? (
+          <div className="grid gap-3 md:grid-cols-2">
+            {slides.map((s, i) => (
+              <div key={s.idx} className="panel space-y-2 !p-3.5">
+                <p className="text-xs font-semibold text-primary">Slide {i + 1}</p>
+                <input aria-label={`Slide ${i + 1} title`} maxLength={120} value={s.title} onChange={(e) => setSlide(s.idx, { title: e.target.value })} className="input w-full" />
+                <textarea aria-label={`Slide ${i + 1} caption`} rows={2} maxLength={600} value={s.caption} onChange={(e) => setSlide(s.idx, { caption: e.target.value })} className="input w-full !text-xs" />
+                <textarea aria-label={`Slide ${i + 1} image prompt`} rows={3} maxLength={4000} value={s.image_prompt} onChange={(e) => setSlide(s.idx, { image_prompt: e.target.value })} className="input w-full !text-xs" />
+              </div>
+            ))}
           </div>
         ) : (
-          <div className="space-y-3">
-            <span className="block text-xs font-semibold text-foreground">
-              Carousel slides ({slides.length})
-            </span>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {slides.map((slide, idx) => (
-                <div
-                  key={slide.idx}
-                  className="panel space-y-2.5 !p-3.5"
-                >
-                  <p className="text-xs font-semibold text-primary">
-                    Slide {idx + 1}
-                  </p>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`slide-title-${slide.idx}`}
-                      className="text-[11px] font-medium text-muted-foreground"
-                    >
-                      Title
-                    </label>
-                    <input
-                      id={`slide-title-${slide.idx}`}
-                      type="text"
-                      maxLength={120}
-                      disabled={busy}
-                      value={slide.title}
-                      onChange={(e) =>
-                        setSlides((prev) =>
-                          prev.map((s) =>
-                            s.idx === slide.idx ? { ...s, title: e.target.value } : s,
-                          ),
-                        )
-                      }
-                      className={INPUT_CLASS}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`slide-caption-${slide.idx}`}
-                      className="text-[11px] font-medium text-muted-foreground"
-                    >
-                      Caption
-                    </label>
-                    <textarea
-                      id={`slide-caption-${slide.idx}`}
-                      rows={2}
-                      maxLength={600}
-                      disabled={busy}
-                      value={slide.caption}
-                      onChange={(e) =>
-                        setSlides((prev) =>
-                          prev.map((s) =>
-                            s.idx === slide.idx ? { ...s, caption: e.target.value } : s,
-                          ),
-                        )
-                      }
-                      className="input w-full !text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`slide-prompt-${slide.idx}`}
-                      className="text-[11px] font-medium text-muted-foreground"
-                    >
-                      Image prompt
-                    </label>
-                    <textarea
-                      id={`slide-prompt-${slide.idx}`}
-                      rows={2}
-                      maxLength={4000}
-                      disabled={busy}
-                      value={slide.image_prompt}
-                      onChange={(e) =>
-                        setSlides((prev) =>
-                          prev.map((s) =>
-                            s.idx === slide.idx
-                              ? { ...s, image_prompt: e.target.value }
-                              : s,
-                          ),
-                        )
-                      }
-                      className="input w-full !text-xs"
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <textarea aria-label="Image prompt" rows={5} maxLength={4000} value={prompt} onChange={(e) => setPrompt(e.target.value)} className="input w-full" />
         )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <Button type="submit" variant="ghost" loading={isPending} disabled={busy} className="min-h-[40px]">
-            <Save className="mr-1.5 h-4 w-4" />
-            Save changes
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+          {credits !== null && (
+            <span className="text-xs font-semibold text-primary">
+              About {credits} credits for {count} {noun}
+            </span>
+          )}
+          <Button variant="ghost" onClick={saveOnly} disabled={isPending} className="min-h-[40px]">
+            <Save className="mr-1.5 h-4 w-4" /> Save draft
           </Button>
-
-          <Button
-            type="button"
-            onClick={handleGeneratePictures}
-            loading={isPending}
-            disabled={busy}
-            className="min-h-[40px]"
-          >
-            <ImageIcon className="mr-1.5 h-4 w-4" />
-            Make the pictures
-            {imageCredits !== null ? ` (${imageCredits} credits)` : ""}
+          <Button onClick={generate} loading={isPending} disabled={carousel ? slides.length === 0 : !prompt.trim()} className="min-h-[40px]">
+            <Wand2 className="mr-1.5 h-4 w-4" /> Generate {count} {noun}
           </Button>
         </div>
-      </form>
-    </Card>
+      </Card>
+    </div>
   );
 }
