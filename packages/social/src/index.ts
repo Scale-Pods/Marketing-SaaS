@@ -2,6 +2,7 @@ import { FakeSocialProvider } from "./fake";
 import { DirectSocialProvider } from "./direct/provider";
 import { linkedinAdapter } from "./direct/linkedin";
 import { youtubeAdapter } from "./direct/youtube";
+import { DEFAULT_META_GRAPH_VERSION, facebookAdapter, instagramAdapter } from "./direct/meta";
 import type { CredentialStore, FetchLike, PlatformAdapter } from "./direct/types";
 import type { SocialProvider } from "./types";
 
@@ -11,6 +12,16 @@ export { FakeSocialProvider } from "./fake";
 export { DirectSocialProvider } from "./direct/provider";
 export { linkedinAdapter } from "./direct/linkedin";
 export { youtubeAdapter } from "./direct/youtube";
+export {
+  DEFAULT_META_GRAPH_VERSION,
+  checkMetaTokenHealth,
+  facebookAdapter,
+  instagramAdapter,
+  listMetaInstagramAccounts,
+  listMetaPages,
+  type MetaInstagramCandidate,
+  type MetaPageCandidate,
+} from "./direct/meta";
 export type { CredentialStore, FetchLike, PlatformAdapter, TokenSet } from "./direct/types";
 
 export interface SocialEnv {
@@ -22,6 +33,11 @@ export interface SocialEnv {
   LINKEDIN_API_VERSION?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  META_APP_ID?: string;
+  META_APP_SECRET?: string;
+  META_CONFIG_ID?: string;
+  META_CONFIG_ID_INSTAGRAM?: string;
+  META_GRAPH_VERSION?: string;
 }
 
 export interface SocialDeps {
@@ -43,6 +59,13 @@ export function directAdapters(env: SocialEnv, deps: SocialDeps = {}): PlatformA
   }
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     out.push(youtubeAdapter({ clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, fetch: fetchFn, now }));
+  }
+  const metaVersion = env.META_GRAPH_VERSION?.trim() || DEFAULT_META_GRAPH_VERSION;
+  if (env.META_APP_ID && env.META_APP_SECRET && env.META_CONFIG_ID) {
+    out.push(facebookAdapter({ appId: env.META_APP_ID, appSecret: env.META_APP_SECRET, configId: env.META_CONFIG_ID, graphVersion: metaVersion, fetch: fetchFn }));
+  }
+  if (env.META_APP_ID && env.META_APP_SECRET && env.META_CONFIG_ID_INSTAGRAM) {
+    out.push(instagramAdapter({ appId: env.META_APP_ID, appSecret: env.META_APP_SECRET, configId: env.META_CONFIG_ID_INSTAGRAM, graphVersion: metaVersion, fetch: fetchFn }));
   }
   return out;
 }

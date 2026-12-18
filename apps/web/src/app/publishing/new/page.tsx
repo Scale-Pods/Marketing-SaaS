@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { createLogger } from "@growth-os/shared";
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { blockedReason } from "@/lib/publish-rules";
@@ -7,13 +6,11 @@ import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PostComposer, type ComposerItem } from "@/components/composer/PostComposer";
-import type { SocialConnectionRow } from "@/components/channels/ChannelsClient";
 import type { ContentItemMedia, SocialAccount } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const log = createLogger({ service: "web", route: "publishing-new" });
 
 export default async function NewPostPage({ searchParams }: { searchParams: Promise<{ item?: string | string[] }> }) {
   const ctx = await getAppContext();
@@ -59,36 +56,14 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
   }
 
   let accounts: SocialAccount[] = [];
-  let connections: SocialConnectionRow[] = [];
-  const connectionColumns =
-    "id, brand_id, platform, account_id, account_name, status, expires_at, scopes, created_at";
   if (brandId) {
-    const [accountsRes, connectionsRes] = await Promise.all([
-      supabase
-        .from("social_accounts")
-        .select("*")
-        .eq("org_id", org.id)
-        .eq("brand_id", brandId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("social_connections" as never)
-        .select(connectionColumns)
-        .eq("brand_id", brandId)
-        .neq("status", "disconnected")
-        .order("created_at", { ascending: true }),
-    ]);
-    if (connectionsRes.error) {
-      log.error("social_connections query failed", {
-        code: connectionsRes.error.code,
-        message: connectionsRes.error.message,
-        brandId,
-        orgId: org.id,
-        selectedColumns: connectionColumns.split(", "),
-        usesSelectStar: false,
-      });
-    }
-    accounts = (accountsRes.data ?? []) as SocialAccount[];
-    connections = (connectionsRes.data ?? []) as unknown as SocialConnectionRow[];
+    const { data } = await supabase
+      .from("social_accounts")
+      .select("*")
+      .eq("org_id", org.id)
+      .eq("brand_id", brandId)
+      .order("created_at", { ascending: true });
+    accounts = (data ?? []) as SocialAccount[];
   }
 
   return (
@@ -121,7 +96,6 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
         <PostComposer
           key={item?.id ?? brandId}
           accounts={accounts}
-          connections={connections}
           brandId={brandId}
           brandName={brandName}
           item={item}

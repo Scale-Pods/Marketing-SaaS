@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Share2,
@@ -14,6 +14,7 @@ import {
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import type { SocialAccount, Brand } from "@growth-os/db";
@@ -41,6 +42,21 @@ const ERROR_MESSAGES: Record<string, string> = {
   server: "Something went wrong. Please try again.",
 };
 
+const META_PICKER_MESSAGES: Record<string, string> = {
+  no_pages: "No Facebook Pages were found on that account.",
+  no_content_task: "None of your Facebook Pages grant content-creation access.",
+  no_accounts:
+    "No Instagram Business or Creator accounts were shared. Make sure your Instagram account is switched to a Business or Creator account and selected during login.",
+  pending_expired: "Your selection session expired. Please connect again.",
+  pending_invalid: "That selection session is no longer valid. Please try again.",
+};
+
+interface MetaPickerOption {
+  id: string;
+  label: string;
+  sublabel: string | null;
+}
+
 const PLATFORMS_TO_CONNECT = [
   { platform: "instagram", name: "Instagram" },
   { platform: "facebook", name: "Facebook" },
@@ -48,6 +64,15 @@ const PLATFORMS_TO_CONNECT = [
   { platform: "youtube", name: "YouTube" },
   { platform: "x", name: "X (Twitter)" },
 ] as const;
+
+function formatChannelDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(iso));
+}
 
 export function ChannelsClient({
   brands,
@@ -61,11 +86,131 @@ export function ChannelsClient({
   const searchParams = useSearchParams();
   const connected = searchParams.get("connected");
   const errorParam = searchParams.get("error");
+  const connectStatus = searchParams.get("connect");
+  const connectPlatform = searchParams.get("platform");
+  const pendingParam = searchParams.get("pending");
   const toast = useToast();
 
   const [connectingPlatform, setConnectingPlatform] = useState<string | null>(null);
   const [disconnectAccount, setDisconnectAccount] = useState<SocialAccount | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
+
+  // Meta (Facebook Page / Instagram Account) picker state
+  const [pickerPendingId, setPickerPendingId] = useState<string | null>(null);
+  const [pickerPlatform, setPickerPlatform] = useState<"facebook" | "instagram">("facebook");
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerOptions, setPickerOptions] = useState<MetaPickerOption[]>([]);
+  const [pickerError, setPickerError] = useState<string | null>(null);
+  const [selectedOptionId, setSelectedOptionId] = useState<string>("");
+  const [finalizingPicker, setFinalizingPicker] = useState(false);
+  const handledPickerRef = useRef(false);
+
+  useEffect(() => {
+    if (handledPickerRef.current) return;
+    const isMetaPicker =
+      ((connectStatus === "select_page" && connectPlatform === "facebook") ||
+        (connectStatus === "select_account" && connectPlatform === "instagram")) &&
+      pendingParam;
+    if (!isMetaPicker || (connectPlatform !== "facebook" && connectPlatform !== "instagram")) return;
+
+    handledPickerRef.current = true;
+    const targetPlatform = connectPlatform;
+    setPickerPlatform(targetPlatform);
+    setPickerPendingId(pendingParam);
+    setPickerLoading(true);
+    setPickerOptions([]);
+    setPickerError(null);
+    setSelectedOptionId("");
+
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+
+    void (async () => {
+      try {
+        const res = await fetch("/api/social/meta/pages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pendingId: pendingParam }),
+        });
+        const json = (await res.json().catch(() => null)) as {
+          data?: {
+            pages?: Array<{ id: string; name: string; category: string | null }>;
+            accounts?: Array<{ id: string; username: string | null }>;
+            reason?: string;
+          };
+          error?: { message?: string };
+        } | null;
+
+        if (!res.ok) {
+          setPickerError(json?.error?.message || "Could not load accounts. Please try again.");
+          return;
+        }
+
+        const payload = json?.data;
+        const options: MetaPickerOption[] =
+          targetPlatform === "instagram"
+            ? (payload?.accounts ?? []).map((a) => ({
+                id: a.id,
+                label: a.username ? `@${a.username}` : a.id,
+                sublabel: "Instagram Professional account",
+              }))
+            : (payload?.pages ?? []).map((p) => ({
+                id: p.id,
+                label: p.name,
+                sublabel: p.category,
+              }));
+
+        if (options.length === 0) {
+          const fallback = targetPlatform === "instagram" ? "no_accounts" : "no_pages";
+          setPickerError(
+            (payload?.reason && META_PICKER_MESSAGES[payload.reason]) ||
+              META_PICKER_MESSAGES[fallback],
+          );
+          return;
+        }
+
+        setPickerOptions(options);
+        setSelectedOptionId(options[0].id);
+      } catch {
+        setPickerError("Could not load accounts. Please try again.");
+      } finally {
+        setPickerLoading(false);
+      }
+    })();
+  }, [connectStatus, connectPlatform, pendingParam]);
+
+  const handleFinalizeMetaSelection = async () => {
+    if (!pickerPendingId || !selectedOptionId) return;
+    setFinalizingPicker(true);
+    try {
+      const res = await fetch("/api/social/meta/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pendingId: pickerPendingId, targetId: selectedOptionId }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        data?: { displayName?: string };
+        error?: { message?: string };
+      } | null;
+
+      if (!res.ok) {
+        toast.notify(json?.error?.message || "Could not complete connection.", "error");
+        return;
+      }
+
+      toast.notify(
+        `${json?.data?.displayName || (pickerPlatform === "instagram" ? "Instagram" : "Facebook Page")} connected`,
+        "success",
+      );
+      setPickerPendingId(null);
+      router.refresh();
+    } catch {
+      toast.notify("Could not complete connection. Please try again.", "error");
+    } finally {
+      setFinalizingPicker(false);
+    }
+  };
 
   // Group accounts by brand (a disconnected channel is gone from the list; connecting it again brings it back)
   const accountsByBrand = new Map<string, SocialAccount[]>();
@@ -197,7 +342,7 @@ export function ChannelsClient({
                     const isNeedsReconnect = account.status === "needs_reconnect";
                     const isActive = account.status === "active";
                     const lastChecked = account.last_checked_at
-                      ? new Date(account.last_checked_at).toLocaleDateString()
+                      ? formatChannelDate(account.last_checked_at)
                       : "Recently";
 
                     return (
@@ -223,7 +368,7 @@ export function ChannelsClient({
                         <div className="flex items-center gap-2.5 shrink-0">
                           {isActive && expiring[account.id] && (
                             <Badge tone="orange" className="text-xs">
-                              Reconnect by {new Date(expiring[account.id]!).toLocaleDateString()}
+                              Reconnect by {formatChannelDate(expiring[account.id]!)}
                             </Badge>
                           )}
                           {isActive && !expiring[account.id] && (
@@ -315,13 +460,113 @@ export function ChannelsClient({
         <ConfirmDialog
           open={!!disconnectAccount}
           title={`Disconnect ${disconnectAccount.display_name}`}
-          message={`Are you sure you want to disconnect ${disconnectAccount.display_name}? Scheduled posts on this channel will be paused.`}
+          message={
+            disconnectAccount.platform === "facebook" || disconnectAccount.platform === "instagram"
+              ? `Are you sure you want to disconnect ${disconnectAccount.display_name}? Scheduled posts on this channel will be paused. You can also remove Growth OS from your Meta Business Settings or Facebook account's app integrations.`
+              : `Are you sure you want to disconnect ${disconnectAccount.display_name}? Scheduled posts on this channel will be paused.`
+          }
           confirmLabel="Disconnect Channel"
           destructive
           busy={disconnecting}
           onConfirm={handleConfirmDisconnect}
           onCancel={() => setDisconnectAccount(null)}
         />
+      )}
+
+      {/* Meta (Facebook Page / Instagram Account) Picker Modal */}
+      {pickerPendingId && (
+        <Modal
+          open={!!pickerPendingId}
+          onClose={() => !finalizingPicker && setPickerPendingId(null)}
+          title={
+            pickerPlatform === "instagram"
+              ? "Choose an Instagram Account"
+              : "Choose a Facebook Page"
+          }
+          size="md"
+        >
+          {pickerLoading ? (
+            <p className="text-sm text-muted-foreground py-4">
+              {pickerPlatform === "instagram"
+                ? "Loading your Instagram accounts..."
+                : "Loading your Facebook Pages..."}
+            </p>
+          ) : pickerError ? (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">{pickerError}</p>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPickerPendingId(null)}
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:bg-fill-tertiary"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                {pickerPlatform === "instagram"
+                  ? "Select which Instagram account to connect to this brand."
+                  : "Select which Facebook Page to connect to this brand."}
+              </p>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {pickerOptions.map((option) => {
+                  const selected = selectedOptionId === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setSelectedOptionId(option.id)}
+                      className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 ${
+                        selected
+                          ? "border-primary/60 bg-primary/10 ring-1 ring-primary/30"
+                          : "border-border/70 bg-panel/50 hover:border-border hover:bg-panel"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-foreground truncate">{option.label}</div>
+                        {option.sublabel && (
+                          <div className="text-[11px] text-muted-foreground truncate">{option.sublabel}</div>
+                        )}
+                      </div>
+                      <span
+                        className={`h-4 w-4 rounded-full border shrink-0 flex items-center justify-center ${
+                          selected ? "border-primary bg-primary" : "border-border"
+                        }`}
+                      >
+                        {selected && <span className="h-1.5 w-1.5 rounded-full bg-ctaText" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={finalizingPicker}
+                  onClick={() => setPickerPendingId(null)}
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:bg-fill-tertiary disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedOptionId || finalizingPicker}
+                  onClick={handleFinalizeMetaSelection}
+                  className="rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-ctaText hover:opacity-90 disabled:opacity-50"
+                >
+                  {finalizingPicker
+                    ? "Connecting..."
+                    : pickerPlatform === "instagram"
+                      ? "Connect Account"
+                      : "Connect Page"}
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
       )}
     </div>
   );

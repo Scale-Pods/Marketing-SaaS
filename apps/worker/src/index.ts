@@ -76,9 +76,29 @@ function byKind(map: Record<string, Handler>): Handler {
 }
 
 
-/** A readable message for anything thrown (database errors are often plain objects, which print as [object Object]). */
-function describeError(e: unknown): string {
-  if (e instanceof Error) return e.message;
+/** A readable message for anything thrown (handles AggregateError, Error.cause, and plain DB objects). */
+function describeError(e: unknown, depth = 0): string {
+  if (depth > 3) return "nested error";
+  if (e instanceof Error) {
+    const ext = e as Error & { code?: unknown; cause?: unknown; errors?: unknown };
+    const parts: string[] = [];
+    if (e.message) {
+      parts.push(e.message);
+    } else if (e.name) {
+      parts.push(e.name);
+    }
+    if (ext.code !== undefined && ext.code !== null && String(ext.code)) {
+      parts.push(`code=${String(ext.code)}`);
+    }
+    if (Array.isArray(ext.errors) && ext.errors.length > 0) {
+      const inner = ext.errors.map((item) => describeError(item, depth + 1)).filter(Boolean);
+      if (inner.length > 0) parts.push(`errors=[${inner.join("; ")}]`);
+    }
+    if (ext.cause !== undefined) {
+      parts.push(`cause=${describeError(ext.cause, depth + 1)}`);
+    }
+    return parts.join(" | ") || e.name || "Error";
+  }
   if (e && typeof e === "object") {
     const o = e as { message?: unknown; code?: unknown };
     if (typeof o.message === "string") return o.code ? `${o.message} (${String(o.code)})` : o.message;
@@ -492,6 +512,6 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-  log.error("fatal error during startup", { error: err instanceof Error ? err.message : String(err) });
+  log.error("fatal error during startup", { error: describeError(err) });
   process.exit(1);
 });

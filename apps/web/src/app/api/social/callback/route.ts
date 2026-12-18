@@ -73,6 +73,47 @@ export async function GET(req: NextRequest) {
   }
 
   const providerName = socialProvider().name;
+  if (
+    accounts.length === 1 &&
+    accounts[0]?.providerAccountId === "__pending__" &&
+    (platform === "facebook" || platform === "instagram") &&
+    accounts[0].credentials?.accessToken
+  ) {
+    const { data: secretId, error: secErr } = await admin.rpc(
+      "meta_pending_store_secret" as never,
+      {
+        p_secret: accounts[0].credentials.accessToken,
+        p_name: `meta_pending:${crypto.randomUUID()}`,
+      } as never,
+    );
+    if (secErr || !secretId) {
+      log.error("could not store pending meta token", { org_id: row.org_id, error: secErr?.message });
+      return back(req, "error=server");
+    }
+
+    const { data: pending, error: pendErr } = await admin
+      .from("oauth_pending_pages" as never)
+      .insert({
+        org_id: row.org_id,
+        user_id: user.id,
+        brand_id: row.brand_id,
+        platform,
+        user_token_secret_id: secretId,
+        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      } as never)
+      .select("id")
+      .single();
+
+    if (pendErr || !(pending as { id?: string } | null)?.id) {
+      log.error("could not create pending meta selection", { org_id: row.org_id, error: pendErr?.message });
+      return back(req, "error=server");
+    }
+
+    const pendingId = (pending as { id: string }).id;
+    const mode = platform === "instagram" ? "select_account" : "select_page";
+    return back(req, `connect=${mode}&platform=${platform}&pending=${encodeURIComponent(pendingId)}`);
+  }
+
   let saved = 0;
   for (const a of accounts) {
     // Update first: reconnecting an existing account must not count against the plan limit again.
