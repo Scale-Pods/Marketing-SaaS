@@ -67,3 +67,14 @@ export function validatePostContent(platform: PlatformKey, caption: string, medi
   }
   return { ok: true };
 }
+
+/** Platforms that can be connected but not yet posted to. Remove the entry when posting is built. */
+const POSTING_NOT_READY: Partial<Record<PlatformKey, string>> = {
+  x: "Posting to X is not available yet. Choose another channel.",
+};
+
+/** Everything that must hold before a post is scheduled or sent: the platform can be posted to, and accepts this content. */
+export function checkPost(platform: PlatformKey, caption: string, media: readonly MediaKindKey[]): ContentCheck {
+  const blocked = POSTING_NOT_READY[platform];
+  return blocked ? { ok: false, code: "PLATFORM_REJECTED", message: blocked } : validatePostContent(platform, caption, media);
+}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PLATFORM_LIMITS, validatePostContent, postPayloadSchema, QUEUE_NAMES, SOCIAL_PLATFORM_LIST } from "../src";
+import { PLATFORM_LIMITS, checkPost, validatePostContent, postPayloadSchema, QUEUE_NAMES, SOCIAL_PLATFORM_LIST } from "../src";
 import { newConnectState, hashConnectState } from "../src/connect-state";
 
 const ok = (r: { ok: boolean }) => r.ok === true;
@@ -57,5 +57,12 @@ assert.match(hashConnectState(a), /^[0-9a-f]{64}$/);
 assert.equal(hashConnectState(a), hashConnectState(a));
 assert.notEqual(hashConnectState(a), hashConnectState(b));
 assert.notEqual(hashConnectState(a), a, "the stored value is not the secret");
+
+// X can be connected, but posting to it is not built: refuse before a post is scheduled, not after it fails
+const onX = checkPost("x", "hello", []);
+assert.ok(!onX.ok);
+assert.match((onX as { message: string }).message, /Posting to X is not available yet/);
+assert.ok(checkPost("linkedin", "hello", []).ok);
+assert.ok(!checkPost("linkedin", "a".repeat(3001), []).ok, "the normal platform rules still apply");
 
 process.stdout.write("✓ publishing tests PASSED\n");

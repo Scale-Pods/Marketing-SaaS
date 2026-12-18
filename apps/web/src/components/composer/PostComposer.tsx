@@ -7,7 +7,7 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { createManualContentAction, postNowAction, savePostsAction } from "@/app/publishing/actions";
-import { PLATFORM_LIMITS, UPLOAD_RULES, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
+import { PLATFORM_LIMITS, UPLOAD_RULES, checkPost, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
 import type { SocialAccount } from "@growth-os/db";
 
 /** An existing content item being published: what will be sent, and whether it may be sent yet. */
@@ -112,7 +112,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
   const checks = selected.map((account) => {
     const platform = account.platform as PlatformKey;
     const rule = PLATFORM_LIMITS[platform];
-    return { account, max: rule?.captionMax ?? 0, check: validatePostContent(platform, caption, kinds) };
+    return { account, max: rule?.captionMax ?? 0, check: checkPost(platform, caption, kinds) };
   });
   const allFit = checks.every((c) => c.check.ok);
   const hasContent = caption.trim().length > 0 || media.length > 0;

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, PLATFORM_LIMITS, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
+import { AppError, PLATFORM_LIMITS, checkPost, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
 import type { Json, ScheduledPost } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
@@ -108,7 +108,7 @@ export const savePostsAction = withOrgAction({ ...OPTS, input: saveInput }, asyn
     const content = i.contentItemId ? await contentForPost(ctx, i.contentItemId, i.brandId) : { caption: i.caption, kinds: await mediaKinds(ctx, i.media) };
     for (const a of accounts) {
       if (a.status !== "active") throw new AppError("VALIDATION_ERROR", "A selected channel needs to be reconnected first.", 400);
-      const check = validatePostContent(a.platform as PlatformKey, content.caption, content.kinds);
+      const check = checkPost(a.platform as PlatformKey, content.caption, content.kinds);
       if (!check.ok) throw new AppError("VALIDATION_ERROR", check.message, 400);
     }
   }
@@ -239,7 +239,7 @@ async function assertPostable(ctx: OrgContext, id: string, change: { caption?: s
         caption: change.caption ?? post.caption,
         kinds: await mediaKinds(ctx, change.media ?? ((Array.isArray(post.media) ? post.media : []) as { asset_id: string }[])),
       };
-  const check = validatePostContent(account.platform as PlatformKey, content.caption, content.kinds);
+  const check = checkPost(account.platform as PlatformKey, content.caption, content.kinds);
   if (!check.ok) throw new AppError("VALIDATION_ERROR", check.message, 400);
 }
 
