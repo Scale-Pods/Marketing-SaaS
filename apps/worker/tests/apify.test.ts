@@ -69,6 +69,12 @@ async function client() {
   assert.ok(!url.includes(TOKEN), "the key is never part of an address (addresses get logged)");
   assert.equal((init.headers as Record<string, string>).authorization, `Bearer ${TOKEN}`);
   assert.match(url, /maxTotalChargeUsd=0\.05/, "every run has a spending ceiling");
+  // Google Search refuses any ceiling under $0.50 ("max-total-charge-usd-below-minimum"). The ceiling is only a cap, we still
+  // pay and bill for what was used, so that actor is raised to its minimum and every other keeps the small one.
+  await apifyClient(TOKEN, ok)(SEARCH, { queries: "x" }, { maxItems: 1, maxChargeUsd: 0.05 });
+  assert.match(seen.at(-1)!.url, /maxTotalChargeUsd=0\.5(&|$)/, "Google Search is raised to its minimum ceiling");
+  await apifyClient(TOKEN, ok)(SEARCH, { queries: "x" }, { maxItems: 1, maxChargeUsd: 2 });
+  assert.match(seen.at(-1)!.url, /maxTotalChargeUsd=2(&|$)/, "a higher ceiling is never lowered");
   assert.match(url, /timeout=\d+/);
 
   for (const [status, expected] of [[401, /refused/i], [402, /limit/i], [408, /too long/i], [500, /could not run/i]] as const) {

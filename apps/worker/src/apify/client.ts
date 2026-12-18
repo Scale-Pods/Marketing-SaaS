@@ -14,6 +14,12 @@ export interface ActorRunOptions {
 export type RunActor = (actor: string, input: unknown, opts: ActorRunOptions) => Promise<unknown[]>;
 
 const BASE = "https://api.apify.com/v2";
+
+/**
+ * Some actors refuse a spending ceiling below their own minimum (Google Search: "max-total-charge-usd-below-minimum", $0.50).
+ * The ceiling is only a cap: what we pay, and what a customer is billed, is still what the run actually used.
+ */
+const MIN_CEILING_USD: Record<string, number> = { "apify/google-search-scraper": 0.5 };
 const DEFAULT_TIMEOUT_SECS = 120;
 
 function reason(status: number): string {
@@ -44,7 +50,7 @@ export function apifyClient(token: string, fetchFn: typeof fetch = fetch): RunAc
     const timeout = opts.timeoutSecs ?? DEFAULT_TIMEOUT_SECS;
     const query = new URLSearchParams({
       timeout: String(timeout),
-      maxTotalChargeUsd: String(opts.maxChargeUsd),
+      maxTotalChargeUsd: String(Math.max(opts.maxChargeUsd, MIN_CEILING_USD[actor] ?? 0)),
       limit: String(opts.maxItems),
       clean: "true",
       format: "json",
