@@ -53,9 +53,9 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
       user_id: ctx.user.id,
       state_hash: hashConnectState(state),
       platform,
-      ...(codeVerifier ? { code_verifier: codeVerifier as never } : {}),
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
       expires_at: new Date(Date.now() + STATE_LIFETIME_MS).toISOString(),
-    });
+    } as never);
   if (error) {
     ctx.log.error("could not store connect state", { error: error.message });
     throw new AppError("INTERNAL_ERROR", "Could not start the connection. Please try again.", 500);
