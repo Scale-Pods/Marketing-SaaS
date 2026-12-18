@@ -53,7 +53,7 @@ const strategy = (await db.from("strategies").insert({ org_id: org.id, brand_id:
 
 async function startBatch(mode: "images" | "caption", items: { calendar_index: number; platform: string; post_type: string; aspect_ratio: string }[], estimate: number) {
   const { data, error } = await db.rpc("start_content_batch", {
-    p_org: org.id, p_brand: brand.id, p_user: user.id, p_strategy: strategy.id, p_mode: mode, p_style: "editorial-photo", p_model: "gpt-image-1-mini",
+    p_org: org.id, p_brand: brand.id, p_user: user.id, p_strategy: strategy.id, p_mode: mode, p_style: "editorial-photo", p_model: "gpt-image-2.6-flare",
     p_items: items, p_skipped: [{ calendar_index: 2, title: calendar[2]!.title, reason: "Video is never made automatically. Make it in Video Studio." }], p_estimate: estimate,
   });
   if (error || !data?.length) throw new Error(`start_content_batch: ${error?.message}`);

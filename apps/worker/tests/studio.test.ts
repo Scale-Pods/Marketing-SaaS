@@ -35,7 +35,7 @@ function studioRow(over: Partial<StudioJob> = {}): StudioJob {
     platform: "instagram",
     aspect_ratio: "4:5",
     style_id: "editorial-photo",
-    model: "gpt-image-1-mini",
+    model: "gpt-image-2.6-flare",
     variant_count: 2,
     slide_count: null,
     reference_media_path: null,

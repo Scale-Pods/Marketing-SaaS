@@ -1,6 +1,6 @@
 import "server-only";
 import { AppError, getStudioStyle } from "@growth-os/shared";
-import { cachedCostSource, estimateImages, imageModels, supabaseCostSource, type CostSource } from "@growth-os/ai";
+import { cachedCostSource, currentImageModel, estimateImages, imageModels, supabaseCostSource, type CostSource } from "@growth-os/ai";
 import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
@@ -10,7 +10,7 @@ let costSource: CostSource | null = null;
 
 /** The image model must be one we offer, able to make this ratio (and take a reference image when one is given). */
 export function assertImageModel(id: string, aspectRatio: string, withReference = false) {
-  const m = imageModels().find((x) => x.id === id);
+  const m = imageModels().find((x) => x.id === currentImageModel(id));
   if (!m) throw new AppError("VALIDATION_ERROR", "That image model is not available.", 400);
   if (m.aspectRatios && !m.aspectRatios.includes(aspectRatio)) throw new AppError("VALIDATION_ERROR", `That model cannot make ${aspectRatio} images.`, 400);
   if (withReference && !m.acceptsReferenceImage) throw new AppError("VALIDATION_ERROR", "That model cannot use a reference image.", 400);

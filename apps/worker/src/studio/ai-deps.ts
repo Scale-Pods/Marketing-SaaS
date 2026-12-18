@@ -6,7 +6,8 @@ import { buildGatewayDeps } from "../research/ai-deps";
 /**
  * Image generation wired to the real ledger, usage table and price table.
  * A missing provider key refuses the job before any credits are reserved.
- * STUDIO_IMAGE_QUALITY (low, medium, high) applies to OpenAI only; prices in ai_cost_table are for medium.
+ * STUDIO_IMAGE_QUALITY (low, medium, high) applies to OpenAI only. OpenAI charges by what it reports using;
+ * the ai_cost_table price is the estimate (and the most a customer can be charged) at medium.
  */
 export function buildImageDeps(db: SupabaseClient, env: { OPENAI_API_KEY?: string; GOOGLE_AI_API_KEY?: string; STUDIO_IMAGE_QUALITY?: string }): ImageDeps {
   const base = buildGatewayDeps(db, env);

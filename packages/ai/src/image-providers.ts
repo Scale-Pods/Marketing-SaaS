@@ -2,8 +2,8 @@ import type { ImageBytes, ImageProvider, ImageRequest } from "./images";
 import { ProviderFailure } from "./ports";
 
 function failure(provider: string, status: number, body: string): ProviderFailure {
-  // Short, and free of anything that could contain a key or the prompt.
-  const snippet = body.replace(/\s+/g, " ").slice(0, 200);
+  // Short, with anything that looks like a key removed: this text goes into the worker log.
+  const snippet = body.replace(/(sk-|AIza)[A-Za-z0-9_*.-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 200);
   return new ProviderFailure(`${provider} returned ${status}: ${snippet}`, status, status === 429 || status >= 500);
 }
 
@@ -12,6 +12,22 @@ export function openAiSizeFor(aspectRatio: string): "1024x1024" | "1024x1536" | 
   const [w, h] = aspectRatio.split(":").map(Number);
   if (!w || !h || w === h) return "1024x1024";
   return w > h ? "1536x1024" : "1024x1536";
+}
+
+/** OpenAI bills GPT Image 2.6 by the token (USD per token, from their pricing page, 2026-12-18). */
+const OPENAI_TOKEN_USD = { textIn: 5 / 1e6, imageIn: 8 / 1e6, imageOut: 30 / 1e6 };
+
+interface OpenAiUsage {
+  output_tokens?: number;
+  input_tokens_details?: { text_tokens?: number; image_tokens?: number };
+}
+
+function openAiUsd(u: OpenAiUsage | undefined): number | undefined {
+  if (!u?.output_tokens) return undefined;
+  const text = u.input_tokens_details?.text_tokens ?? 0;
+  const image = u.input_tokens_details?.image_tokens ?? 0;
+  const usd = text * OPENAI_TOKEN_USD.textIn + image * OPENAI_TOKEN_USD.imageIn + u.output_tokens * OPENAI_TOKEN_USD.imageOut;
+  return Math.round(usd * 1e6) / 1e6;
 }
 
 /** Gemini accepts the ratio itself. Ratios it does not list fall back to the nearest one. */
@@ -50,11 +66,13 @@ export function openAiImageProvider(apiKey: string, fetchImpl: typeof fetch = fe
           });
         }
       } catch (e) {
-        throw new ProviderFailure(`openai image request failed: ${e instanceof Error ? e.name : "error"}`, null, true);
+        // A timeout is not retried: the service may still finish (and bill) the first request.
+        const name = e instanceof Error ? e.name : "error";
+        throw new ProviderFailure(`openai image request failed: ${name}`, null, name !== "TimeoutError");
       }
       if (!res.ok) throw failure("openai", res.status, await res.text());
-      const j = (await res.json()) as { data?: { b64_json?: string }[] };
-      return { data: decode(j.data?.[0]?.b64_json, "openai", res.status), mimeType: "image/png" };
+      const j = (await res.json()) as { data?: { b64_json?: string }[]; usage?: OpenAiUsage };
+      return { data: decode(j.data?.[0]?.b64_json, "openai", res.status), mimeType: "image/png", usd: openAiUsd(j.usage) };
     },
   };
 }

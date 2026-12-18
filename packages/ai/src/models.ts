@@ -23,19 +23,19 @@ export const MODELS: readonly ModelInfo[] = [
   { id: "text-embedding-3-small", provider: "openai", capability: "text", label: "OpenAI embeddings (small)" },
   // Image models: one image per call; variants are separate calls. Every ratio is cropped to exact size by the worker.
   {
-    id: "gpt-image-1-mini",
+    id: "gpt-image-2.6-flare",
     provider: "openai",
     capability: "image",
-    label: "OpenAI image (fast, cheapest)",
+    label: "OpenAI image (fast)",
     aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
     maxVariants: 4,
     acceptsReferenceImage: true,
   },
   {
-    id: "gpt-image-1",
+    id: "gpt-image-2.6-sunburst",
     provider: "openai",
     capability: "image",
-    label: "OpenAI image (best for clean graphics)",
+    label: "OpenAI image (most detail, slower)",
     aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
     maxVariants: 4,
     acceptsReferenceImage: true,
@@ -63,8 +63,21 @@ export const MODELS: readonly ModelInfo[] = [
   { id: "gemini-omni-1.2-flash", provider: "google", capability: "video", label: "Gemini Omni Flash", maxSeconds: 15, aspectRatios: ["9:16", "16:9"] },
 ];
 
-/** The default image model: the cheapest one. */
-export const DEFAULT_IMAGE_MODEL = "gpt-image-1-mini";
+/** The default image model: the fast, cheap one. */
+export const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-flare";
+
+/**
+ * Image models their maker has shut down, with what replaces them. Saved jobs and batches still name the old id,
+ * so it is swapped here: "Try again" keeps working. (OpenAI: gpt-image-1 on 2026-10-23, -1-mini on 2026-12-01.)
+ */
+const RETIRED_IMAGE_MODELS: Record<string, string> = {
+  "gpt-image-1-mini": "gpt-image-2.6-flare",
+  "gpt-image-1": "gpt-image-2.6-sunburst",
+};
+
+export function currentImageModel(id: string): string {
+  return RETIRED_IMAGE_MODELS[id] ?? id;
+}
 
 export function imageModels(): ModelInfo[] {
   return MODELS.filter((m) => m.capability === "image");

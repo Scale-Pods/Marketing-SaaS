@@ -73,7 +73,7 @@ const balance = async (org: string) => (await db.from("credit_balance").select("
 const studio = async (id: string) => (await db.from("studio_jobs").select("*").eq("id", id).single()).data!;
 
 try {
-  const brief = { topic: "Our new single-origin winter roast is in the shop this week", platform: "instagram", aspect_ratio: "4:5", style_id: "editorial-photo", model: "gpt-image-1-mini", variant_count: 1 };
+  const brief = { topic: "Our new single-origin winter roast is in the shop this week", platform: "instagram", aspect_ratio: "4:5", style_id: "editorial-photo", model: "gpt-image-2.6-flare", variant_count: 1 };
 
   // 1. Brief for brand A (and one for brand B, to check that nothing leaks between brands)
   const bA = await start("studio.brief", A.org.id, A.brand.id, A.user.id, brief);

@@ -175,6 +175,7 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
 
       const outputs: StudioOutput[] = [];
       let done = 0;
+      let lastRefusal: string | null = null;
       const run = await runImages(
         d.images,
         { orgId: job.org_id, userId: job.created_by, jobId: job.id, model: s.model, aspectRatio: ratio, maxImages: targets.length },
@@ -211,7 +212,9 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
                 const i = slides.findIndex((x) => x.idx === t.key);
                 slides[i] = { ...slides[i]!, status: "failed", error: e.message };
               }
-              d.log.warn("one studio image failed", { job_id: job.id, key: t.key, error: e.message });
+              lastRefusal = e.message;
+              // What the service actually answered (status and its own words) is only in the details.
+              d.log.warn("one studio image failed", { job_id: job.id, key: t.key, error: e.message, detail: e.details });
             }
             done++;
             await heartbeat({ done, total: targets.length });
@@ -219,7 +222,7 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
           }
           const made = s.post_type === "single" ? outputs.length : slides.filter((x) => targets.some((t) => t.key === x.idx) && x.status === "done").length;
           // Redoing ONE carousel slide that fails again keeps the rest of the carousel usable (and costs nothing).
-          if (made === 0 && (s.post_type === "single" || slide === null)) throw new AppError("PROVIDER_ERROR", "The image service did not return any images. Nothing was charged. Please try again.", 502);
+          if (made === 0 && (s.post_type === "single" || slide === null)) throw new AppError("PROVIDER_ERROR", `${lastRefusal ?? "The image service did not return any images. Please try again."} Nothing was charged.`, 502);
         },
       );
 

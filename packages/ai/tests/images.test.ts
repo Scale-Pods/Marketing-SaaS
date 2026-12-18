@@ -9,6 +9,10 @@ import {
   buildStudioBriefPrompt,
   validateStudioBrief,
   ProviderFailure,
+  openAiImageProvider,
+  currentImageModel,
+  imageModels,
+  DEFAULT_IMAGE_MODEL,
   type CreditLedger,
   type CostSource,
   type ImageDeps,
@@ -42,7 +46,7 @@ function makeLedger(start: number) {
   };
   return { state, ledger };
 }
-const costs: CostSource = { get: async (model) => ({ model, unit: "per_image", usdPerUnit: model === "gpt-image-1" ? 0.3 : 0.011 }) };
+const costs: CostSource = { get: async (model) => ({ model, unit: "per_image", usdPerUnit: model === "gpt-image-2.6-sunburst" ? 0.3 : 0.011 }) };
 const png = { data: new Uint8Array([1, 2, 3]), mimeType: "image/png" };
 
 function deps(script: Array<"ok" | ProviderFailure>, start = 100, extra: Partial<ImageDeps> = {}) {
@@ -61,11 +65,11 @@ function deps(script: Array<"ok" | ProviderFailure>, start = 100, extra: Partial
   const d: ImageDeps = { ledger: l.ledger, usage: { record: async (u) => void usage.push(u) }, costs, imageProviderFor: () => provider, sleep: async () => {}, ...extra };
   return { d, l, usage, calls: () => calls };
 }
-const args = { orgId: "o", userId: "u", jobId: "job-1", model: "gpt-image-1-mini", aspectRatio: "4:5", maxImages: 2 };
+const args = { orgId: "o", userId: "u", jobId: "job-1", model: "gpt-image-2.6-flare", aspectRatio: "4:5", maxImages: 2 };
 
 // ---- pricing units and sizes -------------------------------------------------------------
-assert.equal(imageUnits("gpt-image-1-mini", "1:1"), 1);
-assert.equal(imageUnits("gpt-image-1-mini", "4:5"), 1.5, "OpenAI tall images cost more");
+assert.equal(imageUnits("gpt-image-2.6-flare", "1:1"), 1);
+assert.equal(imageUnits("gpt-image-2.6-flare", "4:5"), 1.5, "OpenAI tall images cost more");
 assert.equal(imageUnits("gemini-3.1-flash-lite-image", "4:5"), 1, "Gemini prices per image");
 assert.equal(openAiSizeFor("4:5"), "1024x1536");
 assert.equal(openAiSizeFor("16:9"), "1536x1024");
@@ -76,7 +80,7 @@ assert.equal(geminiRatioFor("7:3"), "1:1");
 async function main() {
   // The estimate shown before generating is what the job reserves
   {
-    const est = await estimateImages(costs, { model: "gpt-image-1-mini", aspectRatio: "4:5", count: 2 });
+    const est = await estimateImages(costs, { model: "gpt-image-2.6-flare", aspectRatio: "4:5", count: 2 });
     const { d, l } = deps(["ok", "ok"]);
     await runImages(d, args, ["p"], async (gen) => [await gen({ prompt: "a" }), await gen({ prompt: "b" })]);
     assert.equal(l.state.log[0], `reserve:${est.credits}`, "reserved exactly the estimate");
@@ -110,8 +114,8 @@ async function main() {
     });
     assert.deepEqual(r.value, ["a", null, "c"]);
     assert.equal(r.images, 2);
-    const full = await estimateImages(costs, { model: "gpt-image-1-mini", aspectRatio: "1:1", count: 3 });
-    assert.ok(r.credits < full.credits || r.credits === (await estimateImages(costs, { model: "gpt-image-1-mini", aspectRatio: "1:1", count: 2 })).credits);
+    const full = await estimateImages(costs, { model: "gpt-image-2.6-flare", aspectRatio: "1:1", count: 3 });
+    assert.ok(r.credits < full.credits || r.credits === (await estimateImages(costs, { model: "gpt-image-2.6-flare", aspectRatio: "1:1", count: 2 })).credits);
     assert.equal(l.state.balance, 100 - r.credits);
   }
 
@@ -142,7 +146,7 @@ async function main() {
   // Too expensive for one job: refused before anything is reserved
   {
     const { d, l } = deps(["ok"]);
-    await assert.rejects(runImages(d, { ...args, model: "gpt-image-1", maxImages: 4 }, ["p"], async () => null), /more than the limit/);
+    await assert.rejects(runImages(d, { ...args, model: "gpt-image-2.6-sunburst", maxImages: 4 }, ["p"], async () => null), /more than the limit/);
     assert.equal(l.state.log.length, 0);
   }
 
@@ -179,6 +183,69 @@ async function main() {
   }
 }
 
+// ---- OpenAI retired the older picture models, so saved jobs must keep working -----------------
+assert.equal(DEFAULT_IMAGE_MODEL, "gpt-image-2.6-flare");
+assert.ok(!imageModels().some((m) => m.id === "gpt-image-1" || m.id === "gpt-image-1-mini"), "retired models are not offered");
+assert.equal(currentImageModel("gpt-image-1-mini"), "gpt-image-2.6-flare");
+assert.equal(currentImageModel("gpt-image-1"), "gpt-image-2.6-sunburst");
+assert.equal(currentImageModel("gemini-2.5-flash-image"), "gemini-2.5-flash-image");
+
+const reply = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
+const request = { model: "gpt-image-2.6-flare", prompt: "a", aspectRatio: "1:1" };
+
+async function providerAndBilling() {
+  // A job saved with a retired model is made and priced with its replacement
+  {
+    const seen: string[] = [];
+    const { d, usage } = deps([], 100, { imageProviderFor: (m) => ({ generate: async (r) => (seen.push(m, r.model), png) }) });
+    await runImages(d, { ...args, model: "gpt-image-1-mini", maxImages: 1 }, ["p"], async (gen) => gen({ prompt: "a" }));
+    assert.deepEqual(seen, ["gpt-image-2.6-flare", "gpt-image-2.6-flare"]);
+    assert.equal(usage[0]!.model, "gpt-image-2.6-flare");
+  }
+  // The provider works out the real cost from the tokens OpenAI reports
+  {
+    const usage = { input_tokens_details: { text_tokens: 1000, image_tokens: 500 }, output_tokens: 1000 };
+    const img = await openAiImageProvider("k", reply(200, { data: [{ b64_json: "AQID" }], usage })).generate(request);
+    assert.equal(img.usd, 0.039, "1000 x $5/M + 500 x $8/M + 1000 x $30/M");
+    const none = await openAiImageProvider("k", reply(200, { data: [{ b64_json: "AQID" }] })).generate(request);
+    assert.equal(none.usd, undefined, "no usage reported: the price table is used");
+  }
+  // The real cost is what is charged and recorded, never more than was reserved
+  {
+    const priced = (usd: number) => ({ imageProviderFor: () => ({ generate: async () => ({ ...png, usd }) }) });
+    const cheap = deps([], 100, priced(0.01));
+    const r = await runImages(cheap.d, { ...args, maxImages: 2, aspectRatio: "1:1" }, ["p"], async (gen) => [await gen({ prompt: "a" }), await gen({ prompt: "b" })]);
+    assert.equal(r.costUsd, 0.02, "not the 0.022 the price table would give");
+    assert.equal(r.credits, 2);
+    assert.equal(cheap.usage[0]!.costUsd, 0.02);
+    const dear = deps([], 100, priced(5));
+    const x = await runImages(dear.d, { ...args, maxImages: 1, aspectRatio: "1:1" }, ["p"], async (gen) => gen({ prompt: "a" }));
+    const est = await estimateImages(costs, { model: args.model, aspectRatio: "1:1", count: 1 });
+    assert.equal(x.credits, est.credits, "the customer never pays more than the estimate");
+    assert.equal(dear.usage[0]!.costUsd, 5, "the true cost is still recorded");
+  }
+  // What the service said is kept, without any key in it
+  {
+    const gone = openAiImageProvider("k", reply(404, { error: { message: "The model has been deprecated. key sk-proj-abc123XYZ_-**9" } }));
+    const failed = await gone.generate(request).then(() => null, (e: unknown) => e as ProviderFailure);
+    assert.ok(failed);
+    assert.match(failed.message, /openai returned 404/);
+    assert.match(failed.message, /deprecated/);
+    assert.ok(!failed.message.includes("abc123"), "keys are removed");
+
+    const { d } = deps([], 100, { imageProviderFor: () => gone });
+    const shown = await runImages(d, { ...args, maxImages: 1 }, ["p"], async (gen) => gen({ prompt: "a" })).then(() => null, (e: unknown) => e as AppError);
+    assert.ok(shown);
+    assert.match(shown.message, /model is no longer available/);
+    assert.deepEqual((shown.details as { status: number }).status, 404);
+    assert.match((shown.details as { reason: string }).reason, /openai returned 404/);
+  }
+  for (const [status, expected] of [[401, /refused our account/], [403, /refused our account/], [429, /busy or out of credit/]] as const) {
+    const { d } = deps([new ProviderFailure(`openai returned ${status}: no`, status, false)]);
+    await assert.rejects(runImages(d, { ...args, maxImages: 1 }, ["p"], async (gen) => gen({ prompt: "a" })), expected);
+  }
+}
+
 // ---- the brief prompt and its checks -------------------------------------------------------------
 const ctx = buildBrandContext({
   brand: { id: "b1", org_id: "o1", name: "Acme Robotics", status: "active", created_at: "", updated_at: "" } as never,
@@ -210,4 +277,4 @@ const ctx = buildBrandContext({
   assert.equal(validateStudioBrief(withSlides, 3).slides.length, 3);
 }
 
-main().then(() => process.stdout.write("✓ image billing and studio brief tests PASSED\n"));
+main().then(providerAndBilling).then(() => process.stdout.write("✓ image billing and studio brief tests PASSED\n"));
