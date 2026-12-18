@@ -84,6 +84,29 @@ export async function GET(req: NextRequest) {
   }
 
   const providerName = socialProvider().name;
+  // Facebook and Instagram: the login covers several Pages or accounts, so the customer picks one. The Meta login token is held
+  // encrypted for 10 minutes while they do (created together with its row, so nothing is left over if it fails).
+  if (
+    accounts.length === 1 &&
+    accounts[0]?.providerAccountId === "__pending__" &&
+    (platform === "facebook" || platform === "instagram") &&
+    accounts[0].credentials?.accessToken
+  ) {
+    const { data: pendingId, error: pendErr } = await admin.rpc("meta_pending_create", {
+      p_org: row.org_id,
+      p_user: user.id,
+      p_brand: row.brand_id,
+      p_platform: platform,
+      p_token: accounts[0].credentials.accessToken,
+    });
+    if (pendErr || !pendingId) {
+      log.error("could not create pending meta selection", { org_id: row.org_id, error: pendErr?.message });
+      return back(req, "error=server");
+    }
+    const mode = platform === "instagram" ? "select_account" : "select_page";
+    return back(req, `connect=${mode}&platform=${platform}&pending=${encodeURIComponent(pendingId)}`);
+  }
+
   let saved = 0;
   for (const a of accounts) {
     // Update first: reconnecting an existing account must not count against the plan limit again.

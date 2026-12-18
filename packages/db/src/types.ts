@@ -1495,6 +1495,13 @@ export type Database = {
         Update: { used_at?: string | null };
         Relationships: [];
       };
+      /** The short-lived "pick your Page or account" step of a Meta connection. Server-only writes; the token is in Vault. */
+      oauth_pending_pages: {
+        Row: { id: string; org_id: string; user_id: string; brand_id: string; platform: "facebook" | "instagram"; expires_at: string; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       /** Encrypted logins live in Vault. Browser roles may read only the columns below (never the secret ids). */
       social_account_credentials: {
         Row: { social_account_id: string; org_id: string; expires_at: string | null; scopes: string[]; created_at: string; updated_at: string };
@@ -1782,6 +1789,10 @@ export type Database = {
       request_comment_sync: { Args: { p_brand: string }; Returns: number };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };
       rescue_stuck_posts: { Args: { p_minutes?: number }; Returns: number };
+      meta_pending_create: { Args: { p_org: string; p_user: string; p_brand: string; p_platform: string; p_token: string }; Returns: string };
+      meta_pending_get: { Args: { p_id: string; p_org: string; p_user: string }; Returns: { brand_id: string; platform: string; user_token: string }[] };
+      meta_pending_claim: { Args: { p_id: string; p_org: string; p_user: string }; Returns: boolean };
+      meta_pending_purge: { Args: { p_limit?: number }; Returns: number };
       consume_connect_state: { Args: { p_hash: string }; Returns: { org_id: string; brand_id: string; user_id: string; platform: string | null }[] };
       social_credentials_save: {
         Args: { p_account: string; p_access: string; p_refresh: string | null; p_expires: string | null; p_scopes: string[] | null; p_replace: boolean };

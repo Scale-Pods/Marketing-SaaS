@@ -20,6 +20,12 @@ export const webEnvSchema = z
     LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
+    // Meta (Facebook Pages + Instagram). Facebook needs META_CONFIG_ID, Instagram needs META_CONFIG_ID_INSTAGRAM.
+    META_APP_ID: z.string().optional(),
+    META_APP_SECRET: z.string().optional(),
+    META_CONFIG_ID: z.string().optional(),
+    META_CONFIG_ID_INSTAGRAM: z.string().optional(),
+    META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).optional(),
     SOCIAL_WEBHOOK_SECRET: z.string().min(16).optional(),
     // Razorpay (P10). Test-mode keys until launch. All three are server-only secrets; the web app works without them
     // (billing screens say "payments are not set up yet") but checkout and the webhook refuse to run.
@@ -57,6 +63,11 @@ export const workerEnvSchema = z.object({
   LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/).optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  META_APP_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+  META_CONFIG_ID: z.string().optional(),
+  META_CONFIG_ID_INSTAGRAM: z.string().optional(),
+  META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).optional(),
   // Default text model for research jobs (must have a price row in ai_cost_table).
   AI_DEFAULT_TEXT_MODEL: z.string().optional(),
   // Apify key for Reddit, Instagram, YouTube and Google data. Without it those sources show as not available.

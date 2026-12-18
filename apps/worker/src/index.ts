@@ -26,6 +26,7 @@ import { DirectSocialProvider, getSocialProvider } from "@growth-os/social";
 import { publishPost } from "./publish";
 import { supabaseHealthStore, supabasePublishStore } from "./publish-store";
 import { runHealthCheck } from "./health-check";
+import { cleanupExpiredPendingSelections } from "./meta-pending";
 import { syncAccountAnalytics } from "./analytics";
 import { supabaseAnalyticsStore } from "./analytics-store";
 import { supabaseCommentStore, supabaseCredentialStore } from "@growth-os/db";
@@ -74,9 +75,29 @@ function byKind(map: Record<string, Handler>): Handler {
 }
 
 
-/** A readable message for anything thrown (database errors are often plain objects, which print as [object Object]). */
-function describeError(e: unknown): string {
-  if (e instanceof Error) return e.message;
+/** A readable message for anything thrown (handles AggregateError, Error.cause, and plain DB objects). */
+function describeError(e: unknown, depth = 0): string {
+  if (depth > 3) return "nested error";
+  if (e instanceof Error) {
+    const ext = e as Error & { code?: unknown; cause?: unknown; errors?: unknown };
+    const parts: string[] = [];
+    if (e.message) {
+      parts.push(e.message);
+    } else if (e.name) {
+      parts.push(e.name);
+    }
+    if (ext.code !== undefined && ext.code !== null && String(ext.code)) {
+      parts.push(`code=${String(ext.code)}`);
+    }
+    if (Array.isArray(ext.errors) && ext.errors.length > 0) {
+      const inner = ext.errors.map((item) => describeError(item, depth + 1)).filter(Boolean);
+      if (inner.length > 0) parts.push(`errors=[${inner.join("; ")}]`);
+    }
+    if (ext.cause !== undefined) {
+      parts.push(`cause=${describeError(ext.cause, depth + 1)}`);
+    }
+    return parts.join(" | ") || e.name || "Error";
+  }
   if (e && typeof e === "object") {
     const o = e as { message?: unknown; code?: unknown };
     if (typeof o.message === "string") return o.code ? `${o.message} (${String(o.code)})` : o.message;
@@ -169,6 +190,7 @@ async function main() {
     QUEUE_NAMES.PUBLISH_SCHEDULER,
     QUEUE_NAMES.PUBLISH_POST,
     QUEUE_NAMES.SOCIAL_TOKEN_CHECK,
+    QUEUE_NAMES.META_PENDING_CLEANUP,
     QUEUE_NAMES.ALERTS_SCHEDULER,
     QUEUE_NAMES.ALERTS_DIGEST,
     QUEUE_NAMES.NOTIFY_SEND,
@@ -292,6 +314,15 @@ async function main() {
     log.info("channel health check done", summary);
   });
   await boss.schedule(QUEUE_NAMES.SOCIAL_TOKEN_CHECK, "0 4 * * *");
+
+  // Every 15 minutes: remove unfinished Facebook / Instagram "choose your Page" steps and their stored login.
+  await boss.work(QUEUE_NAMES.META_PENDING_CLEANUP, workOptions(QUEUE_NAMES.META_PENDING_CLEANUP), async () => {
+    const summary = await cleanupExpiredPendingSelections(db, log);
+    if (summary.deleted + summary.errors > 0) {
+      log.info("meta pending cleanup done", summary);
+    }
+  });
+  await boss.schedule(QUEUE_NAMES.META_PENDING_CLEANUP, "*/15 * * * *");
 
   // ---- Analytics ---------------------------------------------------------------------------------
   const analyticsStore = supabaseAnalyticsStore(db);
@@ -460,6 +491,6 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-  log.error("fatal error during startup", { error: err instanceof Error ? err.message : String(err) });
+  log.error("fatal error during startup", { error: describeError(err) });
   process.exit(1);
 });

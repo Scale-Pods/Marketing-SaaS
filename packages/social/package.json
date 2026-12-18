@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "tsx tests/fake.test.ts && tsx tests/direct.test.ts"
+    "test": "tsx tests/fake.test.ts && tsx tests/direct.test.ts && tsx tests/meta.test.ts"
   },
   "dependencies": {
     "@growth-os/shared": "workspace:*"

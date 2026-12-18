@@ -232,6 +232,9 @@ begin
     (v_org_a, v_brand_a, isolation_test.id('a_owner'), repeat('a', 64), now() + interval '10 minutes'),
     (v_org_b, v_brand_b, isolation_test.id('b_owner'), repeat('b', 64), now() + interval '10 minutes');
   insert into isolation_test.ids values ('acct_a', v_acct_a), ('post_a', v_post_a);
+  -- A pending Meta "pick your Page" step in each workspace (the matrix needs a fixture per table).
+  perform public.meta_pending_create(v_org_a, isolation_test.id('a_owner'), v_brand_a, 'facebook', 'fixture-meta-token-a');
+  perform public.meta_pending_create(v_org_b, isolation_test.id('b_owner'), v_brand_b, 'instagram', 'fixture-meta-token-b');
   -- Encrypted logins for the direct providers (server-only table; one per workspace so the catalogue has a fixture).
   perform public.social_credentials_save(v_acct_a, 'fixture-access-a', 'fixture-refresh-a', now() + interval '1 hour', array['scope-a'], true);
   perform public.social_credentials_save(v_acct_b, 'fixture-access-b', null, now() + interval '1 hour', array['scope-b'], true);
@@ -1232,6 +1235,77 @@ begin
 
     perform isolation_test.record('social', 'retired tables', 'postgres', 'hand-made edge function tables are gone',
       to_regclass('public.social_connections') is null and to_regclass('public.oauth_states') is null);
+  end;
+
+  -- Meta pending selections: server-only, single use, expire, and never leave a token behind
+  declare
+    v_pid uuid;
+    v_tok text;
+    v_got record;
+    v_left int;
+  begin
+    select * into res from isolation_test.try('a_owner', 'select user_token_secret_id from public.oauth_pending_pages');
+    perform isolation_test.record('social', 'oauth_pending_pages', 'a_owner', 'cannot read the token reference', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    v_n := isolation_test.count_as('a_owner', 'select count(id) from public.oauth_pending_pages');
+    perform isolation_test.record('social', 'oauth_pending_pages', 'a_owner', 'owner sees that a choice is pending, in own workspace', v_n >= 1, 'rows=' || v_n);
+    v_n := isolation_test.count_as('a_viewer', 'select count(*) from public.oauth_pending_pages');
+    perform isolation_test.record('social', 'oauth_pending_pages', 'a_viewer', 'viewers see none', v_n = 0, 'rows=' || v_n);
+    v_n := isolation_test.count_as('b_owner', format('select count(*) from public.oauth_pending_pages where org_id = %L', v_a));
+    perform isolation_test.record('social', 'oauth_pending_pages', 'b_owner', 'another workspace sees none of it', v_n = 0, 'rows=' || v_n);
+    select * into res from isolation_test.try('a_owner', format('insert into public.oauth_pending_pages (org_id, user_id, brand_id, platform, user_token_secret_id, expires_at) values (%L, %L, %L, ''facebook'', gen_random_uuid(), now() + interval ''1 hour'')', v_a, v_owner, v_brand));
+    perform isolation_test.record('social', 'oauth_pending_pages', 'a_owner', 'cannot write rows', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try('a_owner', 'delete from public.oauth_pending_pages');
+    perform isolation_test.record('social', 'oauth_pending_pages', 'a_owner', 'cannot delete rows', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+    -- the functions are for the server only
+    perform isolation_test.record('social', 'meta_pending_create', 'authenticated', 'cannot execute',
+      not has_function_privilege('authenticated', 'public.meta_pending_create(uuid,uuid,uuid,text,text)', 'execute'));
+    perform isolation_test.record('social', 'meta_pending_get', 'authenticated', 'cannot execute',
+      not has_function_privilege('authenticated', 'public.meta_pending_get(uuid,uuid,uuid)', 'execute'));
+    perform isolation_test.record('social', 'meta_pending_claim', 'anon', 'cannot execute',
+      not has_function_privilege('anon', 'public.meta_pending_claim(uuid,uuid,uuid)', 'execute'));
+    perform isolation_test.record('social', 'meta_pending_purge', 'authenticated', 'cannot execute',
+      not has_function_privilege('authenticated', 'public.meta_pending_purge(int)', 'execute'));
+    perform isolation_test.record('social', 'meta_pending_create', 'service_role', 'can execute',
+      has_function_privilege('service_role', 'public.meta_pending_create(uuid,uuid,uuid,text,text)', 'execute'));
+
+    -- create, read back, and the token is encrypted at rest
+    v_pid := public.meta_pending_create(v_a, v_owner, v_brand, 'facebook', 'pending-plain-token');
+    select * into v_got from public.meta_pending_get(v_pid, v_a, v_owner);
+    perform isolation_test.record('social', 'meta_pending_get', 'postgres', 'returns the token to its owner', v_got.user_token = 'pending-plain-token' and v_got.platform = 'facebook', coalesce(v_got.platform, 'NULL'));
+    select count(*) into v_n from vault.secrets where secret = 'pending-plain-token';
+    perform isolation_test.record('social', 'oauth_pending_pages', 'postgres', 'the token is stored encrypted, not as plain text', v_n = 0, 'plain rows=' || v_n);
+
+    -- only the person who started it, in the same workspace, can read or use it
+    select count(*) into v_n from public.meta_pending_get(v_pid, v_a, isolation_test.id('a_admin'));
+    perform isolation_test.record('social', 'meta_pending_get', 'postgres', 'another person in the workspace gets nothing', v_n = 0, 'rows=' || v_n);
+    select count(*) into v_n from public.meta_pending_get(v_pid, isolation_test.id('org_b'), v_owner);
+    perform isolation_test.record('social', 'meta_pending_get', 'postgres', 'another workspace gets nothing', v_n = 0, 'rows=' || v_n);
+    perform isolation_test.record('social', 'meta_pending_claim', 'postgres', 'a stranger cannot claim it', not public.meta_pending_claim(v_pid, v_a, isolation_test.id('a_admin')));
+
+    -- single use, and the token goes with the row
+    perform isolation_test.record('social', 'meta_pending_claim', 'postgres', 'the owner claims it once', public.meta_pending_claim(v_pid, v_a, v_owner));
+    perform isolation_test.record('social', 'meta_pending_claim', 'postgres', 'it cannot be claimed twice', not public.meta_pending_claim(v_pid, v_a, v_owner));
+    select count(*) into v_left from vault.decrypted_secrets where decrypted_secret = 'pending-plain-token';
+    perform isolation_test.record('social', 'oauth_pending_pages', 'postgres', 'claiming it deletes the token', v_left = 0, 'left=' || v_left);
+
+    -- expiry: an expired choice is unreadable, unclaimable, and purged with its token
+    v_pid := public.meta_pending_create(v_a, v_owner, v_brand, 'instagram', 'expiring-token');
+    update public.oauth_pending_pages set expires_at = now() - interval '1 minute' where id = v_pid;
+    select count(*) into v_n from public.meta_pending_get(v_pid, v_a, v_owner);
+    perform isolation_test.record('social', 'meta_pending_get', 'postgres', 'an expired choice is not readable', v_n = 0, 'rows=' || v_n);
+    perform isolation_test.record('social', 'meta_pending_claim', 'postgres', 'an expired choice cannot be claimed', not public.meta_pending_claim(v_pid, v_a, v_owner));
+    v_n := public.meta_pending_purge(100);
+    select count(*) into v_left from vault.decrypted_secrets where decrypted_secret = 'expiring-token';
+    perform isolation_test.record('social', 'meta_pending_purge', 'postgres', 'purge removes expired rows and their tokens', v_n >= 1 and v_left = 0 and not exists (select 1 from public.oauth_pending_pages where id = v_pid), 'purged=' || v_n || ' left=' || v_left);
+
+    -- inputs are checked
+    select * into res from isolation_test.try('postgres', format('select public.meta_pending_create(%L, %L, %L, ''linkedin'', ''t'')', v_a, v_owner, v_brand));
+    perform isolation_test.record('social', 'meta_pending_create', 'postgres', 'refuses a platform that is not Meta', res.msg like '%unknown Meta platform%', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try('postgres', format('select public.meta_pending_create(%L, %L, %L, ''facebook'', ''t'')', v_a, v_owner, gen_random_uuid()));
+    perform isolation_test.record('social', 'meta_pending_create', 'postgres', 'refuses a brand from another workspace', res.msg like '%brand not found%', coalesce(res.msg, 'ACCEPTED'));
+    select count(*) into v_left from vault.secrets where name like 'meta_pending:%' and id not in (select user_token_secret_id from public.oauth_pending_pages);
+    perform isolation_test.record('social', 'meta_pending_create', 'postgres', 'a refused call leaves no orphan token', v_left = 0, 'orphans=' || v_left);
   end;
 
   -- Server-only functions

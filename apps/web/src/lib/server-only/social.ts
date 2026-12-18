@@ -27,6 +27,11 @@ function socialProviderUnchecked(): SocialProvider {
       LINKEDIN_API_VERSION: process.env.LINKEDIN_API_VERSION,
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+      META_APP_ID: process.env.META_APP_ID,
+      META_APP_SECRET: process.env.META_APP_SECRET,
+      META_CONFIG_ID: process.env.META_CONFIG_ID,
+      META_CONFIG_ID_INSTAGRAM: process.env.META_CONFIG_ID_INSTAGRAM,
+      META_GRAPH_VERSION: process.env.META_GRAPH_VERSION,
     },
     { credentials: supabaseCredentialStore(createAdminClient()) },
   );

@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import {
+  SocialError,
+  checkMetaTokenHealth,
+  computeAppSecretProof,
+  facebookAdapter,
+  instagramAdapter,
+  listMetaInstagramAccounts,
+  listMetaPages,
+  type FetchLike,
+} from "../src";
+
+// Mocked Graph API only: nothing here talks to Meta.
+const CFG = { appId: "APP", appSecret: "SECRET", configId: "CFG-FB", graphVersion: "v27.0" };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function mockFetch(handler: (url: URL, init?: RequestInit) => Response | Promise<Response>) {
+  const urls: string[] = [];
+  const fn: FetchLike = async (url, init) => {
+    urls.push(url);
+    return handler(new URL(url), init);
+  };
+  return { fn, urls };
+}
+
+async function expectError(p: Promise<unknown>, code: string) {
+  try {
+    await p;
+    assert.fail("expected SocialError " + code);
+  } catch (e) {
+    assert.ok(e instanceof SocialError, "typed error, got " + String(e));
+    assert.equal(e.code, code);
+    return e;
+  }
+}
+
+let passed = 0;
+async function test(name: string, fn: () => Promise<void>) {
+  await fn();
+  passed++;
+  console.log("ok -", name);
+}
+
+async function main() {
+  await test("login address carries the app, config, return address and state", async () => {
+    const m = mockFetch(() => json({}));
+    const url = new URL(facebookAdapter({ ...CFG, fetch: m.fn }).connectUrl({ state: "ST", redirectUri: "https://app.example/api/social/callback" }));
+    assert.equal(url.origin + url.pathname, "https://www.facebook.com/v27.0/dialog/oauth");
+    assert.equal(url.searchParams.get("client_id"), "APP");
+    assert.equal(url.searchParams.get("config_id"), "CFG-FB");
+    assert.equal(url.searchParams.get("state"), "ST");
+    assert.equal(url.searchParams.get("redirect_uri"), "https://app.example/api/social/callback");
+    assert.ok(!url.toString().includes("SECRET"), "the app secret never goes in the browser address");
+  });
+
+  await test("the signed proof is the HMAC-SHA256 of the token with the app secret", async () => {
+    assert.equal(computeAppSecretProof("token", "secret"), createHmac("sha256", "secret").update("token").digest("hex"));
+    assert.notEqual(computeAppSecretProof("token", "secret"), computeAppSecretProof("token2", "secret"));
+  });
+
+  await test("connect: exchanges the code, then a long-lived token, checks permissions, returns a pending placeholder", async () => {
+    const m = mockFetch((url, init) => {
+      if (url.pathname.endsWith("/oauth/access_token")) {
+        const body = String(init?.body);
+        return json({ access_token: body.includes("fb_exchange_token") ? "LONG" : "SHORT" });
+      }
+      if (url.pathname.endsWith("/me/permissions")) {
+        assert.equal(url.searchParams.get("access_token"), "LONG");
+        return json({ data: ["pages_show_list", "pages_manage_posts", "pages_read_engagement"].map((permission) => ({ permission, status: "granted" })) });
+      }
+      return json({}, 404);
+    });
+    const r = await facebookAdapter({ ...CFG, fetch: m.fn }).connect({ code: "CODE", redirectUri: "https://app.example/api/social/callback" });
+    assert.equal(r.account.providerAccountId, "__pending__");
+    assert.equal(r.tokens.accessToken, "LONG");
+    assert.equal(r.tokens.expiresAt, null);
+  });
+
+  await test("connect: refuses to continue on a short-lived login when the long-lived exchange fails", async () => {
+    const m = mockFetch((url, init) => {
+      if (url.pathname.endsWith("/oauth/access_token")) {
+        return String(init?.body).includes("fb_exchange_token") ? json({ error: { code: 1 } }, 400) : json({ access_token: "SHORT" });
+      }
+      return json({}, 404);
+    });
+    await expectError(facebookAdapter({ ...CFG, fetch: m.fn }).connect({ code: "CODE", redirectUri: "https://app.example/cb" }), "PLATFORM_REJECTED");
+  });
+
+  await test("connect: a missing permission is rejected", async () => {
+    const m = mockFetch((url, init) => {
+      if (url.pathname.endsWith("/oauth/access_token")) return json({ access_token: String(init?.body).includes("fb_exchange_token") ? "LONG" : "SHORT" });
+      if (url.pathname.endsWith("/me/permissions")) return json({ data: [{ permission: "pages_show_list", status: "granted" }, { permission: "pages_manage_posts", status: "declined" }] });
+      return json({}, 404);
+    });
+    await expectError(facebookAdapter({ ...CFG, fetch: m.fn }).connect({ code: "CODE", redirectUri: "https://app.example/cb" }), "PLATFORM_REJECTED");
+  });
+
+  await test("errors never contain tokens, codes or the app secret", async () => {
+    const m = mockFetch(() => json({ error: { message: "bad token SHORT-SECRET-VALUE" } }, 400));
+    const e = await expectError(facebookAdapter({ ...CFG, fetch: m.fn }).connect({ code: "THE-CODE", redirectUri: "https://app.example/cb" }), "PLATFORM_REJECTED");
+    for (const secret of ["THE-CODE", "SECRET", "SHORT-SECRET-VALUE"]) assert.ok(!e.message.includes(secret), "message leaked " + secret);
+  });
+
+  await test("listPages: only Pages the login may create content on, and the proof is sent", async () => {
+    const m = mockFetch((url) => {
+      assert.equal(url.searchParams.get("appsecret_proof"), computeAppSecretProof("USER", "SECRET"));
+      return json({
+        data: [
+          { id: "1", name: "Can post", category: "Shop", access_token: "PT1", tasks: ["CREATE_CONTENT", "ANALYZE"] },
+          { id: "2", name: "Read only", access_token: "PT2", tasks: ["ANALYZE"] },
+          { id: "3", name: "No token", tasks: ["CREATE_CONTENT"] },
+        ],
+      });
+    });
+    const r = await listMetaPages({ fetch: m.fn, graphVersion: "v27.0", appSecret: "SECRET", userToken: "USER" });
+    assert.deepEqual(r.pages.map((p) => p.id), ["1"]);
+    assert.equal(r.pages[0]!.accessToken, "PT1");
+  });
+
+  await test("listPages: explains an empty account, and a Page list with nothing postable", async () => {
+    const none = await listMetaPages({ fetch: mockFetch(() => json({ data: [] })).fn, graphVersion: "v27.0", appSecret: "S", userToken: "U" });
+    assert.equal(none.reason, "no_pages");
+    const readOnly = await listMetaPages({ fetch: mockFetch(() => json({ data: [{ id: "1", name: "x", access_token: "T", tasks: ["ANALYZE"] }] })).fn, graphVersion: "v27.0", appSecret: "S", userToken: "U" });
+    assert.equal(readOnly.reason, "no_content_task");
+  });
+
+  await test("listPages: follows next pages, but only on Meta's own address", async () => {
+    let calls = 0;
+    const m = mockFetch((url) => {
+      calls++;
+      if (url.host !== "graph.facebook.com") assert.fail("a foreign address was fetched: " + url.host);
+      if (calls === 1) return json({ data: [{ id: "1", name: "A", access_token: "T1", tasks: ["CREATE_CONTENT"] }], paging: { next: "https://graph.facebook.com/v27.0/me/accounts?after=X" } });
+      if (calls === 2) return json({ data: [{ id: "2", name: "B", access_token: "T2", tasks: ["CREATE_CONTENT"] }], paging: { next: "https://evil.example/steal?token=1" } });
+      return json({ data: [] });
+    });
+    const r = await listMetaPages({ fetch: m.fn, graphVersion: "v27.0", appSecret: "S", userToken: "U" });
+    assert.deepEqual(r.pages.map((p) => p.id), ["1", "2"]);
+    assert.equal(calls, 2, "the foreign next link was not followed");
+  });
+
+  await test("listPages: an invalid login is AUTH_EXPIRED", async () => {
+    await expectError(listMetaPages({ fetch: mockFetch(() => json({ error: { code: 190 } }, 400)).fn, graphVersion: "v27.0", appSecret: "S", userToken: "U" }), "AUTH_EXPIRED");
+  });
+
+  await test("Instagram accounts: lists them and looks up a missing username", async () => {
+    const m = mockFetch((url) => {
+      if (url.pathname.endsWith("/me/assigned_instagram_accounts")) return json({ data: [{ id: "10", username: "brand" }, { id: "11" }] });
+      if (url.pathname.endsWith("/11")) return json({ id: "11", username: "other" });
+      return json({}, 404);
+    });
+    const r = await listMetaInstagramAccounts({ fetch: m.fn, graphVersion: "v27.0", appSecret: "S", systemUserToken: "U" });
+    assert.deepEqual(r.accounts, [{ id: "10", username: "brand" }, { id: "11", username: "other" }]);
+    const none = await listMetaInstagramAccounts({ fetch: mockFetch(() => json({ data: [] })).fn, graphVersion: "v27.0", appSecret: "S", systemUserToken: "U" });
+    assert.equal(none.reason, "no_accounts");
+  });
+
+  await test("health check: only documented invalid-token answers count as expired", async () => {
+    const base = { graphVersion: "v27.0", appId: "A", appSecret: "S", platform: "facebook" as const, accessToken: "T", providerAccountId: "1" };
+    assert.deepEqual(await checkMetaTokenHealth({ ...base, fetch: mockFetch(() => json({ data: { is_valid: true } })).fn }), { ok: true });
+    assert.deepEqual(await checkMetaTokenHealth({ ...base, fetch: mockFetch(() => json({ data: { is_valid: false } })).fn }), { ok: false, transient: false });
+    assert.deepEqual(await checkMetaTokenHealth({ ...base, fetch: mockFetch(() => json({ error: { code: 190 } }, 400)).fn }), { ok: false, transient: false });
+    // Outages and rate limits must never flag a working channel.
+    assert.deepEqual(await checkMetaTokenHealth({ ...base, fetch: mockFetch(() => json({}, 503)).fn }), { ok: false, transient: true });
+    assert.deepEqual(await checkMetaTokenHealth({ ...base, fetch: mockFetch(() => json({}, 429)).fn }), { ok: false, transient: true });
+    assert.deepEqual(await checkMetaTokenHealth({ ...base, fetch: (async () => { throw new Error("network down"); }) as FetchLike }), { ok: false, transient: true });
+  });
+
+  await test("the adapter check maps results to channel status and errors", async () => {
+    const ok = facebookAdapter({ ...CFG, fetch: mockFetch(() => json({ data: { is_valid: true } })).fn });
+    assert.equal(await ok.check!({ accessToken: "T", providerAccountId: "1" } as never), "active");
+    const bad = facebookAdapter({ ...CFG, fetch: mockFetch(() => json({ data: { is_valid: false } })).fn });
+    await expectError(bad.check!({ accessToken: "T", providerAccountId: "1" } as never), "AUTH_EXPIRED");
+    const down = instagramAdapter({ ...CFG, configId: "CFG-IG", fetch: mockFetch(() => json({}, 500)).fn });
+    await expectError(down.check!({ accessToken: "T", providerAccountId: "1" } as never), "PROVIDER_DOWN");
+  });
+
+  await test("publishing is not available yet and says so", async () => {
+    const e = await expectError(facebookAdapter({ ...CFG, fetch: mockFetch(() => json({})).fn }).publish({} as never), "PLATFORM_REJECTED");
+    assert.match(e.message, /coming soon/i);
+  });
+
+  console.log(`\n${passed} meta adapter tests passed`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
