@@ -7,48 +7,76 @@ import { ThisWeekStrip } from "@/components/dashboard/ThisWeekStrip";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
 import { ConnectedPlatforms } from "@/components/dashboard/ConnectedPlatforms";
 import { PipelineCards } from "@/components/dashboard/PipelineCards";
+import { emptyWeek, type DashboardData } from "@/lib/dashboard-data";
+import { sampleDashboard } from "@/lib/dashboard-sample";
 import Link from "next/link";
-import { Target, Plus } from "lucide-react";
-import type { ScheduledPost, SocialAccount } from "@growth-os/db";
+import { Sparkles, Target, Plus } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
+type Ctx = Awaited<ReturnType<typeof getAppContext>>;
+
+/** This brand's own numbers. `hasActivity` is false until something has been scheduled or published. */
+async function loadDashboard({ supabase, org, brand }: Ctx): Promise<{ data: DashboardData; hasActivity: boolean }> {
+  const week = emptyWeek();
+  const monthStart = `${week[0]!.key.slice(0, 7)}-01T00:00:00Z`;
+
+  const items = (columns: string, opts?: { count: "exact"; head: true }) => {
+    const q = supabase.from("content_items").select(columns, opts).eq("org_id", org.id);
+    return brand ? q.eq("brand_id", brand.id) : q;
+  };
+  const posts = (columns: string, opts?: { count: "exact"; head: true }) => {
+    const q = supabase.from("scheduled_posts").select(columns, opts).eq("org_id", org.id);
+    return brand ? q.eq("brand_id", brand.id) : q;
+  };
+  let analytics = supabase.from("post_analytics").select("engagement").eq("org_id", org.id);
+  let accounts = supabase.from("social_accounts").select("id, platform, status").eq("org_id", org.id);
+  if (brand) {
+    analytics = analytics.eq("brand_id", brand.id);
+    accounts = accounts.eq("brand_id", brand.id);
+  }
+
+  const [approved, pending, published, activity, upcoming, recent, engagement, connected] = await Promise.all([
+    items("id", { count: "exact", head: true }).eq("status", "approved"),
+    items("id", { count: "exact", head: true }).eq("status", "in_review"),
+    posts("id", { count: "exact", head: true }).eq("status", "published").gte("published_at", monthStart),
+    posts("id", { count: "exact", head: true }).in("status", ["scheduled", "published"]),
+    posts("caption, social_account_id, scheduled_for").in("status", ["scheduled", "published"]).gte("scheduled_for", `${week[0]!.key}T00:00:00Z`).lte("scheduled_for", `${week[6]!.key}T23:59:59Z`).order("scheduled_for"),
+    items("id, title, platform, status").order("updated_at", { ascending: false }).limit(4),
+    analytics,
+    accounts,
+  ]);
+
+  const rows = <T,>(res: { data: unknown }) => (res.data ?? []) as T[];
+  const channels = rows<{ id: string; platform: string; status: string }>(connected);
+  // "linkedin_page" is still LinkedIn here.
+  const family = (platform: string) => platform.split("_")[0]!;
+  const platformOf = new Map(channels.map((a) => [a.id, family(a.platform)]));
+
+  for (const p of rows<{ caption: string | null; social_account_id: string; scheduled_for: string }>(upcoming)) {
+    week.find((d) => d.key === p.scheduled_for.slice(0, 10))?.items.push({ title: p.caption || "Untitled post", platform: platformOf.get(p.social_account_id) ?? "linkedin" });
+  }
+
+  return {
+    hasActivity: (activity.count ?? 0) > 0,
+    data: {
+      approvedCount: approved.count ?? 0,
+      pendingReviewCount: pending.count ?? 0,
+      publishedThisMonth: published.count ?? 0,
+      totalEngagement: rows<{ engagement: number | null }>(engagement).reduce((sum, r) => sum + (r.engagement ?? 0), 0),
+      week,
+      recent: rows<{ id: string; title: string | null; platform: string; status: string }>(recent).map((r) => ({ ...r, title: r.title || "Untitled post" })),
+      live: [...new Set(channels.filter((a) => a.status === "active").map((a) => family(a.platform)))],
+    },
+  };
+}
+
 export default async function DashboardPage() {
   const ctx = await getAppContext();
-  const { supabase, org, brand } = ctx;
-
-  // 1. Fetch real posts for this org (and brand if selected)
-  let postsQuery = supabase
-    .from("scheduled_posts")
-    .select("*")
-    .eq("org_id", org.id);
-
-  if (brand) {
-    postsQuery = postsQuery.eq("brand_id", brand.id);
-  }
-
-  const { data: postsData } = await postsQuery.order("created_at", { ascending: false });
-  const posts = (postsData ?? []) as ScheduledPost[];
-
-  // 2. Fetch real social accounts
-  let accountsQuery = supabase
-    .from("social_accounts")
-    .select("*")
-    .eq("org_id", org.id);
-
-  if (brand) {
-    accountsQuery = accountsQuery.eq("brand_id", brand.id);
-  }
-
-  const { data: accountsData } = await accountsQuery.order("created_at", { ascending: true });
-  const accounts = (accountsData ?? []) as SocialAccount[];
-  const accountsById = new Map(accounts.map((a) => [a.id, a]));
-
-  // Calculate real counts from database
-  const scheduledCount = posts.filter((p) => p.status === "scheduled").length;
-  const publishedCount = posts.filter((p) => p.status === "published").length;
-  const failedCount = posts.filter((p) => p.status === "failed").length;
-  const draftCount = posts.filter((p) => p.status === "draft").length;
+  const { org, brand } = ctx;
+  const loaded = await loadDashboard(ctx);
+  const isSample = !loaded.hasActivity;
+  const data = isSample ? sampleDashboard() : loaded.data;
 
   return (
     <AppShell
@@ -61,30 +89,26 @@ export default async function DashboardPage() {
       userRole={ctx.role}
       features={ctx.features}
     >
-      {/* Page Header */}
       <PageHeader
         title="Welcome back to"
         serifWord="Growth OS"
-        subtitle={`Marketing operating system for ${org.name}. Unified content generation, cross-platform publishing, and performance loop.`}
+        subtitle={`${brand?.name || org.name} marketing on one system, end to end, one screen at a time.`}
         badge={
-          <Badge tone="green">
-            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-            <span>Workspace Active · {brand?.name || org.name}</span>
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="green">
+              <Sparkles className="w-3 h-3" />
+              <span>Growth OS</span>
+            </Badge>
+            {isSample && <Badge tone="orange">Sample data until your first post is scheduled</Badge>}
+          </div>
         }
         actions={
           <div className="flex items-center gap-2">
-            <Link
-              href="/strategy"
-              className="btn-ghost text-xs px-3.5 py-2 flex items-center gap-1.5"
-            >
+            <Link href="/strategy" className="btn-ghost text-xs px-3.5 py-2 flex items-center gap-1.5">
               <Target className="w-3.5 h-3.5 text-secondary" />
               <span>Generate Strategy</span>
             </Link>
-            <Link
-              href="/publishing/new"
-              className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5 shadow-sm"
-            >
+            <Link href="/publishing/new" className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5 shadow-sm">
               <Plus className="w-4 h-4" />
               <span>Create Post</span>
             </Link>
@@ -92,21 +116,15 @@ export default async function DashboardPage() {
         }
       />
 
-      {/* 4 Metric Tiles Row with Real Numbers */}
-      <DashboardMetrics
-        scheduledCount={scheduledCount}
-        publishedCount={publishedCount}
-        failedCount={failedCount}
-        draftCount={draftCount}
-      />
+      <div className="mt-6">
+        <DashboardMetrics data={data} />
+      </div>
 
-      {/* 2-Column Split: This Week Strip (Left) + Activity & Platforms (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-6 mt-6">
-        <ThisWeekStrip posts={posts} accountsById={accountsById} />
-
-        <div className="space-y-6">
-          <RecentActivity posts={posts} accountsById={accountsById} />
-          <ConnectedPlatforms accounts={accounts} />
+      <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-4 mt-4">
+        <ThisWeekStrip week={data.week} />
+        <div className="flex flex-col gap-4">
+          <RecentActivity rows={data.recent} />
+          <ConnectedPlatforms live={data.live} />
         </div>
       </div>
 

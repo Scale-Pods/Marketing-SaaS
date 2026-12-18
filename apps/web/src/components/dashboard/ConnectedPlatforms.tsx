@@ -1,90 +1,34 @@
 import React from "react";
 import Link from "next/link";
-import { Card } from "@/components/ui/Card";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
-import { Badge } from "@/components/ui/Badge";
-import { Share2, Plus } from "lucide-react";
-import type { SocialAccount } from "@growth-os/db";
+import { DASHBOARD_PLATFORMS } from "@/lib/dashboard-data";
 
-interface ConnectedPlatformsProps {
-  accounts: SocialAccount[];
-}
-
-export function ConnectedPlatforms({ accounts }: ConnectedPlatformsProps) {
+export function ConnectedPlatforms({ live }: { live: string[] }) {
+  // Anything else that is connected (X, say) is listed after the usual four.
+  const platforms = [...DASHBOARD_PLATFORMS, ...live.filter((p) => !(DASHBOARD_PLATFORMS as readonly string[]).includes(p))];
   return (
-    <Card className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-foreground">Connected channels</h2>
-        <Link
-          href="/settings/channels"
-          className="text-xs text-primary hover:underline"
-        >
+    <div className="panel p-5">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-sm font-medium text-foreground">Connected platforms</h2>
+        <Link href="/settings/channels" className="text-xs text-primary hover:underline">
           Manage
         </Link>
       </div>
-
-      {accounts.length === 0 ? (
-        <EmptyState
-          icon={<Share2 className="w-6 h-6" />}
-          title="No channels connected"
-          hint="Connect your first social channel to begin automated publishing."
-          action={
-            <Link
-              href="/settings/channels"
-              className="btn-primary text-xs px-3.5 py-2 inline-flex items-center gap-1.5 rounded-lg shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Connect channel</span>
-            </Link>
-          }
-        />
-      ) : (
-        <div className="space-y-2.5">
-          {accounts.map((account) => {
-            const isNeedsReconnect = account.status === "needs_reconnect";
-            const isActive = account.status === "active";
-
-            return (
-              <div
-                key={account.id}
-                className="panel p-3.5 hover:bg-fill-secondary transition-colors flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <PlatformBadge platform={account.platform} size="sm" />
-                  <div className="truncate">
-                    <div className="text-xs font-medium text-foreground truncate">
-                      {account.display_name}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground capitalize">
-                      {account.platform}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="shrink-0">
-                  {isActive && (
-                    <Badge tone="green" className="text-[10px] px-2 py-0.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                      Active
-                    </Badge>
-                  )}
-                  {isNeedsReconnect && (
-                    <Badge tone="orange" className="text-[10px] px-2 py-0.5">
-                      Needs reconnect
-                    </Badge>
-                  )}
-                  {!isActive && !isNeedsReconnect && (
-                    <Badge tone="grey" className="text-[10px] px-2 py-0.5">
-                      Disconnected
-                    </Badge>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </Card>
+      <div className="space-y-2.5">
+        {platforms.map((p) => (
+          <div key={p} className="flex items-center justify-between">
+            <PlatformBadge platform={p} size="sm" />
+            {live.includes(p) ? (
+              <span className="badge">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                Live
+              </span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground">Off</span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

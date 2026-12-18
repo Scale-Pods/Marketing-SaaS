@@ -1,50 +1,20 @@
 import React from "react";
 import { MetricTile } from "@/components/ui/MetricTile";
-import { CalendarDays, Send, AlertCircle, FileText } from "lucide-react";
+import { Clock, FileCheck, Send, Zap } from "lucide-react";
+import type { DashboardData } from "@/lib/dashboard-data";
 
-interface DashboardMetricsProps {
-  scheduledCount: number;
-  publishedCount: number;
-  failedCount: number;
-  draftCount: number;
-}
-
-export function DashboardMetrics({
-  scheduledCount,
-  publishedCount,
-  failedCount,
-  draftCount,
-}: DashboardMetricsProps) {
+export function DashboardMetrics({ data }: { data: DashboardData }) {
+  const tiles = [
+    { label: "Approved & ready", value: data.approvedCount, accent: "green", icon: <FileCheck /> },
+    { label: "Published this month", value: data.publishedThisMonth, accent: "blue", icon: <Send /> },
+    { label: "Total engagement", value: data.totalEngagement, accent: "blue", icon: <Zap /> },
+    { label: "Pending review", value: data.pendingReviewCount, accent: "orange", icon: <Clock /> },
+  ] as const;
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <MetricTile
-        label="Scheduled"
-        value={String(scheduledCount)}
-        subtext="In publishing queue"
-        accent="blue"
-        icon={<CalendarDays className="w-4 h-4" />}
-      />
-      <MetricTile
-        label="Published"
-        value={String(publishedCount)}
-        subtext="Active on channels"
-        accent="green"
-        icon={<Send className="w-4 h-4" />}
-      />
-      <MetricTile
-        label="Needs attention"
-        value={String(failedCount)}
-        subtext={failedCount > 0 ? "Failed dispatches" : "Zero delivery errors"}
-        accent="orange"
-        icon={<AlertCircle className="w-4 h-4" />}
-      />
-      <MetricTile
-        label="Drafts"
-        value={String(draftCount)}
-        subtext="Engagement: Available after publish"
-        accent="blue"
-        icon={<FileText className="w-4 h-4" />}
-      />
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {tiles.map((t) => (
+        <MetricTile key={t.label} label={t.label} value={t.value.toLocaleString("en-US")} accent={t.accent} icon={t.icon} />
+      ))}
     </div>
   );
 }
