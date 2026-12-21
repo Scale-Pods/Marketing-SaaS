@@ -70,6 +70,22 @@ async function main() {
       if (out.slides[0]?.mp4) writeFileSync(join(process.env.RENDER_TEST_OUT!, "slide-1.mp4"), out.slides[0].mp4);
     }
 
+    // the big number counts up while the slide plays, and ends exactly as written
+    {
+      const page = await pool.page(1080, 1350);
+      try {
+        const slide: CarouselSlide = { type: "stat", eyebrow: "Saved", value: "1,250+ hrs", label: "of manual work a year" };
+        await page.setContent(slideHtml(slide, theme, { width: 1080, height: 1350, index: 1, total: 3 }), { waitUntil: "load" });
+        const at = (s: number) => page.evaluate((t) => ((window as unknown as { __seek: (x: number) => void }).__seek(t), document.querySelector(".stat")!.textContent), s);
+        assert.equal(await at(0), "0+ hrs");
+        const middle = await at(0.7);
+        assert.ok(middle !== "0+ hrs" && middle !== "1,250+ hrs" && /^[\d,]+\+ hrs$/.test(middle!), `counting: ${middle}`);
+        assert.equal(await at(3.4), "1,250+ hrs");
+      } finally {
+        await pool.release(page);
+      }
+    }
+
     assert.equal(out.slides.length, 3);
     for (const s of out.slides) {
       const m = await sharp(s.png).metadata();

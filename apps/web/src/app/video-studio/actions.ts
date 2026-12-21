@@ -19,7 +19,7 @@ import {
   getVideoType,
   isVoice,
   ratePerSecond,
-  storyboardProblem,
+  arrangeShots, storyboardProblem,
   type VideoEstimate,
 } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
@@ -147,6 +147,8 @@ export const updateVideoStoryboardAction = withOrgAction(
           .array(z.object({ idx: z.number().int().min(0).max(MAX_SHOTS - 1), seconds: seconds.optional(), scene: z.string().max(900).optional(), onScreenText: z.string().max(ON_SCREEN_TEXT_MAX).optional() }).strict())
           .max(MAX_SHOTS)
           .optional(),
+        // The shots to keep, by number, first to last.
+        order: z.array(z.number().int().min(0).max(MAX_SHOTS - 1)).min(1).max(MAX_SHOTS).optional(),
         copy: z.object({ title: z.string().max(80).optional(), body: z.string().max(2200).optional(), hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]{1,60}$/u, "Hashtags start with # and have no spaces")).max(10).optional() }).strict().optional(),
         voiceover: z.boolean().optional(),
         voiceId: voiceId.optional(),
@@ -181,6 +183,11 @@ export const updateVideoStoryboardAction = withOrgAction(
         // A changed scene or length needs a new clip; changed words alone do not (they are added when the video is joined).
         ...(changedPicture && { status: "pending" as const, clip_path: null, error: null }),
       };
+    }
+    try {
+      shots = arrangeShots(shots, i.order);
+    } catch (e) {
+      throw new AppError("VALIDATION_ERROR", e instanceof Error ? e.message : "That order is not possible.", 400);
     }
     const problem = storyboardProblem(shots.map((s) => ({ seconds: s.seconds, prompt: s.scene, on_screen_text: s.on_screen_text })));
     if (problem) throw new AppError("VALIDATION_ERROR", problem, 400);

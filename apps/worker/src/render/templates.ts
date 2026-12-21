@@ -125,8 +125,19 @@ function script(duration: number): string {
     anims.push(el.animate(k,{duration:600,delay:150+i*160,fill:'both',easing:'cubic-bezier(.2,.7,.2,1)'})); i++;
   });
   anims.forEach(function(a){a.pause();});
+  var stat=document.querySelector('.stat'); var full=stat?stat.textContent:'';
+  var m=full.match(/^(\\D*?)(\\d[\\d,]*(?:\\.\\d+)?)(.*)$/);
+  function count(s){
+    if(!m) return;
+    var p=Math.min(1,Math.max(0,(s-0.3)/1.2));
+    if(p>=1){stat.textContent=full;return;}
+    var places=(m[2].split('.')[1]||'').length;
+    var v=(parseFloat(m[2].replace(/,/g,''))*(1-Math.pow(1-p,2))).toFixed(places);
+    if(m[2].indexOf(',')>-1) v=Number(v).toLocaleString('en-US',{minimumFractionDigits:places});
+    stat.textContent=m[1]+v+m[3];
+  }
   window.__duration=${duration};
-  window.__seek=function(s){var ms=Math.max(0,s*1000);anims.forEach(function(a){a.currentTime=ms;});};
+  window.__seek=function(s){var ms=Math.max(0,s*1000);anims.forEach(function(a){a.currentTime=ms;});count(s);};
   window.__seek(window.__duration);
 })();
 </script>`;

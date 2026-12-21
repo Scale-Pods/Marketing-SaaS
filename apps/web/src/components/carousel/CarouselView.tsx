@@ -147,7 +147,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
                   <p className="text-sm text-foreground">
                     {done}/{total} slides done
                   </p>
-                  {current.progress?.stage && <p className="text-xs font-medium text-primary">{current.progress.stage}</p>}
+                  {current.progress?.stage && <p className="text-xs font-medium text-primary">{current.progress.stage === "pdf" ? "Putting the PDF together" : "Drawing and animating the slides"}</p>}
                   <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-fill-tertiary" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Slides rendered">
                     <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.round((done / total) * 100)}%` }} />
                   </div>

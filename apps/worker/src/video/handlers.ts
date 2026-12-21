@@ -190,7 +190,7 @@ export function videoGenerateHandler(d: MediaDeps): Handler {
           }
           for (const [i, shot] of shots.entries()) {
             if (shot.status === "done") continue;
-            shots[i] = { ...shot, status: "generating", error: null };
+            shots[i] = { ...shot, status: "generating", error: null, started_at: new Date().toISOString() };
             await d.store.saveShots(v.id, job.org_id, shots);
             await report("clips");
             const before = spend.spentUsd();

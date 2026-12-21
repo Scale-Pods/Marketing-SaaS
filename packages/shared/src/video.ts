@@ -48,6 +48,26 @@ export function videoCostModel(engine: VideoEngine, resolution: VideoResolution)
 /** A flat charge for the music bed, and a small allowance for the spoken voiceover (token priced, a fraction of a cent). */
 export const MUSIC_COST_USD = 0.04;
 export const VOICEOVER_ALLOWANCE_USD = 0.02;
+/** Rough working times, for the estimates on screen only: one shot, and the final join. */
+export const SHOT_MAKE_SECONDS = 90;
+export const ASSEMBLY_MAKE_SECONDS = 45;
+
+/**
+ * The storyboard in a new order. `order` lists the shot numbers to keep, first to last; a shot left out is removed.
+ * Each shot keeps its own number, so a clip that was already made stays with its scene.
+ */
+export function arrangeShots<T extends { idx: number }>(shots: T[], order: number[] | undefined): T[] {
+  if (!order) return shots;
+  if (order.length === 0) throw new Error("A video needs at least one shot.");
+  const left = new Map(shots.map((s) => [s.idx, s]));
+  return order.map((idx) => {
+    const shot = left.get(idx);
+    if (!shot) throw new Error("That shot does not exist.");
+    left.delete(idx);
+    return shot;
+  });
+}
+
 /** A single video can never cost more than this in AI spend. Enforced by the server, not only the screen. */
 export const VIDEO_CEILING_USD = COST_CAPS.JOB_USD_VIDEO;
 /** Courtesy conversion for display only: every real charge is in USD. */
@@ -110,7 +130,7 @@ export function estimateVideo(a: {
     credits: usdToVideoCredits(totalUsd),
     inr: Math.round(totalUsd * USD_TO_INR * 100) / 100,
     overCeiling: round((a.alreadySpentUsd ?? 0) + totalUsd) > VIDEO_CEILING_USD,
-    minutes: Math.max(1, Math.ceil((todo.length * 90 + 45) / 60)),
+    minutes: Math.max(1, Math.ceil((todo.length * SHOT_MAKE_SECONDS + ASSEMBLY_MAKE_SECONDS) / 60)),
   };
 }
 

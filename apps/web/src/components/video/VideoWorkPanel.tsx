@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowRight, BookmarkCheck, Check, Clock, Download, Film, Music, RefreshCw, Save, Sparkles, Volume2 } from "lucide-react";
-import { ENGINE_LABEL, ON_SCREEN_TEXT_MAX, VOICES, shotProblem, type VideoEstimate } from "@growth-os/shared";
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookmarkCheck, Check, Clock, Download, Film, Music, RefreshCw, Save, Sparkles, Trash2, Volume2 } from "lucide-react";
+import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, shotProblem, type VideoEstimate } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -62,31 +62,68 @@ export function VideoWorkPanel({ video, signedUrls, access, onChanged }: Props) 
   );
 }
 
+/** The time now, moving once a second while something is being made. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** Longer than this with no worker picking the video up is worth saying out loud. */
+const QUIET_AFTER_SECONDS = 60;
+
 function ShotProgress({ video }: { video: VideoJob }) {
+  const now = useNow();
   const stage = video.progress?.stage;
   const stageLabel: Record<string, string> = { queued: "Waiting for a free worker", voiceover: "Recording the voiceover", music: "Composing the music", clips: "Making the shots", joining: "Joining the shots, logo and words" };
+  const since = (at: string | null | undefined) => (at ? Math.max(0, (now - new Date(at).getTime()) / 1000) : 0);
+  const waiting = !stage || stage === "queued";
+  const quiet = waiting && since(video.updated_at) > QUIET_AFTER_SECONDS;
+
+  // What is left: a full estimate for shots not started, the remainder for the one being made, then the join.
+  const leftForShots = video.shots.reduce((n, s) => {
+    if (s.status === "done") return n;
+    return n + (s.status === "generating" ? Math.max(10, SHOT_MAKE_SECONDS - since(s.started_at)) : SHOT_MAKE_SECONDS);
+  }, 0);
+  const minutesLeft = Math.max(1, Math.ceil((leftForShots + ASSEMBLY_MAKE_SECONDS) / 60));
+
   return (
     <Card className="space-y-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-semibold text-foreground">{stage ? (stageLabel[stage] ?? "Working") : "Working"}</span>
         <span className="text-muted-foreground">
-          {video.progress?.done ?? 0} of {video.progress?.total ?? video.shots.length} shots made · $ {video.cost_usd.toFixed(2)} spent so far
+          {video.progress?.done ?? 0} of {video.progress?.total ?? video.shots.length} shots made · $ {video.cost_usd.toFixed(2)} spent so far · about {minutesLeft} min left (estimate)
         </span>
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {video.shots.map((s) => (
-          <div key={s.idx} className="space-y-1 panel !p-3 text-xs">
-            <div className="flex justify-between">
-              <span className="font-medium text-foreground">Shot {s.idx + 1}</span>
-              <span className="text-muted-foreground">{SHOT_STATUS[s.status]}</span>
+        {video.shots.map((s, at) => {
+          const spent = since(s.started_at);
+          const width = s.status === "done" || s.status === "failed" ? 100 : s.status === "generating" ? Math.max(6, Math.min(95, (spent / SHOT_MAKE_SECONDS) * 100)) : 4;
+          const left = Math.ceil(SHOT_MAKE_SECONDS - spent);
+          return (
+            <div key={s.idx} className="space-y-1 panel !p-3 text-xs">
+              <div className="flex justify-between">
+                <span className="font-medium text-foreground">Shot {at + 1}</span>
+                <span className="text-muted-foreground">{SHOT_STATUS[s.status]}</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-fill-tertiary">
+                <div className={`h-full rounded-full transition-all ${s.status === "failed" ? "bg-destructive" : "bg-primary"}`} style={{ width: `${width}%` }} />
+              </div>
+              {s.status === "generating" && s.started_at && <p className="text-[11px] text-muted-foreground">{left > 5 ? `About ${left}s left` : "Taking a little longer than usual, still working"}</p>}
+              {s.status === "failed" && s.error && <p className="text-destructive">{s.error}</p>}
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-fill-tertiary">
-              <div className={`h-full rounded-full transition-all ${s.status === "failed" ? "bg-destructive" : "bg-primary"}`} style={{ width: s.status === "done" ? "100%" : s.status === "generating" ? "55%" : "4%" }} />
-            </div>
-            {s.status === "failed" && s.error && <p className="text-destructive">{s.error}</p>}
-          </div>
-        ))}
+          );
+        })}
       </div>
+      {quiet && (
+        <p role="status" className="panel !bg-primary/10 !p-3 text-xs text-foreground">
+          No worker has picked this up yet. Nothing has been charged. Check back in a few minutes.
+        </p>
+      )}
+      <p className="text-[11px] text-muted-foreground">You can close this: the video keeps being made.</p>
     </Card>
   );
 }
@@ -197,7 +234,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
       voiceId !== (video.voice_id ?? "Charon") ||
       voiceScript !== (video.voice_script ?? "") ||
       music !== video.music ||
-      shots.some((s, i) => s.scene !== video.shots[i]?.scene || s.seconds !== video.shots[i]?.seconds || s.onScreenText !== video.shots[i]?.on_screen_text),
+      shots.length !== video.shots.length ||
+      shots.some((s, i) => s.idx !== video.shots[i]?.idx || s.scene !== video.shots[i]?.scene || s.seconds !== video.shots[i]?.seconds || s.onScreenText !== video.shots[i]?.on_screen_text),
     [body, shots, voiceover, voiceId, voiceScript, music, video],
   );
   const problems = shots.map((s) => shotProblem(s.scene));
@@ -207,6 +245,17 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
   function updateShot(i: number, patch: Partial<(typeof shots)[number]>) {
     setShots((prev) => prev.map((s, at) => (at === i ? { ...s, ...patch } : s)));
   }
+
+  function moveShot(i: number, by: -1 | 1) {
+    setShots((prev) => {
+      const next = [...prev];
+      const [shot] = next.splice(i, 1);
+      next.splice(i + by, 0, shot!);
+      return next;
+    });
+  }
+
+  const removeShot = (i: number) => setShots((prev) => prev.filter((_, at) => at !== i));
 
   function save() {
     const bad = problems.findIndex(Boolean);
@@ -218,6 +267,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
       const res = await updateVideoStoryboardAction({
         videoJobId: video.id,
         shots,
+        order: shots.map((s) => s.idx),
         copy: { body },
         voiceover,
         voiceId,
@@ -295,13 +345,26 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         {shots.map((shot, i) => {
-          const made = video.shots[i]?.status === "done";
+          // Found by the shot's own number: after moving shots around, its position says nothing.
+          const saved = video.shots.find((s) => s.idx === shot.idx);
+          const made = saved?.status === "done";
           return (
             <div key={shot.idx} className="space-y-2.5 panel !p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   Shot {i + 1}
                   {made && <Badge tone="green">Made</Badge>}
+                </span>
+                <span className="ml-auto flex items-center">
+                  <button type="button" onClick={() => moveShot(i, -1)} disabled={!canEdit || i === 0} aria-label={`Move shot ${i + 1} earlier`} className="p-1.5 text-muted-foreground hover:text-primary disabled:opacity-25">
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button type="button" onClick={() => moveShot(i, 1)} disabled={!canEdit || i === shots.length - 1} aria-label={`Move shot ${i + 1} later`} className="p-1.5 text-muted-foreground hover:text-primary disabled:opacity-25">
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button type="button" onClick={() => removeShot(i)} disabled={!canEdit || shots.length === 1} aria-label={`Remove shot ${i + 1}`} title={made ? "Removing a made shot throws its clip away when you save" : "Remove shot"} className="p-1.5 text-muted-foreground hover:text-destructive disabled:opacity-25">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </span>
                 <select
                   aria-label={`Shot ${i + 1} length`}
@@ -336,7 +399,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
                 placeholder="On-screen text (optional)"
                 className={`${FIELD} min-h-[36px]`}
               />
-              {made && (shot.scene !== video.shots[i]?.scene || shot.seconds !== video.shots[i]?.seconds) && (
+              {made && (shot.scene !== saved?.scene || shot.seconds !== saved?.seconds) && (
                 <p className="text-[11px] text-muted-foreground">Changing the scene or length means this shot is made again.</p>
               )}
             </div>

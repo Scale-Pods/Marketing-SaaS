@@ -15,7 +15,7 @@ import {
   storyboardProblem,
   totalSeconds,
   videoCostModel,
-  MUSIC_COST_USD, VOICEOVER_ALLOWANCE_USD,
+  MUSIC_COST_USD, VOICEOVER_ALLOWANCE_USD, arrangeShots,
 } from "../src";
 
 // ---- prices and the estimate shown before spending --------------------------------------------------------------
@@ -110,6 +110,17 @@ assert.ok(isVoice("Charon") && !isVoice("Not-A-Voice"));
   assert.ok(p.prompt.includes(type.direction), "the type's direction is added word for word");
   assert.ok(p.prompt.includes("Colour grade:"), "the brand's grade is added");
   assert.equal(p.negative, type.avoid);
+}
+
+// reordering and removing shots: the order given is the order kept, and each shot keeps its own number
+{
+  const shots = [{ idx: 0, scene: "a" }, { idx: 1, scene: "b" }, { idx: 2, scene: "c" }];
+  assert.deepEqual(arrangeShots(shots, undefined), shots);
+  assert.deepEqual(arrangeShots(shots, [2, 0, 1]).map((s) => s.scene), ["c", "a", "b"]);
+  assert.deepEqual(arrangeShots(shots, [2, 0]).map((s) => s.idx), [2, 0], "a shot left out is removed, the others are not renumbered");
+  assert.throws(() => arrangeShots(shots, []), /at least one shot/);
+  assert.throws(() => arrangeShots(shots, [0, 0]), /does not exist/);
+  assert.throws(() => arrangeShots(shots, [0, 7]), /does not exist/);
 }
 
 process.stdout.write("✓ video shared tests PASSED\n");

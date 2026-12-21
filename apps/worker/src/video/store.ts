@@ -15,6 +15,8 @@ export interface VideoShotRow {
   clip_path?: string | null;
   cost_usd?: number | null;
   error?: string | null;
+  /** When the worker began making this shot, so the screen can show how long is left. */
+  started_at?: string | null;
 }
 
 export interface VideoRow {

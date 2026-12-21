@@ -674,6 +674,7 @@ export type VideoShot = {
   clip_path?: string | null;
   cost_usd?: number | null;
   error?: string | null;
+  started_at?: string | null;
 };
 
 export type VideoJob = {
