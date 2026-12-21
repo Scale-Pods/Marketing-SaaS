@@ -355,8 +355,75 @@ export function facebookAdapter(cfg: MetaConfig): PlatformAdapter {
       };
     },
 
-    async publish() {
-      throw socialError("PLATFORM_REJECTED", "Publishing to Facebook Pages is coming soon.");
+    async publish({ accessToken, providerAccountId, req }) {
+      const images = req.media.filter((m) => m.type === "image");
+      const videos = req.media.filter((m) => m.type === "video");
+      const other = req.media.filter((m) => m.type !== "image" && m.type !== "video");
+      if (other.length > 0 || videos.length > 1 || (videos.length > 0 && images.length > 0)) {
+        throw socialError("MEDIA_INVALID", "Facebook Pages support text, images, or a single video per post.");
+      }
+
+      const base = `https://graph.facebook.com/${cfg.graphVersion}/${providerAccountId}`;
+
+      if (videos.length === 1) {
+        const res = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/videos`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            file_url: videos[0]!.url,
+            description: req.caption,
+            access_token: accessToken,
+          }),
+        });
+        if (!res.ok || !res.data.id) {
+          throw socialError("PLATFORM_REJECTED", "Facebook did not accept the video post.");
+        }
+        return { providerPostId: res.data.id, url: `https://www.facebook.com/${res.data.id}` };
+      }
+
+      if (images.length === 1) {
+        const res = await metaGraphJson<{ id?: string; post_id?: string }>(cfg.fetch, `${base}/photos`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            url: images[0]!.url,
+            caption: req.caption,
+            access_token: accessToken,
+          }),
+        });
+        const id = res.data.post_id ?? res.data.id;
+        if (!res.ok || !id) {
+          throw socialError("PLATFORM_REJECTED", "Facebook did not accept the photo post.");
+        }
+        return { providerPostId: id, url: `https://www.facebook.com/${id}` };
+      }
+
+      const params = new URLSearchParams({ message: req.caption, access_token: accessToken });
+      if (images.length > 1) {
+        const attached: Array<{ media_fbid: string }> = [];
+        for (const img of images) {
+          const up = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/photos`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ url: img.url, published: "false", access_token: accessToken }),
+          });
+          if (!up.ok || !up.data.id) {
+            throw socialError("PLATFORM_REJECTED", "Facebook did not accept one of the images.");
+          }
+          attached.push({ media_fbid: up.data.id });
+        }
+        params.set("attached_media", JSON.stringify(attached));
+      }
+
+      const feedRes = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/feed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params,
+      });
+      if (!feedRes.ok || !feedRes.data.id) {
+        throw socialError("PLATFORM_REJECTED", "Facebook did not accept the post.");
+      }
+      return { providerPostId: feedRes.data.id, url: `https://www.facebook.com/${feedRes.data.id}` };
     },
 
     async check({ accessToken, providerAccountId }) {
@@ -418,8 +485,86 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
       };
     },
 
-    async publish() {
-      throw socialError("PLATFORM_REJECTED", "Publishing to Instagram is coming soon.");
+    async publish({ accessToken, providerAccountId, req }) {
+      if (req.media.length === 0) {
+        throw socialError("MEDIA_INVALID", "Instagram requires at least one image or video.");
+      }
+      if (req.media.some((m) => m.type !== "image" && m.type !== "video")) {
+        throw socialError("MEDIA_INVALID", "Instagram supports images and videos only.");
+      }
+      if (req.media.length > 10) {
+        throw socialError("MEDIA_INVALID", "Instagram carousels support up to 10 items.");
+      }
+
+      const base = `https://graph.facebook.com/${cfg.graphVersion}/${providerAccountId}`;
+
+      const waitForContainer = async (containerId: string) => {
+        for (let i = 0; i < 15; i++) {
+          const statusRes = await metaGraphJson<{ status_code?: string }>(
+            cfg.fetch,
+            `https://graph.facebook.com/${cfg.graphVersion}/${containerId}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`,
+          );
+          const code = statusRes.data.status_code;
+          if (code === "FINISHED") return;
+          if (code === "ERROR" || code === "EXPIRED") {
+            throw socialError("MEDIA_INVALID", "Instagram could not process the media.");
+          }
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        throw socialError("PROVIDER_DOWN", "Instagram media processing timed out.");
+      };
+
+      const createContainer = async (fields: Record<string, string>) => {
+        const res = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/media`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ ...fields, access_token: accessToken }),
+        });
+        if (!res.ok || !res.data.id) {
+          throw socialError("PLATFORM_REJECTED", "Instagram did not accept the media.");
+        }
+        return res.data.id;
+      };
+
+      let creationId: string;
+      const placement = typeof req.options.placement === "string" ? req.options.placement : undefined;
+
+      if (req.media.length === 1) {
+        const item = req.media[0]!;
+        const fields: Record<string, string> =
+          item.type === "video"
+            ? { video_url: item.url, media_type: placement === "story" ? "STORIES" : "REELS", caption: req.caption }
+            : { image_url: item.url, caption: req.caption, ...(placement === "story" ? { media_type: "STORIES" } : {}) };
+        creationId = await createContainer(fields);
+        await waitForContainer(creationId);
+      } else {
+        const childIds: string[] = [];
+        for (const item of req.media) {
+          const childId = await createContainer(
+            item.type === "video"
+              ? { video_url: item.url, media_type: "VIDEO", is_carousel_item: "true" }
+              : { image_url: item.url, is_carousel_item: "true" },
+          );
+          await waitForContainer(childId);
+          childIds.push(childId);
+        }
+        creationId = await createContainer({
+          media_type: "CAROUSEL",
+          children: childIds.join(","),
+          caption: req.caption,
+        });
+        await waitForContainer(creationId);
+      }
+
+      const pubRes = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/media_publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ creation_id: creationId, access_token: accessToken }),
+      });
+      if (!pubRes.ok || !pubRes.data.id) {
+        throw socialError("PLATFORM_REJECTED", "Instagram did not publish the post.");
+      }
+      return { providerPostId: pubRes.data.id, url: null };
     },
 
     async check({ accessToken, providerAccountId }) {
