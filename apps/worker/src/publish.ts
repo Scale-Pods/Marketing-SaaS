@@ -124,6 +124,8 @@ export async function publishPost(d: PublishDeps, postId: string): Promise<Publi
   } catch (e) {
     const err = e instanceof SocialError ? e : socialError("UNKNOWN");
     if (!(e instanceof SocialError)) log.error("unexpected provider error", { ...ctx, error: e instanceof Error ? e.message : String(e) });
+    // What the platform actually answered, for the log only.
+    if (err.detail) log.warn("provider refused the post", { ...ctx, code: err.code, detail: err.detail });
 
     if (err.code === "AUTH_EXPIRED") return fail(err.code, err.message, "needs_reconnect");
 

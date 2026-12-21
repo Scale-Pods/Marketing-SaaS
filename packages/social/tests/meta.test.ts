@@ -187,9 +187,93 @@ async function main() {
     await expectError(down.check!({ accessToken: "T", providerAccountId: "1" } as never), "PROVIDER_DOWN");
   });
 
-  await test("publishing is not available yet and says so", async () => {
-    const e = await expectError(facebookAdapter({ ...CFG, fetch: mockFetch(() => json({})).fn }).publish({} as never), "PLATFORM_REJECTED");
-    assert.match(e.message, /coming soon/i);
+  // ---- publishing ------------------------------------------------------------------------------------------
+  const post = (over: Record<string, unknown> = {}) => ({ accessToken: "PAGE", providerAccountId: "1", req: { caption: "hello", media: [], options: {}, ...over } }) as never;
+  const image = { type: "image", url: "https://cdn/i.jpg" };
+  const video = { type: "video", url: "https://cdn/v.mp4" };
+  const PROOF = computeAppSecretProof("PAGE", "SECRET");
+  const noWait = async () => {};
+  const facebook = (fetch: FetchLike) => facebookAdapter({ ...CFG, fetch, sleep: noWait });
+  const instagram = (fetch: FetchLike) => instagramAdapter({ ...CFG, configId: "CFG-IG", fetch, sleep: noWait });
+
+  function recorder(reply: (path: string, fields: URLSearchParams) => Response) {
+    const calls: { path: string; fields: URLSearchParams }[] = [];
+    const m = mockFetch((url, init) => {
+      const fields = init?.method === "POST" ? new URLSearchParams(String(init.body)) : url.searchParams;
+      calls.push({ path: url.pathname.replace("/v27.0/", ""), fields });
+      return reply(url.pathname.replace("/v27.0/", ""), fields);
+    });
+    return { fetch: m.fn, calls };
+  }
+
+  await test("Facebook: text, one photo, several photos and a video each go to the right place, signed", async () => {
+    let n = 0;
+    const r = recorder(() => json({ id: `ID${++n}` }));
+    assert.equal((await facebook(r.fetch).publish(post())).providerPostId, "ID1");
+    await facebook(r.fetch).publish(post({ media: [image] }));
+    await facebook(r.fetch).publish(post({ media: [image, image] }));
+    await facebook(r.fetch).publish(post({ media: [video] }));
+    assert.deepEqual(r.calls.map((c) => c.path), ["1/feed", "1/photos", "1/photos", "1/photos", "1/feed", "1/videos"]);
+    assert.ok(r.calls.every((c) => c.fields.get("appsecret_proof") === PROOF), "every call is signed");
+    assert.equal(r.calls[2]!.fields.get("published"), "false");
+    assert.match(r.calls[4]!.fields.get("attached_media")!, /ID3.*ID4/);
+  });
+
+  await test("Facebook: busy or broken is retried, a dead login asks to reconnect, a refusal is final", async () => {
+    const cases = [
+      [429, { code: 4 }, "RATE_LIMITED", true],
+      [400, { code: 32 }, "RATE_LIMITED", true],
+      [400, { code: 190 }, "AUTH_EXPIRED", false],
+      [400, { code: 100, message: "bad caption" }, "PLATFORM_REJECTED", false],
+      [403, { code: 200 }, "PLATFORM_REJECTED", false],
+    ] as const;
+    for (const [status, error, code, retryable] of cases) {
+      const e = await expectError(facebook(mockFetch(() => json({ error }, status)).fn).publish(post()), code);
+      assert.equal(e.retryable, retryable, code);
+      assert.match(e.detail!, new RegExp(`HTTP ${status}`), "the reason is kept for the log");
+    }
+    // before anything is visible, a server error is safe to try again
+    const early = await expectError(facebook(mockFetch(() => json({ error: { code: 2 } }, 500)).fn).publish(post({ media: [image, image] })), "PROVIDER_DOWN");
+    assert.equal(early.retryable, true);
+  });
+
+  await test("a post that may already be live is never sent twice", async () => {
+    const dropped = mockFetch(() => {
+      throw new Error("socket closed");
+    }).fn;
+    for (const reply of [dropped, mockFetch(() => json({ error: { code: 2 } }, 500)).fn, mockFetch(() => json({})).fn]) {
+      for (const over of [{}, { media: [image] }, { media: [video] }]) {
+        const e = await expectError(facebook(reply).publish(post(over)), "UNKNOWN");
+        assert.equal(e.retryable, false);
+      }
+    }
+    const atGoLive = mockFetch((url) => {
+      if (url.pathname.endsWith("/media_publish")) throw new Error("socket closed");
+      return json(url.pathname.endsWith("/media") ? { id: "C1" } : { status_code: "FINISHED" });
+    });
+    await expectError(instagram(atGoLive.fn).publish(post({ media: [image] })), "UNKNOWN");
+  });
+
+  await test("Instagram: waits minutes for a video, then publishes; every call is signed", async () => {
+    let checks = 0;
+    const r = recorder((path) => (path === "1/media" ? json({ id: "C1" }) : path === "1/media_publish" ? json({ id: "P1" }) : json({ status_code: ++checks < 40 ? "IN_PROGRESS" : "FINISHED" })));
+    assert.equal((await instagram(r.fetch).publish(post({ media: [video] }))).providerPostId, "P1");
+    assert.equal(checks, 40);
+    assert.equal(r.calls[0]!.fields.get("media_type"), "REELS");
+    assert.ok(r.calls.every((c) => c.fields.get("appsecret_proof") === PROOF));
+  });
+
+  await test("Instagram: processing that never ends is retried later; bad media is not", async () => {
+    let checks = 0;
+    const stuck = mockFetch((url) => json(url.pathname.endsWith("/media") ? { id: "C1" } : (checks++, { status_code: "IN_PROGRESS" })));
+    const e = await expectError(instagram(stuck.fn).publish(post({ media: [video] })), "PROVIDER_DOWN");
+    assert.equal(e.retryable, true);
+    assert.equal(checks, 72, "six minutes of five-second checks");
+    const broken = mockFetch((url) => json(url.pathname.endsWith("/media") ? { id: "C1" } : { status_code: "ERROR" }));
+    await expectError(instagram(broken.fn).publish(post({ media: [video] })), "MEDIA_INVALID");
+    await expectError(instagram(mockFetch(() => json({})).fn).publish(post()), "MEDIA_INVALID");
+    const busy = mockFetch(() => json({ error: { code: 4 } }, 429));
+    await expectError(instagram(busy.fn).publish(post({ media: [image] })), "RATE_LIMITED");
   });
 
   console.log(`\n${passed} meta adapter tests passed`);

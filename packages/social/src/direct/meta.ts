@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { socialError } from "../errors";
+import { socialError, type SocialError } from "../errors";
 import type { FetchLike, PlatformAdapter } from "./types";
 
 /**
@@ -20,6 +20,8 @@ export interface MetaConfig {
   configId: string;
   graphVersion: string;
   fetch: FetchLike;
+  /** Waiting between processing checks; tests pass their own. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface MetaPageCandidate {
@@ -276,6 +278,84 @@ function buildMetaLoginUrl(cfg: MetaConfig, state: string, redirectUri: string):
   return u.toString();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Publishing
+
+/** Meta's "slow down" codes: the call was turned away, so it is safe to make again later. */
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613]);
+/** Meta's "something went wrong on our side" codes. */
+const TRANSIENT_CODES = new Set([1, 2]);
+
+type GraphReply = Awaited<ReturnType<typeof metaGraphJson<{ id?: string; post_id?: string; status_code?: string }>>>;
+
+/** What a refused publishing call means: try again later, reconnect the channel, or tell the customer. */
+function publishError(res: GraphReply, what: string, appSecret: string): SocialError {
+  const code = res.data.error?.code ?? 0;
+  const detail = refusal(res, appSecret);
+  if (code === 190 || res.status === 401) return socialError("AUTH_EXPIRED", undefined, detail);
+  if (res.status === 429 || RATE_LIMIT_CODES.has(code)) return socialError("RATE_LIMITED", undefined, detail);
+  if (res.status >= 500 || TRANSIENT_CODES.has(code)) return socialError("PROVIDER_DOWN", undefined, detail);
+  if (res.status === 403 || code === 10 || (code >= 200 && code < 300)) {
+    return socialError("PLATFORM_REJECTED", `${what} Meta refused permission: reconnect the channel and accept every permission it asks for.`, detail);
+  }
+  return socialError("PLATFORM_REJECTED", what, detail);
+}
+
+/** The calls one post needs, all signed with the app secret proof. */
+function publisher(cfg: MetaConfig, accessToken: string) {
+  const base = `https://graph.facebook.com/${cfg.graphVersion}`;
+  const signed = { access_token: accessToken, appsecret_proof: computeAppSecretProof(accessToken, cfg.appSecret) };
+  const send = (path: string, fields: Record<string, string>) =>
+    metaGraphJson<{ id?: string; post_id?: string }>(cfg.fetch, `${base}/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...fields, ...signed }),
+    });
+
+  return {
+    /** A step nobody can see yet (an upload, a container): any failure that may pass is safe to retry. */
+    async prepare(path: string, fields: Record<string, string>, what: string): Promise<string> {
+      const res = await send(path, fields);
+      if (!res.ok) throw publishError(res, what, cfg.appSecret);
+      if (!res.data.id) throw socialError("PROVIDER_DOWN");
+      return res.data.id;
+    },
+
+    /**
+     * The step that puts the post online. When its outcome is unknown (the connection dropped, a server error, an
+     * answer with no id) the post may already be live, so it is never retried: UNKNOWN asks the customer to look.
+     */
+    async goLive(path: string, fields: Record<string, string>, what: string): Promise<{ id?: string; post_id?: string }> {
+      let res: Awaited<ReturnType<typeof send>>;
+      try {
+        res = await send(path, fields);
+      } catch {
+        throw socialError("UNKNOWN");
+      }
+      if (!res.ok) {
+        const code = res.data.error?.code ?? 0;
+        const turnedAway = res.status === 429 || RATE_LIMIT_CODES.has(code);
+        if (!turnedAway && (res.status >= 500 || TRANSIENT_CODES.has(code))) throw socialError("UNKNOWN", undefined, refusal(res, cfg.appSecret));
+        throw publishError(res, what, cfg.appSecret);
+      }
+      if (!res.data.id && !res.data.post_id) throw socialError("UNKNOWN");
+      return res.data;
+    },
+
+    async status(containerId: string): Promise<string | undefined> {
+      const url = new URL(`${base}/${containerId}`);
+      url.search = new URLSearchParams({ fields: "status_code", ...signed }).toString();
+      const res: GraphReply = await metaGraphJson<{ status_code?: string }>(cfg.fetch, url.toString());
+      if (!res.ok) throw publishError(res, "Instagram could not check the media.", cfg.appSecret);
+      return res.data.status_code;
+    },
+  };
+}
+
+/** Instagram processes pictures and video before they can be posted: six minutes in all for one post. */
+const IG_CHECK_EVERY_MS = 5_000;
+const IG_CHECKS_PER_POST = 72;
+
 export function facebookAdapter(cfg: MetaConfig): PlatformAdapter {
   return {
     platform: "facebook",
@@ -363,67 +443,29 @@ export function facebookAdapter(cfg: MetaConfig): PlatformAdapter {
         throw socialError("MEDIA_INVALID", "Facebook Pages support text, images, or a single video per post.");
       }
 
-      const base = `https://graph.facebook.com/${cfg.graphVersion}/${providerAccountId}`;
+      const meta = publisher(cfg, accessToken);
+      const page = providerAccountId;
+      const posted = (id: string) => ({ providerPostId: id, url: `https://www.facebook.com/${id}` });
 
       if (videos.length === 1) {
-        const res = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/videos`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            file_url: videos[0]!.url,
-            description: req.caption,
-            access_token: accessToken,
-          }),
-        });
-        if (!res.ok || !res.data.id) {
-          throw socialError("PLATFORM_REJECTED", "Facebook did not accept the video post.");
-        }
-        return { providerPostId: res.data.id, url: `https://www.facebook.com/${res.data.id}` };
+        const res = await meta.goLive(`${page}/videos`, { file_url: videos[0]!.url, description: req.caption }, "Facebook did not accept the video post.");
+        return posted((res.id ?? res.post_id)!);
       }
-
       if (images.length === 1) {
-        const res = await metaGraphJson<{ id?: string; post_id?: string }>(cfg.fetch, `${base}/photos`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            url: images[0]!.url,
-            caption: req.caption,
-            access_token: accessToken,
-          }),
-        });
-        const id = res.data.post_id ?? res.data.id;
-        if (!res.ok || !id) {
-          throw socialError("PLATFORM_REJECTED", "Facebook did not accept the photo post.");
-        }
-        return { providerPostId: id, url: `https://www.facebook.com/${id}` };
+        const res = await meta.goLive(`${page}/photos`, { url: images[0]!.url, caption: req.caption }, "Facebook did not accept the photo post.");
+        return posted((res.post_id ?? res.id)!);
       }
 
-      const params = new URLSearchParams({ message: req.caption, access_token: accessToken });
+      const fields: Record<string, string> = { message: req.caption };
       if (images.length > 1) {
         const attached: Array<{ media_fbid: string }> = [];
         for (const img of images) {
-          const up = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/photos`, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({ url: img.url, published: "false", access_token: accessToken }),
-          });
-          if (!up.ok || !up.data.id) {
-            throw socialError("PLATFORM_REJECTED", "Facebook did not accept one of the images.");
-          }
-          attached.push({ media_fbid: up.data.id });
+          attached.push({ media_fbid: await meta.prepare(`${page}/photos`, { url: img.url, published: "false" }, "Facebook did not accept one of the images.") });
         }
-        params.set("attached_media", JSON.stringify(attached));
+        fields.attached_media = JSON.stringify(attached);
       }
-
-      const feedRes = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/feed`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params,
-      });
-      if (!feedRes.ok || !feedRes.data.id) {
-        throw socialError("PLATFORM_REJECTED", "Facebook did not accept the post.");
-      }
-      return { providerPostId: feedRes.data.id, url: `https://www.facebook.com/${feedRes.data.id}` };
+      const res = await meta.goLive(`${page}/feed`, fields, "Facebook did not accept the post.");
+      return posted((res.id ?? res.post_id)!);
     },
 
     async check({ accessToken, providerAccountId }) {
@@ -496,75 +538,44 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
         throw socialError("MEDIA_INVALID", "Instagram carousels support up to 10 items.");
       }
 
-      const base = `https://graph.facebook.com/${cfg.graphVersion}/${providerAccountId}`;
+      const meta = publisher(cfg, accessToken);
+      const sleep = cfg.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      const account = providerAccountId;
+      let checks = 0;
 
-      const waitForContainer = async (containerId: string) => {
-        for (let i = 0; i < 15; i++) {
-          const statusRes = await metaGraphJson<{ status_code?: string }>(
-            cfg.fetch,
-            `https://graph.facebook.com/${cfg.graphVersion}/${containerId}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`,
-          );
-          const code = statusRes.data.status_code;
-          if (code === "FINISHED") return;
-          if (code === "ERROR" || code === "EXPIRED") {
-            throw socialError("MEDIA_INVALID", "Instagram could not process the media.");
-          }
-          await new Promise((r) => setTimeout(r, 2000));
+      const ready = async (containerId: string) => {
+        for (;;) {
+          const code = await meta.status(containerId);
+          if (code === "FINISHED") return containerId;
+          if (code === "ERROR" || code === "EXPIRED") throw socialError("MEDIA_INVALID", "Instagram could not process the media.");
+          if (++checks >= IG_CHECKS_PER_POST) throw socialError("PROVIDER_DOWN", "Instagram is still processing the media. We will try again shortly.");
+          await sleep(IG_CHECK_EVERY_MS);
         }
-        throw socialError("PROVIDER_DOWN", "Instagram media processing timed out.");
       };
-
-      const createContainer = async (fields: Record<string, string>) => {
-        const res = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/media`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ ...fields, access_token: accessToken }),
-        });
-        if (!res.ok || !res.data.id) {
-          throw socialError("PLATFORM_REJECTED", "Instagram did not accept the media.");
-        }
-        return res.data.id;
-      };
+      const container = async (fields: Record<string, string>) => ready(await meta.prepare(`${account}/media`, fields, "Instagram did not accept the media."));
 
       let creationId: string;
-      const placement = typeof req.options.placement === "string" ? req.options.placement : undefined;
+      const story = req.options.placement === "story";
 
       if (req.media.length === 1) {
         const item = req.media[0]!;
-        const fields: Record<string, string> =
+        creationId = await container(
           item.type === "video"
-            ? { video_url: item.url, media_type: placement === "story" ? "STORIES" : "REELS", caption: req.caption }
-            : { image_url: item.url, caption: req.caption, ...(placement === "story" ? { media_type: "STORIES" } : {}) };
-        creationId = await createContainer(fields);
-        await waitForContainer(creationId);
+            ? { video_url: item.url, media_type: story ? "STORIES" : "REELS", caption: req.caption }
+            : { image_url: item.url, caption: req.caption, ...(story ? { media_type: "STORIES" } : {}) },
+        );
       } else {
         const childIds: string[] = [];
         for (const item of req.media) {
-          const childId = await createContainer(
-            item.type === "video"
-              ? { video_url: item.url, media_type: "VIDEO", is_carousel_item: "true" }
-              : { image_url: item.url, is_carousel_item: "true" },
+          childIds.push(
+            await container(item.type === "video" ? { video_url: item.url, media_type: "VIDEO", is_carousel_item: "true" } : { image_url: item.url, is_carousel_item: "true" }),
           );
-          await waitForContainer(childId);
-          childIds.push(childId);
         }
-        creationId = await createContainer({
-          media_type: "CAROUSEL",
-          children: childIds.join(","),
-          caption: req.caption,
-        });
-        await waitForContainer(creationId);
+        creationId = await container({ media_type: "CAROUSEL", children: childIds.join(","), caption: req.caption });
       }
 
-      const pubRes = await metaGraphJson<{ id?: string }>(cfg.fetch, `${base}/media_publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ creation_id: creationId, access_token: accessToken }),
-      });
-      if (!pubRes.ok || !pubRes.data.id) {
-        throw socialError("PLATFORM_REJECTED", "Instagram did not publish the post.");
-      }
-      return { providerPostId: pubRes.data.id, url: null };
+      const res = await meta.goLive(`${account}/media_publish`, { creation_id: creationId }, "Instagram did not publish the post.");
+      return { providerPostId: (res.id ?? res.post_id)!, url: null };
     },
 
     async check({ accessToken, providerAccountId }) {
