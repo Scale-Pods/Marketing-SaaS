@@ -44,10 +44,15 @@ async function uploadError(res: Response) {
 
 /**
  * YouTube channel, through Google's OAuth and the YouTube Data API.
- * Uploads one video per post. A caption becomes the title (100 characters max); `options.description`,
- * `options.privacyStatus` (public | unlisted | private) and `options.madeForKids` are honoured.
+ * Uploads one video per post. The first line of the caption is the title (100 characters max) and the whole caption
+ * the description, unless `options.description` gives one; `options.privacyStatus` (public | unlisted | private) and
+ * `options.madeForKids` are honoured.
  * Note: a Google project that has not passed YouTube's API audit can only upload private videos.
  */
+/** YouTube refuses angle brackets in a title or description, and more than 5,000 bytes of description. */
+const plain = (text: string) => text.replace(/[<>]/g, "");
+const withinBytes = (text: string, max: number) => new TextDecoder().decode(new TextEncoder().encode(text).slice(0, max)).replace(/\uFFFD+$/, "");
+
 export function youtubeAdapter(cfg: YouTubeConfig): PlatformAdapter {
   function toTokens(d: TokenResponse): TokenSet {
     if (!d.access_token) throw socialError("PROVIDER_DOWN");
@@ -112,8 +117,8 @@ export function youtubeAdapter(cfg: YouTubeConfig): PlatformAdapter {
       const privacy = typeof req.options.privacyStatus === "string" && PRIVACY.has(req.options.privacyStatus) ? req.options.privacyStatus : "public";
       const metadata = {
         snippet: {
-          title: (req.caption.split("\n")[0] ?? "").trim().slice(0, 100) || "Untitled",
-          description: typeof req.options.description === "string" ? req.options.description.slice(0, 5000) : "",
+          title: plain(req.caption.split("\n")[0] ?? "").trim().slice(0, 100) || "Untitled",
+          description: withinBytes(plain(typeof req.options.description === "string" ? req.options.description : req.caption), 5000),
           categoryId: "22",
         },
         status: { privacyStatus: privacy, selfDeclaredMadeForKids: req.options.madeForKids === true },

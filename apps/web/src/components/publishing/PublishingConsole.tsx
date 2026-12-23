@@ -30,6 +30,9 @@ export interface PublishingPostItem extends ScheduledPost {
   error?: string | null;
 }
 
+/** Chosen in the composer; only Instagram has Stories. */
+const isStory = (post: PublishingPostItem) => (post.platform_options as { placement?: unknown } | null)?.placement === "story";
+
 /** Content that can be published now and has nothing on the schedule yet. */
 export interface ReadyItem {
   id: string;
@@ -251,7 +254,10 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                         {post.account?.display_name || "Channel"}
                       </span>
                     </div>
-                    <StatusBadge status={post.status} />
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {isStory(post) && <Badge tone="blue">Story</Badge>}
+                      <StatusBadge status={post.status} />
+                    </span>
                   </div>
 
                   {/* Image Placeholder */}
@@ -323,7 +329,10 @@ export function PublishingConsole({ posts, ready, approvalRequired, openPost = n
                 </div>
               </div>
 
-              <StatusBadge status={selectedPost.status} />
+              <span className="flex items-center gap-1.5">
+                {isStory(selectedPost) && <Badge tone="blue">Story</Badge>}
+                <StatusBadge status={selectedPost.status} />
+              </span>
             </div>
 
             {/* Error Message if failed */}

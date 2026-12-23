@@ -7,7 +7,8 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { createManualContentAction, postNowAction, savePostsAction } from "@/app/publishing/actions";
-import { PLATFORM_LIMITS, UPLOAD_RULES, checkPost, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
+import { PLATFORM_LIMITS, UPLOAD_RULES, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
+import { PostPreview } from "@/components/composer/PostPreview";
 import type { SocialAccount } from "@growth-os/db";
 
 /** An existing content item being published: what will be sent, and whether it may be sent yet. */
@@ -88,6 +89,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [uploading, setUploading] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
+  const [story, setStory] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pickKind = useRef<(typeof PICKERS)[number]>(PICKERS[0]);
 
@@ -109,10 +111,13 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
   const kinds = media.map((m) => m.kind);
 
   const selected = accounts.filter((a) => selectedIds.includes(a.id));
+  // Feed or Story is chosen when publishing, so it is not offered on a post that still has to be reviewed.
+  const offerStory = !reviewFirst && selected.some((a) => a.platform === "instagram");
+  const options: Record<string, string> = offerStory && story ? { placement: "story" } : {};
   const checks = selected.map((account) => {
     const platform = account.platform as PlatformKey;
     const rule = PLATFORM_LIMITS[platform];
-    return { account, max: rule?.captionMax ?? 0, check: checkPost(platform, caption, kinds) };
+    return { account, max: rule?.captionMax ?? 0, check: validatePostContent(platform, caption, kinds, options) };
   });
   const allFit = checks.every((c) => c.check.ok);
   const hasContent = caption.trim().length > 0 || media.length > 0;
@@ -163,6 +168,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
         brandId,
         accountIds: selectedIds,
         ...(item ? { contentItemId: item.id } : { caption: typedText, media: uploads.map((u) => ({ asset_id: u.assetId })) }),
+        platformOptions: options,
         mode: mode === "schedule" ? "schedule" : "draft",
         ...(mode === "schedule" ? { scheduledFor: new Date(when).toISOString() } : {}),
       });
@@ -388,6 +394,29 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
             </>
           )}
 
+          {offerStory && (
+            <div className="space-y-2 pt-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">On Instagram, post it as</span>
+                {[
+                  { value: false, label: "Post or Reel" },
+                  { value: true, label: "Story" },
+                ].map((choice) => (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    aria-pressed={story === choice.value}
+                    onClick={() => setStory(choice.value)}
+                    className={`btn-ghost min-h-[36px] !px-3 text-xs ${story === choice.value ? "ring-1 ring-primary/60 !bg-primary/10" : ""}`}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+              {story && <p className="text-[11px] text-muted-foreground">A Story shows only the picture or video. The post text does not appear on it. A tall 9:16 file works best.</p>}
+            </div>
+          )}
+
           {checks.length > 0 && (
             <div className="panel space-y-2 !p-3">
               <ul className="flex flex-wrap gap-2">
@@ -501,28 +530,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
         {selected.length === 0 ? (
           <p className="card p-8 text-center text-xs text-muted-foreground">Select a channel to preview your post.</p>
         ) : (
-          selected.map((account) => (
-            <div key={account.id} className="card space-y-3 p-5">
-              <div className="flex items-center gap-2.5 pb-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{brandName.slice(0, 2).toUpperCase()}</span>
-                <span className="text-xs font-semibold text-foreground">{account.display_name}</span>
-                <PlatformBadge platform={account.platform} size="sm" />
-              </div>
-              <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">{caption || <span className="italic text-muted-foreground/60">Your text appears here.</span>}</p>
-              {media[0] && (
-                <div className="panel relative overflow-hidden">
-                  {media[0].kind === "image" && media[0].url ? (
-                    <img src={media[0].url} alt="First attached file" className="max-h-80 w-full object-cover" />
-                  ) : media[0].kind === "video" && media[0].url ? (
-                    <video src={media[0].url} controls className="max-h-80 w-full" />
-                  ) : (
-                    <p className="p-6 text-center text-xs text-muted-foreground">{media[0].kind === "pdf" ? "PDF document" : "Preview unavailable"}</p>
-                  )}
-                  {media.length > 1 && <span className="absolute bottom-2 right-2 rounded-full bg-background/85 px-2.5 py-1 text-[11px] font-semibold text-foreground">+{media.length - 1} more</span>}
-                </div>
-              )}
-            </div>
-          ))
+          selected.map((account) => <PostPreview key={account.id} account={account} brandName={brandName} caption={caption} media={media} story={Boolean(options.placement)} />)
         )}
       </div>
     </div>

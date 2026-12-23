@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SocialError } from "@growth-os/social";
 import { supabasePublishStore } from "../src/publish-store";
@@ -30,6 +32,50 @@ function post(over: Partial<PostRecord>): PostRecord {
 
 const refused = (p: Promise<unknown>) => assert.rejects(p, (e: unknown) => e instanceof SocialError && e.code === "MEDIA_INVALID");
 
+/** Instagram takes only JPEG and X only pictures up to 5 MB: a copy is made for them, the original stays as it was. */
+async function pictures() {
+  const see = { width: 64, height: 64, channels: 4 as const, background: { r: 0, g: 0, b: 0, alpha: 0 } };
+  const png = await sharp({ create: see }).png().toBuffer();
+  const noise = await sharp(randomBytes(1600 * 1600 * 3), { raw: { width: 1600, height: 1600, channels: 3 } }).png().toBuffer();
+  assert.ok(noise.length > 5 * 1024 * 1024, "the test picture really is over 5 MB");
+  const files = new Map<string, Buffer>([["org/org-1/clear.png", png], ["org/org-1/huge.png", noise], ["org/org-1/broken.png", Buffer.from("not a picture")]]);
+  const read: string[] = [];
+  const written: { path: string; body: Buffer; type: string }[] = [];
+  const store = supabasePublishStore(fakeDb([]), {
+    get: async (path) => (read.push(path), files.get(path)!),
+    put: async (path, body, type) => void written.push({ path, body, type }),
+    signedGet: async (path) => `https://files.test/${path}`,
+  });
+  const from = (path: string, kind = "image") => post({ content_item_id: "c1", media: [{ path, kind }] });
+
+  const ig = await store.mediaFor(from("org/org-1/clear.png"), "instagram");
+  assert.deepEqual(ig, [{ url: "https://files.test/org/org-1/clear.png.publish.jpg", type: "image" }]);
+  assert.equal(written[0]!.type, "image/jpeg");
+  assert.equal((await sharp(written[0]!.body).metadata()).format, "jpeg");
+  const corner = await sharp(written[0]!.body).raw().toBuffer();
+  assert.ok(corner[0]! > 240, "see-through areas become white, not black");
+
+  // nothing to do: a JPEG for Instagram, a PNG for a platform that takes it, a small PNG for X, a video
+  read.length = 0;
+  written.length = 0;
+  await store.mediaFor(from("org/org-1/photo.jpg"), "instagram");
+  await store.mediaFor(from("org/org-1/clear.png"), "facebook");
+  await store.mediaFor(from("org/org-1/v.mp4", "video"), "instagram");
+  assert.deepEqual(read, []);
+  const small = await store.mediaFor(from("org/org-1/clear.png"), "x");
+  assert.equal(small[0]!.url, "https://files.test/org/org-1/clear.png");
+  assert.deepEqual(written, []);
+
+  const big = await store.mediaFor(from("org/org-1/huge.png"), "x");
+  assert.equal(big[0]!.url, "https://files.test/org/org-1/huge.png.publish.jpg");
+  assert.ok(written[0]!.body.length <= 5 * 1024 * 1024);
+
+  await refused(store.mediaFor(from("org/org-1/broken.png"), "instagram"));
+  read.length = 0;
+  await refused(store.mediaFor(from("org/org-2/secret.png"), "instagram"));
+  assert.deepEqual(read, [], "another workspace's file is never opened");
+}
+
 async function main() {
   const store = supabasePublishStore(fakeDb([{ id: "m1", org_id: "org-1", path: "org/org-1/up.png", kind: "post-image" }]), objects);
 
@@ -58,6 +104,7 @@ async function main() {
   await refused(store.mediaFor(post({ media: [{ asset_id: "missing" }] })));
 
   assert.deepEqual(await store.mediaFor(post({})), [], "no media is fine");
+  await pictures();
   process.stdout.write("publish media tests passed\n");
 }
 

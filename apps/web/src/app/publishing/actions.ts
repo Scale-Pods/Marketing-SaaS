@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, PLATFORM_LIMITS, checkPost, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
+import { AppError, PLATFORM_LIMITS, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
 import type { Json, ScheduledPost } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
@@ -108,11 +108,13 @@ export const savePostsAction = withOrgAction({ ...OPTS, input: saveInput }, asyn
     const content = i.contentItemId ? await contentForPost(ctx, i.contentItemId, i.brandId) : { caption: i.caption, kinds: await mediaKinds(ctx, i.media) };
     for (const a of accounts) {
       if (a.status !== "active") throw new AppError("VALIDATION_ERROR", "A selected channel needs to be reconnected first.", 400);
-      const check = checkPost(a.platform as PlatformKey, content.caption, content.kinds);
+      const check = validatePostContent(a.platform as PlatformKey, content.caption, content.kinds, i.platformOptions);
       if (!check.ok) throw new AppError("VALIDATION_ERROR", check.message, 400);
     }
   }
 
+  // "Story" only concerns Instagram, and is the one choice the database keeps on a post made from content.
+  const { placement, ...otherOptions } = i.platformOptions;
   const rows = accounts.map((a) => ({
     org_id: ctx.orgId,
     brand_id: i.brandId,
@@ -120,7 +122,7 @@ export const savePostsAction = withOrgAction({ ...OPTS, input: saveInput }, asyn
     content_item_id: i.contentItemId ?? null,
     caption: i.contentItemId ? "" : i.caption,
     media: i.contentItemId ? [] : (i.media as unknown as Json[]),
-    platform_options: i.contentItemId ? {} : i.platformOptions,
+    platform_options: { ...(i.contentItemId ? {} : otherOptions), ...(a.platform === "instagram" && placement === "story" ? { placement } : {}) },
     status: i.mode === "schedule" ? ("scheduled" as const) : ("draft" as const),
     scheduled_for: i.mode === "schedule" ? i.scheduledFor! : null,
     created_by: ctx.user.id,
@@ -181,7 +183,7 @@ export const updatePostAction = withOrgAction({ ...OPTS, input: updateInput }, a
     patch.scheduled_for = null;
   }
   if (Object.keys(patch).length === 0) throw new AppError("VALIDATION_ERROR", "Nothing to change.", 400);
-  if (i.mode === "schedule") await assertPostable(ctx, i.id, { caption: i.caption, media: i.media });
+  if (i.mode === "schedule") await assertPostable(ctx, i.id, { caption: i.caption, media: i.media, platformOptions: i.platformOptions });
 
   const { data, error } = await ctx.supabase.from("scheduled_posts").update(patch).eq("id", i.id).eq("org_id", ctx.orgId).select("id");
   if (error) throw dbFailure(ctx, "post change failed", error);
@@ -214,10 +216,10 @@ export const reschedulePostAction = withOrgAction({ ...OPTS, input: rescheduleIn
  * Before an existing post is put on the schedule or sent: it must still be waiting, its channel must work, and what
  * will be posted must fit the platform. `change` holds new text or files that are about to be saved with it.
  */
-async function assertPostable(ctx: OrgContext, id: string, change: { caption?: string; media?: { asset_id: string }[] } = {}) {
+async function assertPostable(ctx: OrgContext, id: string, change: { caption?: string; media?: { asset_id: string }[]; platformOptions?: Record<string, unknown> } = {}) {
   const { data: post, error } = await ctx.supabase
     .from("scheduled_posts")
-    .select("id, status, caption, media, social_account_id, content_item_id, brand_id")
+    .select("id, status, caption, media, platform_options, social_account_id, content_item_id, brand_id")
     .eq("id", id)
     .eq("org_id", ctx.orgId)
     .maybeSingle();
@@ -239,7 +241,8 @@ async function assertPostable(ctx: OrgContext, id: string, change: { caption?: s
         caption: change.caption ?? post.caption,
         kinds: await mediaKinds(ctx, change.media ?? ((Array.isArray(post.media) ? post.media : []) as { asset_id: string }[])),
       };
-  const check = checkPost(account.platform as PlatformKey, content.caption, content.kinds);
+  const options = change.platformOptions ?? (post.platform_options as Record<string, unknown> | null) ?? {};
+  const check = validatePostContent(account.platform as PlatformKey, content.caption, content.kinds, options);
   if (!check.ok) throw new AppError("VALIDATION_ERROR", check.message, 400);
 }
 

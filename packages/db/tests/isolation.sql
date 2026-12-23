@@ -2640,6 +2640,11 @@ begin
   select caption, platform_options into v_caption, v_opts from public.scheduled_posts where id = v_post;
   perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'a scheduled post cannot be reworded or given extra text',
     v_caption like 'approved words%' and v_opts = '{}'::jsonb, coalesce(v_caption, '-') || ' ' || coalesce(v_opts::text, '-'));
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set platform_options = ''{"placement":"story","first_comment":"unreviewed"}'' where id = %L', v_post));
+  select platform_options into v_opts from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'the Instagram Story choice is kept, and nothing else with it',
+    v_opts = '{"placement":"story"}'::jsonb, coalesce(v_opts::text, '-'));
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set platform_options = ''{}'' where id = %L', v_post));
   select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set content_item_id = null where id = %L', v_post));
   perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'nor detached from what was approved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
   select status into v_item_status from public.content_items where id = i1;

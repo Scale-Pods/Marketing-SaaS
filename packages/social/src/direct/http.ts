@@ -21,6 +21,24 @@ export async function send(fetchFn: FetchLike, url: string, init?: RequestInit):
   }
 }
 
+/**
+ * The one call that puts a post online. When its outcome is unknown (the connection dropped, a server error) the post
+ * may already be live, so it is never retried: UNKNOWN asks the customer to look.
+ */
+export async function goLive(fetchFn: FetchLike, url: string, init: RequestInit, what: string): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetchFn(url, init);
+  } catch {
+    throw socialError("UNKNOWN");
+  }
+  if (res.status >= 500) throw socialError("UNKNOWN");
+  if (!res.ok) throw errorForStatus(res.status, what);
+  return res;
+}
+
+export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export async function sendJson<T>(fetchFn: FetchLike, url: string, init: RequestInit, what: string): Promise<T> {
   const res = await send(fetchFn, url, init);
   if (!res.ok) throw errorForStatus(res.status, what);

@@ -137,11 +137,68 @@ async function main() {
     assert.ok(m.calls.some((c) => c.url === "https://upload.li/u1" && c.method === "PUT"));
   });
 
-  await test("LinkedIn video is refused with a clear, non-retryable message", async () => {
+  /** LinkedIn as our code sees it, with a video and a PDF to upload. */
+  const linkedinUploads = (status: (asked: number) => Response, over: (c: Call) => Response | undefined = () => undefined) => {
+    let asked = 0;
+    const m = mockFetch((c) => {
+      const own = over(c);
+      if (own) return own;
+      if (c.url.startsWith("https://cdn/")) return new Response(new Uint8Array([1, 2, 3, 4, 5, 6]), { status: 200 });
+      if (c.url.includes("videos?action=initializeUpload")) {
+        return json({ value: { video: "urn:li:video:5", uploadToken: "tok", uploadInstructions: [{ uploadUrl: "https://up.li/1", firstByte: 0, lastByte: 3 }, { uploadUrl: "https://up.li/2", firstByte: 4, lastByte: 5 }] } });
+      }
+      if (c.url.includes("documents?action=initializeUpload")) return json({ value: { uploadUrl: "https://up.li/doc", document: "urn:li:document:8" } });
+      if (c.url === "https://up.li/1") return new Response(null, { status: 200, headers: { etag: "part-1" } });
+      if (c.url === "https://up.li/2") return new Response(null, { status: 200, headers: { etag: "part-2" } });
+      if (c.url === "https://up.li/doc") return new Response(null, { status: 201 });
+      if (c.method === "GET" && c.url.includes("/rest/")) return status(++asked);
+      return new Response(null, { status: 201, headers: { "x-restli-id": "urn:li:share:7" } });
+    });
+    const waits: number[] = [];
+    const adapter = linkedinAdapter({ clientId: "a", clientSecret: "b", apiVersion: "202611", fetch: m.fn, now, sleep: async (ms) => void waits.push(ms) });
+    const publish = (type: "video" | "pdf", caption = "Quarterly report\nmore text") =>
+      adapter.publish({ accessToken: "ACCESS-1", providerAccountId: "me", req: req({ caption, media: [{ url: `https://cdn/f.${type}`, type }] }) });
+    const posted = () => m.calls.filter((c) => c.url === "https://api.linkedin.com/rest/posts");
+    return { publish, calls: m.calls, posted, waits };
+  };
+  const ready = (asked: number) => json({ status: asked < 2 ? "PROCESSING" : "AVAILABLE" });
+
+  await test("LinkedIn video: uploaded in the pieces LinkedIn asks for, posted once it is ready", async () => {
+    const li = linkedinUploads(ready);
+    await li.publish("video");
+    const finalize = li.calls.find((c) => c.url.includes("finalizeUpload"))!;
+    assert.deepEqual(JSON.parse(String(finalize.body)), { finalizeUploadRequest: { video: "urn:li:video:5", uploadToken: "tok", uploadedPartIds: ["part-1", "part-2"] } });
+    assert.deepEqual(li.waits, [5000]);
+    assert.ok(li.calls.some((c) => c.method === "GET" && c.url === "https://api.linkedin.com/rest/videos/urn%3Ali%3Avideo%3A5"));
+    assert.deepEqual(JSON.parse(String(li.posted()[0]!.body)).content, { media: { id: "urn:li:video:5" } });
+  });
+
+  await test("LinkedIn PDF: uploaded with the login, titled from the first line of the post", async () => {
+    const li = linkedinUploads(ready);
+    await li.publish("pdf");
+    assert.equal(li.calls.find((c) => c.url === "https://up.li/doc")!.headers["authorization"], "Bearer ACCESS-1");
+    assert.deepEqual(JSON.parse(String(li.posted()[0]!.body)).content, { media: { id: "urn:li:document:8", title: "Quarterly report" } });
+    const untitled = linkedinUploads(ready);
+    await untitled.publish("pdf", "");
+    assert.equal(JSON.parse(String(untitled.posted()[0]!.body)).content.media.title, "Document");
+  });
+
+  await test("LinkedIn: a failed or unfinished upload is never posted; a status we may not read does not block", async () => {
+    const broken = linkedinUploads(() => json({ status: "PROCESSING_FAILED" }));
+    await expectError(broken.publish("video"), "MEDIA_INVALID", false);
+    assert.equal(broken.posted().length, 0);
+    const slow = linkedinUploads(() => json({ status: "PROCESSING" }));
+    await expectError(slow.publish("video"), "PROVIDER_DOWN", true);
+    assert.equal(slow.posted().length, 0);
+    const hidden = linkedinUploads(() => new Response("{}", { status: 403 }));
+    await hidden.publish("pdf");
+    assert.equal(hidden.posted().length, 1);
+  });
+
+  await test("LinkedIn takes a video or a PDF on its own", async () => {
     const { provider, store } = direct(mockFetch(() => json({})).fn);
     store.rows.set("sa-1", creds());
-    const e = await expectError(provider.publish(req({ media: [{ url: "https://cdn/v.mp4", type: "video" }] })), "MEDIA_INVALID", false);
-    assert.match(e.message, /not supported yet/);
+    await expectError(provider.publish(req({ media: [{ url: "https://cdn/v.mp4", type: "video" }, { url: "https://cdn/p.png", type: "image" }] })), "MEDIA_INVALID", false);
   });
 
   await test("an expiring login is refreshed first and the new one saved (Google keeps the old refresh token)", async () => {
@@ -193,8 +250,8 @@ async function main() {
     assert.equal(m.calls.length, 0);
   });
 
-  await test("platform errors become typed errors; rate limits and outages retry, rejections do not; no token in messages", async () => {
-    for (const [status, code, retry] of [[429, "RATE_LIMITED", true], [500, "PROVIDER_DOWN", true], [422, "PLATFORM_REJECTED", false], [403, "PLATFORM_REJECTED", false], [401, "AUTH_EXPIRED", false]] as const) {
+  await test("platform errors become typed errors; rate limits retry, rejections do not, an unknown outcome is not repeated; no token in messages", async () => {
+    for (const [status, code, retry] of [[429, "RATE_LIMITED", true], [500, "UNKNOWN", false], [422, "PLATFORM_REJECTED", false], [403, "PLATFORM_REJECTED", false], [401, "AUTH_EXPIRED", false]] as const) {
       const { provider, store } = direct(mockFetch(() => new Response('{"detail":"ACCESS-1 leaked?"}', { status })).fn);
       store.rows.set("sa-1", creds({ refreshToken: null }));
       const e = await expectError(provider.publish(req()), code, retry);
@@ -202,7 +259,10 @@ async function main() {
     }
     const down = direct(mockFetch(() => { throw new Error("socket hang up"); }).fn);
     down.store.rows.set("sa-1", creds());
-    await expectError(down.provider.publish(req()), "PROVIDER_DOWN", true);
+    // the dropped call is the one that publishes: it may have gone through, so it is not sent again
+    await expectError(down.provider.publish(req()), "UNKNOWN", false);
+    // an outage before anything is public is still worth retrying
+    await expectError(down.provider.publish(req({ media: [{ url: "https://cdn/pic.png", type: "image" }] })), "PROVIDER_DOWN", true);
   });
 
   await test("YouTube upload: starts a resumable upload, streams the file, title is cut to 100, default public", async () => {
@@ -221,6 +281,14 @@ async function main() {
     const start = JSON.parse(String(m.calls.find((c) => c.url.includes("uploadType=resumable"))!.body));
     assert.equal(start.snippet.title.length, 100);
     assert.equal(start.snippet.description, "About it");
+    // without a description of its own, the whole post text is the description and its first line the title
+    const whole = mockFetch((c) => (c.url.includes("uploadType") ? new Response(null, { status: 200, headers: { location: "https://upload.yt/s3" } }) : c.url === "https://cdn/v.mp4" ? new Response("x", { status: 200 }) : json({ id: "V3" })));
+    const w = direct(whole.fn);
+    w.store.rows.set("sa-1", creds());
+    await w.provider.publish(req({ platform: "youtube", caption: "A <b> title\nEverything else", media: [{ url: "https://cdn/v.mp4", type: "video" }] }));
+    const sent = JSON.parse(String(whole.calls.find((c) => c.url.includes("uploadType"))!.body)).snippet;
+    assert.equal(sent.title, "A b title", "YouTube refuses angle brackets");
+    assert.equal(sent.description, "A b title\nEverything else");
     assert.equal(start.status.privacyStatus, "public");
     assert.equal(start.status.selfDeclaredMadeForKids, false);
     assert.equal(m.calls.find((c) => c.url === "https://upload.yt/session1")!.method, "PUT");

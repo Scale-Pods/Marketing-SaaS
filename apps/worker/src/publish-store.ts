@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import sharp from "sharp";
+import { MAX_IMAGE_SIDE } from "@growth-os/shared";
 import { socialError, type MediaItem } from "@growth-os/social";
 import type { HealthStore } from "./health-check";
 import type { ObjectStore } from "./r2";
@@ -9,6 +11,32 @@ function must(error: { message: string } | null, what: string) {
 }
 
 const mediaType = (kind: string): MediaItem["type"] => (kind === "pdf" ? "pdf" : kind === "post-video" ? "video" : "image");
+
+const X_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The file to hand to one platform. Instagram publishes only JPEG and X takes pictures only up to 5 MB, so where the
+ * stored picture does not fit, a JPEG copy is put next to it. The original is never changed.
+ */
+async function fileFor(objects: ObjectStore, platform: string, path: string, type: MediaItem["type"]): Promise<string> {
+  const needsLook = type === "image" && (platform === "x" || (platform === "instagram" && !/\.jpe?g$/i.test(path)));
+  if (!needsLook) return path;
+  try {
+    const original = await objects.get(path);
+    if (platform === "x" && original.length <= X_IMAGE_MAX_BYTES) return path;
+    const jpeg = await sharp(original, { failOn: "error" })
+      .rotate()
+      .flatten({ background: "#ffffff" })
+      .resize({ width: MAX_IMAGE_SIDE, height: MAX_IMAGE_SIDE, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 88, mozjpeg: true })
+      .toBuffer();
+    const copy = `${path}.publish.jpg`;
+    await objects.put(copy, jpeg, "image/jpeg");
+    return copy;
+  } catch (e) {
+    throw socialError("MEDIA_INVALID", "One of the pictures could not be prepared for this channel. Re-attach it and try again.", e instanceof Error ? e.message : String(e));
+  }
+}
 
 /** Publishing storage using the service role. Every write is scoped to one post id and requires it to still be `publishing`. */
 export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): PublishStore {
@@ -35,7 +63,7 @@ export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): 
       return { post: post as PostRecord, account: (account as AccountRecord | null) ?? null, orgActive: org?.status === "active" };
     },
 
-    async mediaFor(post) {
+    async mediaFor(post, platform = "") {
       // Two shapes: { asset_id } is a composer upload; { path, kind } is a file the database copied from
       // approved content. Anything else stops the post: it must never go out without its pictures.
       const entries = (post.media ?? []) as unknown[];
@@ -62,9 +90,10 @@ export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): 
         if ("assetId" in r) {
           const a = byId.get(r.assetId);
           if (!a) throw unreadable();
-          items.push({ url: await objects.signedGet(a.path, 3600), type: mediaType(a.kind) });
+          const type = mediaType(a.kind);
+          items.push({ url: await objects.signedGet(await fileFor(objects, platform, a.path, type), 3600), type });
         } else {
-          items.push({ url: await objects.signedGet(r.path, 3600), type: r.type });
+          items.push({ url: await objects.signedGet(await fileFor(objects, platform, r.path, r.type), 3600), type: r.type });
         }
       }
       return items;

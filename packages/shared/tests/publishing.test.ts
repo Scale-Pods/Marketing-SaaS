@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PLATFORM_LIMITS, checkPost, validatePostContent, postPayloadSchema, QUEUE_NAMES, SOCIAL_PLATFORM_LIST } from "../src";
+import { PLATFORM_LIMITS, validatePostContent, postPayloadSchema, QUEUE_NAMES, SOCIAL_PLATFORM_LIST } from "../src";
 import { newConnectState, hashConnectState } from "../src/connect-state";
 
 const ok = (r: { ok: boolean }) => r.ok === true;
@@ -9,7 +9,7 @@ assert.equal(PLATFORM_LIMITS.instagram.captionMax, 2200);
 assert.equal(PLATFORM_LIMITS.linkedin.captionMax, 3000);
 assert.equal(PLATFORM_LIMITS.x.captionMax, 280);
 assert.equal(PLATFORM_LIMITS.facebook.captionMax, 63206);
-assert.equal(PLATFORM_LIMITS.youtube.captionMax, 100);
+assert.equal(PLATFORM_LIMITS.youtube.captionMax, 5000);
 for (const p of SOCIAL_PLATFORM_LIST) assert.ok(PLATFORM_LIMITS[p], `limits for ${p}`);
 
 // text rules
@@ -58,11 +58,38 @@ assert.equal(hashConnectState(a), hashConnectState(a));
 assert.notEqual(hashConnectState(a), hashConnectState(b));
 assert.notEqual(hashConnectState(a), a, "the stored value is not the secret");
 
-// X can be connected, but posting to it is not built: refuse before a post is scheduled, not after it fails
-const onX = checkPost("x", "hello", []);
-assert.ok(!onX.ok);
-assert.match((onX as { message: string }).message, /Posting to X is not available yet/);
-assert.ok(checkPost("linkedin", "hello", []).ok);
-assert.ok(!checkPost("linkedin", "a".repeat(3001), []).ok, "the normal platform rules still apply");
+const message = (r: { ok: boolean }) => (r as { message?: string }).message ?? "";
+
+// a video or a PDF goes on its own where the platform cannot mix files: say so before scheduling, not after it fails
+for (const p of ["facebook", "linkedin", "linkedin_page", "x"] as const) {
+  const mixed = validatePostContent(p, "hello", ["video", "image"]);
+  assert.equal(mixed.ok, false, `${p}: video with an image`);
+  assert.equal((mixed as { code: string }).code, "MEDIA_INVALID");
+  assert.equal(validatePostContent(p, "hello", ["video", "video"]).ok, false, `${p}: two videos`);
+  assert.ok(ok(validatePostContent(p, "hello", ["video"])), `${p}: one video`);
+  assert.ok(ok(validatePostContent(p, "hello", ["image", "image"])), `${p}: two images`);
+}
+assert.equal(validatePostContent("linkedin", "hello", ["pdf", "image"]).ok, false, "a PDF goes on its own");
+assert.equal(validatePostContent("linkedin", "hello", ["pdf", "pdf"]).ok, false, "one PDF per post");
+assert.ok(ok(validatePostContent("instagram", "mixed carousel", ["image", "video"])), "Instagram carousels may mix");
+assert.ok(ok(validatePostContent("x", "", ["image", "image", "image", "image"])));
+assert.equal(validatePostContent("x", "", Array(5).fill("image")).ok, false);
+
+// Instagram Stories hold one picture or one video
+const story = { placement: "story" };
+assert.ok(ok(validatePostContent("instagram", "", ["image"], story)));
+assert.ok(ok(validatePostContent("instagram", "", ["video"], story)));
+const two = validatePostContent("instagram", "", ["image", "image"], story);
+assert.equal(two.ok, false);
+assert.match(message(two), /Story/);
+assert.equal(validatePostContent("instagram", "text", [], story).ok, false);
+assert.ok(ok(validatePostContent("facebook", "hello", ["image", "image"], story)), "the choice only concerns Instagram");
+
+// YouTube: the first line is the title, the whole text is the description
+assert.ok(ok(validatePostContent("youtube", `Short title\n${"d".repeat(400)}`, ["video"])));
+const longTitle = validatePostContent("youtube", "t".repeat(101), ["video"]);
+assert.equal(longTitle.ok, false);
+assert.match(message(longTitle), /first line/);
+assert.equal(validatePostContent("youtube", `T\n${"d".repeat(5000)}`, ["video"]).ok, false, "description limit");
 
 process.stdout.write("✓ publishing tests PASSED\n");

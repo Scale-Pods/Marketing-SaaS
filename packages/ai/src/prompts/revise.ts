@@ -1,4 +1,4 @@
-import { PLATFORM_LIMITS, type BrandContext } from "@growth-os/shared";
+import { PLATFORM_LIMITS, YOUTUBE_TITLE_MAX, type BrandContext } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
 
@@ -27,6 +27,7 @@ export function buildRevisePrompt(ctx: BrandContext, input: ReviseInput): Prompt
   const system = systemFor(`You revise social media posts for ${ctx.name}.`, ctx, [
     `Change only what the note asks for. Keep everything else as it is.`,
     `The caption (title + body + call to action) must stay within ${limit} characters.`,
+    ...(input.platform === "youtube" ? [`The first line of the caption is the video's title on YouTube: keep it within ${YOUTUBE_TITLE_MAX} characters.`] : []),
     `Use at most ${HASHTAG_LIMIT} hashtags, each starting with #.`,
     "Prefer one of the brand's approved calls to action.",
     "Never use a banned word, and never add a statistic that is not an approved fact.",

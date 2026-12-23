@@ -1,4 +1,4 @@
-import { PLATFORM_LIMITS, POSTER_LINE_MAX_WORDS, type BrandContext } from "@growth-os/shared";
+import { PLATFORM_LIMITS, YOUTUBE_TITLE_MAX, POSTER_LINE_MAX_WORDS, type BrandContext } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
 
@@ -60,6 +60,7 @@ export function buildStudioBriefPrompt(ctx: BrandContext, input: StudioBriefInpu
     ctx,
     [
       `Write for ${input.platform}. The caption (hook + body + call to action) must fit in ${limit} characters.`,
+      ...(input.platform === "youtube" ? [`The hook is the video's title on YouTube: one line of at most ${YOUTUBE_TITLE_MAX} characters.`] : []),
       `Use at most ${tags} hashtags. Prefer the brand's preferred hashtags when they fit. Hashtags start with #.`,
       "Prefer one of the brand's approved calls to action.",
       "Never use a banned word.",

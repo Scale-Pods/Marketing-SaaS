@@ -30,7 +30,8 @@ export interface AccountRecord {
 export interface PublishStore {
   loadPost(postId: string): Promise<{ post: PostRecord; account: AccountRecord | null; orgActive: boolean } | null>;
   /** Resolve the post's media to short-lived links the provider can fetch. */
-  mediaFor(post: PostRecord): Promise<MediaItem[]>;
+  /** `platform`: pictures it cannot take as they are stored are handed over as a copy it can. */
+  mediaFor(post: PostRecord, platform?: string): Promise<MediaItem[]>;
   recordAttempt(a: { orgId: string; postId: string; attemptNo: number; outcome: "success" | "retryable_error" | "failed"; errorCode?: string; errorMessage?: string }): Promise<void>;
   setProviderPostId(postId: string, providerPostId: string, url: string | null): Promise<void>;
   markPublished(postId: string): Promise<void>;
@@ -100,14 +101,17 @@ export async function publishPost(d: PublishDeps, postId: string): Promise<Publi
   // Platform rules and media, checked before the provider is called.
   let media: MediaItem[];
   try {
-    media = await store.mediaFor(post);
+    media = await store.mediaFor(post, account.platform);
   } catch (e) {
-    if (e instanceof SocialError) return fail(e.code, e.message);
+    if (e instanceof SocialError) {
+      if (e.detail) log.warn("could not prepare the media", { ...ctx, code: e.code, detail: e.detail });
+      return fail(e.code, e.message);
+    }
     throw e;
   }
   const platform = account.platform as PlatformKey;
   if (!PLATFORM_LIMITS[platform]) return fail("PLATFORM_REJECTED", "That platform is not supported.");
-  const check = validatePostContent(platform, post.caption, media.map((m) => m.type));
+  const check = validatePostContent(platform, post.caption, media.map((m) => m.type), post.platform_options);
   if (!check.ok) return fail(check.code, check.message);
 
   let result;
