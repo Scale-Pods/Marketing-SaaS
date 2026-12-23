@@ -36,7 +36,111 @@ export function linkedinAdapter(cfg: LinkedInConfig): PlatformAdapter {
 
   function toTokens(d: TokenResponse): TokenSet {
     if (!d.access_token) throw socialError("PROVIDER_DOWN");
-    return { accessToken: d.access_token, refreshToken: d.refresh_token ?? null, expiresAt: expiryFrom(d.expires_in, cfg.now), scopes: scopesOf(d.scope) };
+    async function uploadVideo(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download video for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: {
+        video?: string;
+        uploadToken?: string;
+        uploadInstructions?: Array<{ uploadUrl?: string; firstByte?: number; lastByte?: number }>;
+      };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initializeUploadRequest: {
+            owner,
+            fileSizeBytes: bytes.byteLength,
+            uploadCaptions: false,
+            uploadThumbnail: false,
+          },
+        }),
+      },
+      "LinkedIn video init",
+    );
+
+    const videoUrn = init.value?.video;
+    const instructions = init.value?.uploadInstructions ?? [];
+    if (!videoUrn || instructions.length === 0) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return video upload instructions.");
+    }
+
+    const uploadedPartIds: string[] = [];
+    for (const part of instructions) {
+      if (!part.uploadUrl || part.firstByte === undefined || part.lastByte === undefined) {
+        throw socialError("PROVIDER_DOWN", "LinkedIn returned incomplete video upload instructions.");
+      }
+      const chunk = bytes.subarray(part.firstByte, part.lastByte + 1);
+      const putRes = await send(cfg.fetch, part.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: chunk,
+      });
+      if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn video upload");
+      const etag = putRes.headers.get("etag");
+      if (etag) uploadedPartIds.push(etag);
+    }
+
+    await sendJson(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=finalizeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          finalizeUploadRequest: {
+            video: videoUrn,
+            uploadToken: init.value?.uploadToken ?? "",
+            uploadedPartIds,
+          },
+        }),
+      },
+      "LinkedIn video finalize",
+    );
+
+    return videoUrn;
+  }
+
+  async function uploadDocument(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download document for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: { uploadUrl?: string; document?: string };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/documents?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({ initializeUploadRequest: { owner } }),
+      },
+      "LinkedIn document init",
+    );
+
+    const uploadUrl = init.value?.uploadUrl;
+    const docUrn = init.value?.document;
+    if (!uploadUrl || !docUrn) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return document upload details.");
+    }
+
+    const putRes = await send(cfg.fetch, uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: bytes,
+    });
+    if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn document upload");
+    return docUrn;
+  }
+
+  return { accessToken: d.access_token, refreshToken: d.refresh_token ?? null, expiresAt: expiryFrom(d.expires_in, cfg.now), scopes: scopesOf(d.scope) };
   }
 
   async function uploadImage(accessToken: string, owner: string, media: MediaItem): Promise<string> {
@@ -56,6 +160,110 @@ export function linkedinAdapter(cfg: LinkedInConfig): PlatformAdapter {
     const put = await send(cfg.fetch, uploadUrl, { method: "PUT", headers: { Authorization: `Bearer ${accessToken}` }, body: bytes });
     if (!put.ok) throw errorForStatus(put.status, "LinkedIn image upload");
     return imageUrn;
+  }
+
+  async function uploadVideo(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download video for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: {
+        video?: string;
+        uploadToken?: string;
+        uploadInstructions?: Array<{ uploadUrl?: string; firstByte?: number; lastByte?: number }>;
+      };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initializeUploadRequest: {
+            owner,
+            fileSizeBytes: bytes.byteLength,
+            uploadCaptions: false,
+            uploadThumbnail: false,
+          },
+        }),
+      },
+      "LinkedIn video init",
+    );
+
+    const videoUrn = init.value?.video;
+    const instructions = init.value?.uploadInstructions ?? [];
+    if (!videoUrn || instructions.length === 0) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return video upload instructions.");
+    }
+
+    const uploadedPartIds: string[] = [];
+    for (const part of instructions) {
+      if (!part.uploadUrl || part.firstByte === undefined || part.lastByte === undefined) {
+        throw socialError("PROVIDER_DOWN", "LinkedIn returned incomplete video upload instructions.");
+      }
+      const chunk = bytes.subarray(part.firstByte, part.lastByte + 1);
+      const putRes = await send(cfg.fetch, part.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: chunk,
+      });
+      if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn video upload");
+      const etag = putRes.headers.get("etag");
+      if (etag) uploadedPartIds.push(etag);
+    }
+
+    await sendJson(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=finalizeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          finalizeUploadRequest: {
+            video: videoUrn,
+            uploadToken: init.value?.uploadToken ?? "",
+            uploadedPartIds,
+          },
+        }),
+      },
+      "LinkedIn video finalize",
+    );
+
+    return videoUrn;
+  }
+
+  async function uploadDocument(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download document for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: { uploadUrl?: string; document?: string };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/documents?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({ initializeUploadRequest: { owner } }),
+      },
+      "LinkedIn document init",
+    );
+
+    const uploadUrl = init.value?.uploadUrl;
+    const docUrn = init.value?.document;
+    if (!uploadUrl || !docUrn) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return document upload details.");
+    }
+
+    const putRes = await send(cfg.fetch, uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: bytes,
+    });
+    if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn document upload");
+    return docUrn;
   }
 
   return {
@@ -86,7 +294,111 @@ export function linkedinAdapter(cfg: LinkedInConfig): PlatformAdapter {
         "LinkedIn profile",
       );
       if (!me.sub) throw socialError("PLATFORM_REJECTED", "LinkedIn did not say which profile this is. Try connecting again.");
-      return {
+      async function uploadVideo(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download video for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: {
+        video?: string;
+        uploadToken?: string;
+        uploadInstructions?: Array<{ uploadUrl?: string; firstByte?: number; lastByte?: number }>;
+      };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initializeUploadRequest: {
+            owner,
+            fileSizeBytes: bytes.byteLength,
+            uploadCaptions: false,
+            uploadThumbnail: false,
+          },
+        }),
+      },
+      "LinkedIn video init",
+    );
+
+    const videoUrn = init.value?.video;
+    const instructions = init.value?.uploadInstructions ?? [];
+    if (!videoUrn || instructions.length === 0) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return video upload instructions.");
+    }
+
+    const uploadedPartIds: string[] = [];
+    for (const part of instructions) {
+      if (!part.uploadUrl || part.firstByte === undefined || part.lastByte === undefined) {
+        throw socialError("PROVIDER_DOWN", "LinkedIn returned incomplete video upload instructions.");
+      }
+      const chunk = bytes.subarray(part.firstByte, part.lastByte + 1);
+      const putRes = await send(cfg.fetch, part.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: chunk,
+      });
+      if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn video upload");
+      const etag = putRes.headers.get("etag");
+      if (etag) uploadedPartIds.push(etag);
+    }
+
+    await sendJson(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=finalizeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          finalizeUploadRequest: {
+            video: videoUrn,
+            uploadToken: init.value?.uploadToken ?? "",
+            uploadedPartIds,
+          },
+        }),
+      },
+      "LinkedIn video finalize",
+    );
+
+    return videoUrn;
+  }
+
+  async function uploadDocument(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download document for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: { uploadUrl?: string; document?: string };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/documents?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({ initializeUploadRequest: { owner } }),
+      },
+      "LinkedIn document init",
+    );
+
+    const uploadUrl = init.value?.uploadUrl;
+    const docUrn = init.value?.document;
+    if (!uploadUrl || !docUrn) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return document upload details.");
+    }
+
+    const putRes = await send(cfg.fetch, uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: bytes,
+    });
+    if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn document upload");
+    return docUrn;
+  }
+
+  return {
         account: { providerAccountId: me.sub, platform: "linkedin", displayName: me.name ?? "LinkedIn member", avatarUrl: me.picture ?? null },
         tokens,
       };
@@ -104,12 +416,14 @@ export function linkedinAdapter(cfg: LinkedInConfig): PlatformAdapter {
     },
 
     async publish({ accessToken, providerAccountId, req }) {
-      if (req.media.some((m) => m.type !== "image")) {
-        throw socialError("MEDIA_INVALID", "LinkedIn video and documents are not supported yet. Post text or images.");
-      }
       const author = `urn:li:person:${providerAccountId}`;
-      const images: string[] = [];
-      for (const m of req.media) images.push(await uploadImage(accessToken, author, m));
+      const videos = req.media.filter((m) => m.type === "video");
+      const images = req.media.filter((m) => m.type === "image");
+      const docs = req.media.filter((m) => m.type !== "image" && m.type !== "video");
+
+      if (videos.length > 1 || docs.length > 1 || (videos.length > 0 && (images.length > 0 || docs.length > 0)) || (docs.length > 0 && images.length > 0)) {
+        throw socialError("MEDIA_INVALID", "LinkedIn supports either images, a single video, or a single PDF document per post.");
+      }
 
       const body: Record<string, unknown> = {
         author,
@@ -119,8 +433,21 @@ export function linkedinAdapter(cfg: LinkedInConfig): PlatformAdapter {
         lifecycleState: "PUBLISHED",
         isReshareDisabledByAuthor: false,
       };
-      if (images.length === 1) body.content = { media: { id: images[0] } };
-      else if (images.length > 1) body.content = { multiImage: { images: images.map((id) => ({ id })) } };
+
+      if (videos.length === 1) {
+        const videoUrn = await uploadVideo(accessToken, author, videos[0]!);
+        body.content = { media: { id: videoUrn } };
+      } else if (docs.length === 1) {
+        const docUrn = await uploadDocument(accessToken, author, docs[0]!);
+        body.content = { media: { id: docUrn, title: "Document" } };
+      } else if (images.length === 1) {
+        const imageUrn = await uploadImage(accessToken, author, images[0]!);
+        body.content = { media: { id: imageUrn } };
+      } else if (images.length > 1) {
+        const imageUrns: string[] = [];
+        for (const m of images) imageUrns.push(await uploadImage(accessToken, author, m));
+        body.content = { multiImage: { images: imageUrns.map((id) => ({ id })) } };
+      }
 
       const res = await send(cfg.fetch, "https://api.linkedin.com/rest/posts", {
         method: "POST",
@@ -130,7 +457,111 @@ export function linkedinAdapter(cfg: LinkedInConfig): PlatformAdapter {
       if (!res.ok) throw errorForStatus(res.status, "LinkedIn post");
       const urn = res.headers.get("x-restli-id");
       if (!urn) throw socialError("UNKNOWN"); // sent, but LinkedIn gave no id: do not guess, do not repost blindly
-      return { providerPostId: urn, url: `https://www.linkedin.com/feed/update/${urn}` };
+      async function uploadVideo(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download video for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: {
+        video?: string;
+        uploadToken?: string;
+        uploadInstructions?: Array<{ uploadUrl?: string; firstByte?: number; lastByte?: number }>;
+      };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initializeUploadRequest: {
+            owner,
+            fileSizeBytes: bytes.byteLength,
+            uploadCaptions: false,
+            uploadThumbnail: false,
+          },
+        }),
+      },
+      "LinkedIn video init",
+    );
+
+    const videoUrn = init.value?.video;
+    const instructions = init.value?.uploadInstructions ?? [];
+    if (!videoUrn || instructions.length === 0) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return video upload instructions.");
+    }
+
+    const uploadedPartIds: string[] = [];
+    for (const part of instructions) {
+      if (!part.uploadUrl || part.firstByte === undefined || part.lastByte === undefined) {
+        throw socialError("PROVIDER_DOWN", "LinkedIn returned incomplete video upload instructions.");
+      }
+      const chunk = bytes.subarray(part.firstByte, part.lastByte + 1);
+      const putRes = await send(cfg.fetch, part.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: chunk,
+      });
+      if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn video upload");
+      const etag = putRes.headers.get("etag");
+      if (etag) uploadedPartIds.push(etag);
+    }
+
+    await sendJson(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/videos?action=finalizeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          finalizeUploadRequest: {
+            video: videoUrn,
+            uploadToken: init.value?.uploadToken ?? "",
+            uploadedPartIds,
+          },
+        }),
+      },
+      "LinkedIn video finalize",
+    );
+
+    return videoUrn;
+  }
+
+  async function uploadDocument(accessToken: string, owner: string, media: MediaItem): Promise<string> {
+    const mediaRes = await send(cfg.fetch, media.url);
+    if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download document for LinkedIn.");
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+
+    const init = await sendJson<{
+      value?: { uploadUrl?: string; document?: string };
+    }>(
+      cfg.fetch,
+      "https://api.linkedin.com/rest/documents?action=initializeUpload",
+      {
+        method: "POST",
+        headers: { ...api(accessToken), "Content-Type": "application/json" },
+        body: JSON.stringify({ initializeUploadRequest: { owner } }),
+      },
+      "LinkedIn document init",
+    );
+
+    const uploadUrl = init.value?.uploadUrl;
+    const docUrn = init.value?.document;
+    if (!uploadUrl || !docUrn) {
+      throw socialError("PROVIDER_DOWN", "LinkedIn did not return document upload details.");
+    }
+
+    const putRes = await send(cfg.fetch, uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: bytes,
+    });
+    if (!putRes.ok) throw errorForStatus(putRes.status, "LinkedIn document upload");
+    return docUrn;
+  }
+
+  return { providerPostId: urn, url: `https://www.linkedin.com/feed/update/${urn}` };
     },
 
     async check({ accessToken }) {

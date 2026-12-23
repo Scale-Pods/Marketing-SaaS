@@ -1,5 +1,6 @@
 import { socialError } from "../errors";
-import { send, sendJson } from "./http";
+import type { MediaItem, PublishRequest } from "../types";
+import { errorForStatus, send, sendJson } from "./http";
 import type { FetchLike, PlatformAdapter, TokenSet } from "./types";
 
 export interface XConfig {
@@ -13,6 +14,8 @@ const X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize";
 const X_TOKEN_URL = "https://api.x.com/2/oauth2/token";
 const X_REVOKE_URL = "https://api.x.com/2/oauth2/revoke";
 const X_ME_URL = "https://api.x.com/2/users/me";
+const X_TWEETS_URL = "https://api.x.com/2/tweets";
+const X_MEDIA_UPLOAD_URL = "https://api.x.com/2/media/upload";
 
 function basicAuth(clientId: string, clientSecret: string): string {
   return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
@@ -144,8 +147,67 @@ export function xAdapter(cfg: XConfig): PlatformAdapter {
       return parseTokenSet(data);
     },
 
-    async publish() {
-      throw socialError("PLATFORM_REJECTED", "Publishing to X is coming soon.");
+    async publish({ accessToken, req }: { accessToken: string; providerAccountId: string; req: PublishRequest }) {
+      const images = req.media.filter((m: MediaItem) => m.type === "image");
+      const videos = req.media.filter((m: MediaItem) => m.type === "video");
+      const other = req.media.filter((m: MediaItem) => m.type !== "image" && m.type !== "video");
+
+      if (other.length > 0) {
+        throw socialError("MEDIA_INVALID", "X supports images and videos only.");
+      }
+      if (videos.length > 1 || images.length > 4 || (videos.length > 0 && images.length > 0)) {
+        throw socialError("MEDIA_INVALID", "X supports up to 4 images or 1 video per post.");
+      }
+      if (!req.caption.trim() && req.media.length === 0) {
+        throw socialError("MEDIA_INVALID", "X post cannot be empty.");
+      }
+
+      const mediaIds: string[] = [];
+      for (const item of req.media) {
+        const mediaRes = await send(cfg.fetch, item.url);
+        if (!mediaRes.ok) throw socialError("MEDIA_INVALID", "Could not download media for X.");
+        const contentType = mediaRes.headers.get("content-type") ?? (item.type === "video" ? "video/mp4" : "image/jpeg");
+        const bytes = await mediaRes.arrayBuffer();
+        const form = new FormData();
+        form.append("media", new Blob([bytes], { type: contentType }));
+        form.append("media_category", item.type === "video" ? "tweet_video" : "tweet_image");
+
+        const upRes = await send(cfg.fetch, X_MEDIA_UPLOAD_URL, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: form,
+        });
+        if (!upRes.ok) throw errorForStatus(upRes.status, "X media upload");
+        const upData = (await upRes.json().catch(() => ({}))) as { data?: { id?: string }; media_id_string?: string };
+        const mediaId = upData.data?.id ?? upData.media_id_string;
+        if (!mediaId) throw socialError("PROVIDER_DOWN", "X did not return a media ID.");
+        mediaIds.push(mediaId);
+      }
+
+      const payload: Record<string, unknown> = {};
+      if (req.caption.trim()) payload.text = req.caption;
+      if (mediaIds.length > 0) payload.media = { media_ids: mediaIds };
+
+      const tweet = await sendJson<{ data?: { id?: string } }>(
+        cfg.fetch,
+        X_TWEETS_URL,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        },
+        "X post",
+      );
+
+      const postId = tweet.data?.id;
+      if (!postId) throw socialError("UNKNOWN");
+      return {
+        providerPostId: postId,
+        url: `https://x.com/i/web/status/${postId}`,
+      };
     },
 
     async check({ accessToken }) {
