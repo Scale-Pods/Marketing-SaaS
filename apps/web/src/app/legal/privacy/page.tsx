@@ -23,9 +23,10 @@ export default function PrivacyPage() {
           body: (
             <>
               <p>
-                ScalePods Growth OS (“Growth OS”, “we”, “us”) is a marketing platform at marketing.scalepods.tech. Businesses and agencies use it to plan,
-                create, review, publish and measure social media content, and to follow up on comments on their posts. This policy explains what personal
-                information we handle, why, and the choices you have. It covers our website and the Growth OS application.
+                ScalePods Growth OS (“Growth OS”) is a marketing platform at marketing.scalepods.tech, run by ScalePods LLP (“ScalePods”, “we”, “us”).
+                Businesses and agencies use it to plan, create, review, publish and measure social media content, and to follow up on comments on their
+                posts. This policy explains what personal information we handle, why, and the choices you have. It covers our website and the Growth OS
+                application.
               </p>
               <p>
                 When you use Growth OS for your own business, you decide what goes into your workspace, and we handle that data on your behalf. For people
