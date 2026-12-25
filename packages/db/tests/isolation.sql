@@ -3908,6 +3908,117 @@ begin
 end;
 $$;
 
+-- A custom website reads posts with a key: only approved copies, only its own ------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b'); v_brand uuid := isolation_test.id('brand_a'); v_admin uuid := isolation_test.id('a_admin');
+  v_site uuid; v_again uuid; v_site_b uuid; v_wp uuid; v_post uuid; v_post2 uuid; v_asset uuid; v_asset2 uuid; v_read jsonb; v_path text;
+  res record; v_n int; v_done boolean; f text;
+  v_key text := repeat('a', 64); v_key2 text := repeat('b', 64);
+  v_data jsonb := '{"slug":"live-post","title":"Live post","date":"2026-12-25","html":"<p>approved words</p>","css":"","fonts":[],"structuredData":[]}';
+  v_publish text := 'select public.blog_live_publish(%L, %L, %L, %L, %s, ''https://c.example/blog/live-post'', %L, %L)';
+begin
+  foreach f in array array[
+    'public.blog_site_connect_custom(uuid,uuid,uuid,text,text,text,text)', 'public.blog_live_publish(uuid,uuid,uuid,uuid,int,text,jsonb,jsonb)',
+    'public.blog_live_remove(uuid,uuid,uuid,uuid)', 'public.blog_live_read(text,text)', 'public.blog_live_picture(uuid,uuid)'
+  ] loop
+    perform isolation_test.record('blog', split_part(f, '(', 1), 'authenticated', 'cannot execute, the server can',
+      not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute') and has_function_privilege('service_role', f, 'execute'));
+  end loop;
+  select * into res from isolation_test.try('a_owner', 'select key_hash from public.blog_sites');
+  perform isolation_test.record('blog', 'blog_sites', 'a_owner', 'cannot read the key''s fingerprint', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  update public.organizations set status = 'active' where id in (v_a, v_b);
+  select * into res from isolation_test.try('postgres', format('select public.blog_site_connect_custom(%L, %L, null, ''https://c.example/blog'', ''C'', %L, ''php'')', v_a, isolation_test.id('brand_b'), v_key));
+  perform isolation_test.record('blog', 'blog_site_connect_custom', 'postgres', 'the brand of another workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  v_site := public.blog_site_connect_custom(v_a, v_brand, v_admin, 'https://c.example/blog', 'c.example', v_key, 'php');
+  v_again := public.blog_site_connect_custom(v_a, v_brand, v_admin, 'https://c.example/blog', 'c.example', v_key2, 'node');
+  perform isolation_test.record('blog', 'blog_site_connect_custom', 'postgres', 'connecting again keeps the row and replaces the key',
+    v_again = v_site and public.blog_live_read(v_key) is null and public.blog_live_read(v_key2) is not null and (select settings ->> 'kit' from public.blog_sites where id = v_site) = 'node');
+  v_site_b := public.blog_site_connect_custom(v_b, isolation_test.id('brand_b'), null, 'https://d.example/blog', 'd.example', repeat('c', 64), 'php');
+  select id into v_wp from public.blog_sites where org_id = v_a and kind = 'wordpress' limit 1;
+
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes, created_by)
+    values (v_a, v_brand, 'org/' || v_a || '/brand/' || v_brand || '/blog/live.png', 'blog-image', 'image/png', 10, v_admin) returning id into v_asset;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes, created_by)
+    values (v_a, v_brand, 'org/' || v_a || '/brand/' || v_brand || '/blog/unused.png', 'blog-image', 'image/png', 10, v_admin) returning id into v_asset2;
+  insert into public.blog_posts (org_id, brand_id, title, slug, body, cover_asset_id, created_by, edited_by)
+    values (v_a, v_brand, 'Live post', 'live-post', '[{"type":"divider"}]', v_asset, isolation_test.id('a_viewer'), isolation_test.id('a_viewer')) returning id into v_post;
+
+  select * into res from isolation_test.try('postgres', format(v_publish, v_a, v_admin, v_post, v_site, 1, v_data, jsonb_build_object(v_asset, true)));
+  perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'a draft cannot be shown', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.blog_posts set status = 'in_review', submitted_by = isolation_test.id('a_viewer') where id = v_post;
+  update public.blog_posts set status = 'approved', decided_by = v_admin, decided_at = now() where id = v_post;
+  select * into res from isolation_test.try('postgres', format(v_publish, v_a, v_admin, v_post, v_site, 2, v_data, '{}'::jsonb));
+  perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'nor another version than the approved one', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array[
+    format(v_publish, v_a, v_admin, v_post, v_site_b, 1, v_data, '{}'::jsonb),
+    format(v_publish, v_b, v_admin, v_post, v_site_b, 1, v_data, '{}'::jsonb),
+    format(v_publish, v_a, v_admin, v_post, v_wp, 1, v_data, '{}'::jsonb)
+  ] loop
+    select * into res from isolation_test.try('postgres', f);
+    perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'nor on another workspace''s website, or a WordPress one', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  update public.organizations set status = 'suspended' where id = v_a;
+  select * into res from isolation_test.try('postgres', format(v_publish, v_a, v_admin, v_post, v_site, 1, v_data, '{}'::jsonb));
+  perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'nor while the workspace is suspended', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.organizations set status = 'active' where id = v_a;
+
+  select * into res from isolation_test.try('postgres', format(v_publish, v_a, v_admin, v_post, v_site, 1, v_data, jsonb_build_object(v_asset, true)));
+  perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'positive control: the approved version is shown, with an audit entry',
+    res.state is null and exists (select 1 from public.blog_publications where post_id = v_post and site_id = v_site and remote_status = 'live' and version = 1 and published_by = v_admin)
+    and exists (select 1 from public.audit_log where org_id = v_a and action = 'blog.published' and target_id = v_post::text), coalesce(res.msg, ''));
+
+  v_read := public.blog_live_read(v_key2);
+  perform isolation_test.record('blog', 'blog_live_read', 'postgres', 'the list holds that website''s posts, without their text',
+    jsonb_array_length(v_read -> 'posts') = 1 and v_read -> 'posts' -> 0 ->> 'slug' = 'live-post' and (v_read -> 'posts' -> 0) ? 'title' and not (v_read -> 'posts' -> 0) ? 'html', v_read::text);
+  perform isolation_test.record('blog', 'blog_live_read', 'postgres', 'another website''s key sees none of it',
+    jsonb_array_length(public.blog_live_read(repeat('c', 64)) -> 'posts') = 0 and public.blog_live_read(repeat('c', 64), 'live-post') ->> 'post' is null);
+  perform isolation_test.record('blog', 'blog_live_read', 'postgres', 'an unknown key gets nothing', public.blog_live_read(repeat('d', 64)) is null);
+  perform isolation_test.record('blog', 'blog_live_read', 'postgres', 'it is noted when the website last read',
+    (select last_read_at from public.blog_sites where id = v_site) is not null);
+
+  -- editing does not change what is on the website until it is approved and sent again
+  update public.blog_posts set excerpt = 'changed later' where id = v_post;
+  perform isolation_test.record('blog', 'blog_live_read', 'postgres', 'an edited post keeps its approved copy on the website',
+    public.blog_live_read(v_key2, 'live-post') -> 'post' ->> 'html' = '<p>approved words</p>' and (select status from public.blog_posts where id = v_post) = 'draft');
+
+  insert into public.blog_posts (org_id, brand_id, title, slug, body, created_by, edited_by) values (v_a, v_brand, 'Second', 'second', '[{"type":"divider"}]', isolation_test.id('a_viewer'), isolation_test.id('a_viewer')) returning id into v_post2;
+  update public.blog_posts set status = 'in_review', submitted_by = isolation_test.id('a_viewer') where id = v_post2;
+  update public.blog_posts set status = 'approved', decided_by = v_admin, decided_at = now() where id = v_post2;
+  select * into res from isolation_test.try('postgres', format(v_publish, v_a, v_admin, v_post2, v_site, 1, v_data, '{}'::jsonb));
+  perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'the copy must carry the post''s own address name', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.blog_posts set slug = 'moved' where id = v_post;
+  update public.blog_posts set slug = 'live-post' where id = v_post2;
+  update public.blog_posts set status = 'in_review', submitted_by = isolation_test.id('a_viewer') where id = v_post2;
+  update public.blog_posts set status = 'approved', decided_by = v_admin, decided_at = now() where id = v_post2;
+  select * into res from isolation_test.try('postgres', format(v_publish, v_a, v_admin, v_post2, v_site, 2, v_data, '{}'::jsonb));
+  perform isolation_test.record('blog', 'blog_live_publish', 'postgres', 'two posts cannot share an address on one website', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+
+  v_path := public.blog_live_picture(v_site, v_asset);
+  perform isolation_test.record('blog', 'blog_live_picture', 'postgres', 'positive control: a picture of a shown post', v_path like '%/blog/live.png', coalesce(v_path, 'null'));
+  perform isolation_test.record('blog', 'blog_live_picture', 'postgres', 'not a picture that is in no shown post', public.blog_live_picture(v_site, v_asset2) is null);
+  perform isolation_test.record('blog', 'blog_live_picture', 'postgres', 'nor through another website', public.blog_live_picture(v_site_b, v_asset) is null);
+
+  perform isolation_test.record('blog', 'blog_live_remove', 'postgres', 'another workspace cannot take a post down', not public.blog_live_remove(v_b, v_admin, v_post, v_site));
+  v_done := public.blog_live_remove(v_a, v_admin, v_post, v_site);
+  perform isolation_test.record('blog', 'blog_live_remove', 'postgres', 'positive control: it is taken down, with its picture',
+    v_done and jsonb_array_length(public.blog_live_read(v_key2) -> 'posts') = 0 and public.blog_live_picture(v_site, v_asset) is null
+    and exists (select 1 from public.audit_log where org_id = v_a and action = 'blog.unpublished' and target_id = v_post::text));
+
+  perform public.blog_live_publish(v_a, v_admin, v_post2, v_site, 2, 'https://c.example/blog/live-post', v_data, jsonb_build_object(v_asset, true));
+  update public.organizations set status = 'deleted' where id = v_a;
+  perform isolation_test.record('blog', 'blog_live_read', 'postgres', 'a deleted workspace shows nothing', public.blog_live_read(v_key2) is null and public.blog_live_picture(v_site, v_asset) is null);
+  update public.organizations set status = 'active' where id = v_a;
+  perform public.blog_site_disconnect(v_site, v_a);
+  perform isolation_test.record('blog', 'blog_site_disconnect', 'postgres', 'disconnecting ends the key and the pictures',
+    public.blog_live_read(v_key2) is null and public.blog_live_picture(v_site, v_asset) is null and (select key_hash from public.blog_sites where id = v_site) is null);
+  delete from public.blog_posts where id in (v_post, v_post2);
+  delete from public.blog_sites where id in (v_site, v_site_b);
+  delete from public.media_assets where id in (v_asset, v_asset2);
+end;
+$$;
+
 -- ==============================================================================
 -- REPORT
 -- ==============================================================================

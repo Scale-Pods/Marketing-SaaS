@@ -769,7 +769,7 @@ export type BlogSite = {
   id: string;
   org_id: string;
   brand_id: string;
-  kind: "wordpress" | "webflow";
+  kind: "wordpress" | "webflow" | "custom";
   name: string;
   url: string;
   api_url: string;
@@ -778,6 +778,8 @@ export type BlogSite = {
   status: "active" | "needs_reconnect" | "disconnected";
   /** Where posts go on that website. For Webflow: site, collection and fields (packages/shared/src/webflow-fields.ts). */
   settings: Json;
+  /** A custom website: when it last asked for its posts. */
+  last_read_at: string | null;
   connected_by: string | null;
   created_at: string;
   updated_at: string;
@@ -795,6 +797,9 @@ export type BlogPublication = {
   remote_status: "live" | "draft" | null;
   version: number | null;
   media: Json;
+  /** A custom website only: the approved copy it reads, and that copy's address name. */
+  live: Json | null;
+  live_slug: string | null;
   sending_job: string | null;
   published_by: string | null;
   published_at: string | null;
@@ -1949,6 +1954,12 @@ export type Database = {
       };
       blog_site_login: { Args: { p_site: string }; Returns: { login: string; secret: string }[] };
       blog_site_disconnect: { Args: { p_site: string; p_org: string }; Returns: boolean };
+      /** Service role only. A website the customer built: it reads its posts with a key. */
+      blog_site_connect_custom: { Args: { p_org: string; p_brand: string; p_user: string; p_url: string; p_name: string; p_key_hash: string; p_kit: string }; Returns: string };
+      blog_live_publish: { Args: { p_org: string; p_user: string; p_post: string; p_site: string; p_version: number; p_url: string; p_data: Json; p_pictures: Json }; Returns: undefined };
+      blog_live_remove: { Args: { p_org: string; p_user: string; p_post: string; p_site: string }; Returns: boolean };
+      blog_live_read: { Args: { p_key_hash: string; p_slug?: string }; Returns: Json };
+      blog_live_picture: { Args: { p_site: string; p_asset: string }; Returns: string | null };
       my_role: {
         Args: { p_org: string };
         Returns: OrgRole | null;

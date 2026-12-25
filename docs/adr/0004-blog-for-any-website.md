@@ -23,7 +23,7 @@ The build plan left the Blog out of the first version, because the internal tool
 
 ## Consequences
 - New table `blog_posts`, new feature key `blog` in Team & access, new upload kind `blog-image`.
-- Pictures are private. Downloads and WordPress get copies; the live connection needs the permanent media domain.
+- Pictures are private. Downloads, WordPress and Webflow get copies. A website that reads its posts gets a lasting address on this app (`/media/blog/…`) that redirects to a short-lived link, and only while a post shown there uses the picture. No separate media domain is needed for the blog.
 - On WordPress and Webflow the website's own theme decides part of the look.
 - Preview and downloaded pages load the brand's fonts from Google Fonts.
 - Downloads (step 3): only an approved post can be downloaded. The kits are plain files in `packages/shared/src/blog-kits.ts` and run on the customer's own server, so they accept only plain post names as addresses. After changing one, write all kits to a folder with `pnpm exec tsx tests/blog-export.test.ts <folder>` (from `packages/shared`) and run them on a real PHP, Flask, Django, Express and Next.js site.
@@ -35,3 +35,5 @@ The build plan left the Blog out of the first version, because the internal tool
 - Every kind of website fills in the same shape (`SiteWriter` in `packages/shared/src/website.ts`), so the order of sending, retries and the approval rules exist once. The next kind (Shopify, a custom website) needs only that.
 - An unfinished Webflow draft carries our mark as its web address, which Webflow can look up exactly. Webflow's rich text knows no boxes, dividing lines or opening lists: those become headings with text.
 - `packages/shared/tests/fake-webflow.ts` keeps to Webflow's published rules for free tests. Its requests were compared with the official specification (github.com/webflow/openapi-spec).
+- Custom websites (step 5): nothing is sent to them. The website's own files (the download kits) ask `/api/blog/live` with a read-only key; only the key's fingerprint is stored. Publishing keeps an approved copy (`blog_publications.live`), so later edits change nothing there until approved and published again. The files keep the last copy when the app cannot be reached. A website with no server of its own cannot use this, because the key would have to be in the browser.
+- Deleting a post, taking it off or disconnecting removes it from such a website; WordPress and Webflow keep their copies.

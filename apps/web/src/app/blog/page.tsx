@@ -26,12 +26,15 @@ export default async function BlogPage() {
   const [{ data, error }, jobsRes, liveRes] = await Promise.all([
     query.order("updated_at", { ascending: false }).limit(LIMIT),
     jobsQuery.order("created_at", { ascending: false }).limit(5),
-    supabase.from("blog_publications").select("post_id").eq("org_id", org.id).eq("remote_status", "live"),
+    supabase.from("blog_publications").select("post_id, live_slug").eq("org_id", org.id).eq("remote_status", "live"),
   ]);
   // An empty list would read as "nothing written yet".
   if (error) throw new Error("The blog could not be loaded.");
   const rows = (data ?? []) as BlogPost[];
   const live = new Set((liveRes.data ?? []).map((p) => p.post_id));
+  // Sites that read their posts from us lose a post when it is deleted here; the others keep their copy.
+  const readFromHere = new Set((liveRes.data ?? []).filter((p) => p.live_slug).map((p) => p.post_id));
+  const keptThere = new Set((liveRes.data ?? []).filter((p) => !p.live_slug).map((p) => p.post_id));
   const urls = await blogImageUrls(supabase, org.id, rows.map((r) => r.cover_asset_id));
 
   const level = ctx.features.find((f) => f.feature === "blog")?.level ?? "none";
@@ -89,6 +92,8 @@ export default async function BlogPage() {
           category: r.category,
           status: r.status,
           live: live.has(r.id),
+          goesWithIt: readFromHere.has(r.id),
+          staysThere: keptThere.has(r.id),
           updatedAt: r.updated_at,
           words: blogWordCount(toBlogContent(r).body),
           cover: r.cover_asset_id ? (urls[r.cover_asset_id] ?? null) : null,

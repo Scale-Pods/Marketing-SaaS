@@ -24,7 +24,7 @@ const LIST_CSS = String.raw`.blog-list{max-width:1080px;margin:0 auto;padding:56
 const PHP = String.raw`<?php
 /**
  * A small blog. Put this "blog" folder on your website and open /blog/.
- * Every folder inside "posts" is one post. Needs PHP 7.2 or newer. No database.
+ * Posts come from the folders inside "posts", or with a key straight from Growth OS. Needs PHP 7.2 or newer. No database.
  */
 
 // ---- Settings -------------------------------------------------------------
@@ -33,6 +33,7 @@ $blogTitle  = 'Blog';
 $prettyUrls = false;   // true: /blog/my-post instead of /blog/?post=my-post (Apache with the .htaccess file here)
 $headerFile = '';      // Optional: a file to show above every page, such as __DIR__ . '/../header.php'
 $footerFile = '';      // Optional: a file to show below every page
+$blogKey    = '';      // To show posts from Growth OS by itself: paste your key here (or set BLOG_KEY on the server)
 
 // ---- Nothing to change below this line --------------------------------------
 $postsDir = __DIR__ . '/posts';
@@ -42,18 +43,95 @@ function blog_e($text) {
     return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
 }
 
+$blogApi = '@@API@@';
+if ($blogKey === '') $blogKey = (string) getenv('BLOG_KEY');
+$source = $blogApi !== '' && $blogKey !== '' ? array($blogApi, $blogKey) : null;
+
+/** One request to Growth OS. The status is 0 when it cannot be reached. */
+function blog_ask($url, $key) {
+    $headers = array('Authorization: Bearer ' . $key, 'User-Agent: growth-os-blog/1');
+    if (function_exists('curl_init')) {
+        $c = curl_init($url);
+        curl_setopt_array($c, array(CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 8));
+        $body = curl_exec($c);
+        $status = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
+        curl_close($c);
+    } else {
+        $body = @file_get_contents($url, false, stream_context_create(array('http' => array('header' => $headers, 'timeout' => 8, 'ignore_errors' => true))));
+        $status = isset($http_response_header[0]) && preg_match('/ (\d{3})/', $http_response_header[0], $m) ? (int) $m[1] : 0;
+    }
+    return array($status, is_string($body) ? json_decode($body, true) : null);
+}
+
+/**
+ * What Growth OS has at this path, with a copy kept for five minutes in the "cache" folder.
+ * null: not there, or the key is not accepted. false: it cannot be reached and there is no copy yet.
+ */
+function blog_fetch($source, $path) {
+    $file = __DIR__ . '/cache/' . sha1($source[1] . $path) . '.json';
+    $copy = is_file($file) ? json_decode(file_get_contents($file), true) : null;
+    if (is_array($copy) && filemtime($file) > time() - 300) return $copy;
+    list($status, $data) = blog_ask($source[0] . $path, $source[1]);
+    if ($status === 200 && is_array($data)) {
+        if (!is_dir(__DIR__ . '/cache')) @mkdir(__DIR__ . '/cache', 0755);
+        @file_put_contents($file, json_encode($data), LOCK_EX);
+        return $data;
+    }
+    if ($status === 401 || $status === 403 || $status === 404) {
+        if (is_file($file)) @unlink($file);
+        return null;
+    }
+    if (!is_array($copy)) return false;
+    @touch($file); // Try again in five minutes, not on every visit.
+    return $copy;
+}
+
+/** A picture's address: a full one is left as it is, a file name is looked for in the post's folder. */
+function blog_picture($folder, $name) {
+    if (empty($name)) return null;
+    return preg_match('#^https?://#', $name) ? $name : $folder . $name;
+}
+
 /** One post by its name, or null. Only small letters, numbers and dashes are accepted, so no other file can be read. */
-function blog_post($postsDir, $base, $slug) {
+function blog_post($postsDir, $base, $slug, $source) {
     if (!is_string($slug) || !preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/D', $slug)) return null;
-    $file = $postsDir . '/' . $slug . '/post.json';
-    if (!is_file($file)) return null;
-    $post = json_decode(file_get_contents($file), true);
+    $post = null;
+    if ($source) {
+        // Only names on the list are asked for, so a made-up address costs nothing.
+        $list = blog_fetch($source, '/posts');
+        if ($list === false) return false;
+        foreach ($list ? $list['posts'] : array() as $one) {
+            if ($one['slug'] !== $slug) continue;
+            $found = blog_fetch($source, '/posts/' . $slug);
+            if ($found === false) return false;
+            $post = isset($found['post']) ? $found['post'] : null;
+        }
+    } else {
+        $file = $postsDir . '/' . $slug . '/post.json';
+        if (is_file($file)) $post = json_decode(file_get_contents($file), true);
+    }
     if (!is_array($post) || !isset($post['html'])) return null;
     $folder = $base . '/posts/' . $slug . '/';
     $post['slug'] = $slug;
     $post['html'] = str_replace('src="images/', 'src="' . $folder . 'images/', $post['html']);
-    $post['cover'] = empty($post['cover']) ? null : $folder . $post['cover'];
+    $post['cover'] = blog_picture($folder, isset($post['cover']) ? $post['cover'] : null);
     return $post;
+}
+
+/** Every post, newest first. false when Growth OS cannot be reached and there is no copy yet. */
+function blog_posts($postsDir, $base, $source) {
+    $posts = array();
+    if ($source) {
+        $list = blog_fetch($source, '/posts');
+        if ($list === false) return false;
+        return $list ? $list['posts'] : array();
+    }
+    foreach (is_dir($postsDir) ? scandir($postsDir) : array() as $name) {
+        $one = blog_post($postsDir, $base, $name, null);
+        if ($one) $posts[] = $one;
+    }
+    usort($posts, function ($a, $b) { return strcmp($b['date'] . $b['slug'], $a['date'] . $a['slug']); });
+    return $posts;
 }
 
 function blog_link($base, $slug, $pretty) {
@@ -61,18 +139,17 @@ function blog_link($base, $slug, $pretty) {
 }
 
 $wanted = isset($_GET['post']) ? $_GET['post'] : null;
-$post = $wanted === null ? null : blog_post($postsDir, $base, $wanted);
-$posts = array();
-if ($wanted === null) {
-    foreach (scandir($postsDir) as $name) {
-        $one = blog_post($postsDir, $base, $name);
-        if ($one) $posts[] = $one;
-    }
-    usort($posts, function ($a, $b) { return strcmp($b['date'] . $b['slug'], $a['date'] . $a['slug']); });
-} elseif (!$post) {
+$post = $wanted === null ? null : blog_post($postsDir, $base, $wanted, $source);
+$posts = $wanted === null ? blog_posts($postsDir, $base, $source) : array();
+$away = $post === false || $posts === false;
+if ($away) {
+    http_response_code(503);
+    $post = null;
+    $posts = array();
+} elseif ($wanted !== null && !$post) {
     http_response_code(404);
 }
-$title = $post ? $post['searchTitle'] : ($wanted === null ? $blogTitle : 'Page not found');
+$title = $post ? $post['searchTitle'] : ($away ? $blogTitle : ($wanted === null ? $blogTitle : 'Page not found'));
 ?><!doctype html>
 <html lang="en">
 <head>
@@ -86,7 +163,7 @@ $title = $post ? $post['searchTitle'] : ($wanted === null ? $blogTitle : 'Page n
 <meta property="og:description" content="<?= blog_e($post['searchDescription']) ?>">
 <?php if ($siteUrl !== ''): ?>
 <link rel="canonical" href="<?= blog_e($siteUrl . blog_link($base, $post['slug'], $prettyUrls)) ?>">
-<?php if ($post['cover']): ?><meta property="og:image" content="<?= blog_e($siteUrl . $post['cover']) ?>">
+<?php if ($post['cover']): ?><meta property="og:image" content="<?= blog_e(preg_match('#^https?://#', $post['cover']) ? $post['cover'] : $siteUrl . $post['cover']) ?>">
 <?php endif; endif; ?>
 <?php foreach ($post['fonts'] as $font): ?><link rel="stylesheet" href="<?= blog_e($font) ?>">
 <?php endforeach; ?>
@@ -103,6 +180,8 @@ $title = $post ? $post['searchTitle'] : ($wanted === null ? $blogTitle : 'Page n
 <?php if ($headerFile !== '') include $headerFile; ?>
 <?php if ($post): ?>
 <?= $post['html'] ?>
+<?php elseif ($away): ?>
+<main class="blog-list"><h1><?= blog_e($blogTitle) ?></h1><p>The posts are not available right now. Please try again in a few minutes.</p></main>
 <?php elseif ($wanted !== null): ?>
 <main class="blog-list"><h1>Page not found</h1><p><a href="<?= blog_e($base) ?>/">All posts</a></p></main>
 <?php else: ?>
@@ -135,17 +214,28 @@ RewriteRule ^([a-z0-9-]+)/?$ index.php?post=$1 [L]
 // ---------------------------------------------------------------------------
 // Python
 // ---------------------------------------------------------------------------
-const PY_POSTS = String.raw`"""Reads the posts in the "posts" folder and draws them. Python 3.8 or newer, nothing to install.
+const PY_POSTS = String.raw`"""Reads the posts in the "posts" folder, or with a key straight from Growth OS, and draws them.
+Python 3.8 or newer, nothing to install.
 
 Use flask_blog.py or django_blog.py next to this file, or call get_post() and all_posts() from your own code.
 """
 import json
+import os
 import re
+import time
+import urllib.error
+import urllib.request
 from html import escape
 from pathlib import Path
 
 SITE_URL = ""  # Your website, such as https://www.example.com (used by Google and social networks)
 BLOG_TITLE = "Blog"
+BLOG_KEY = ""  # To show posts from Growth OS by itself: paste your key here (or set BLOG_KEY on the server)
+
+API_URL = "@@API@@"
+_KEY = BLOG_KEY or os.environ.get("BLOG_KEY", "")
+_LIVE = bool(API_URL and _KEY)
+_copies = {}
 
 POSTS_DIR = Path(__file__).resolve().parent / "posts"
 _SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -154,24 +244,72 @@ _PICTURE = re.compile(r"[a-z0-9-]+\.(png|jpg|webp)")
 LIST_CSS = """@@LIST_CSS@@"""
 
 
+def _ask(path):
+    """What Growth OS has at this path, with a copy kept for five minutes. None: not there, or the key is not accepted."""
+    now = time.time()
+    copy = _copies.get(path)
+    if copy and now - copy[0] < 300:
+        return copy[1]
+    try:
+        request = urllib.request.Request(API_URL + path, headers={"Authorization": "Bearer " + _KEY, "User-Agent": "growth-os-blog/1"})
+        with urllib.request.urlopen(request, timeout=8) as answer:
+            data = json.loads(answer.read().decode("utf-8"))
+    except urllib.error.HTTPError as problem:
+        if problem.code in (401, 403, 404):
+            _copies.pop(path, None)
+            return None
+        if not copy:
+            raise
+        data = copy[1]
+    except (OSError, ValueError):
+        # It cannot be reached: the last copy stays.
+        if not copy:
+            raise
+        data = copy[1]
+    _copies[path] = (now, data)
+    return data
+
+
+def _listed():
+    found = _ask("/posts")
+    return found["posts"] if found else []
+
+
+def _shown(post, slug, base):
+    """The post with its addresses on this website. A full picture address is left as it is."""
+    post = dict(post)
+    folder = base + "/" + slug + "/"
+    post["slug"] = slug
+    post["url"] = base + "/" + slug
+    if "html" in post:
+        post["html"] = post["html"].replace('src="images/', 'src="' + folder + "images/")
+    cover = post.get("cover")
+    post["cover"] = (cover if cover.startswith(("https://", "http://")) else folder + cover) if cover else None
+    return post
+
+
 def get_post(slug, base):
     """One post, or None. Only a plain post name is accepted, so no other file can be read. base is such as /blog"""
     if not _SLUG.fullmatch(slug):
         return None
+    if _LIVE:
+        # Only names on the list are asked for, so a made-up address costs nothing.
+        if not any(p["slug"] == slug for p in _listed()):
+            return None
+        found = _ask("/posts/" + slug)
+        return _shown(found["post"], slug, base) if found and found.get("post") else None
     file = POSTS_DIR / slug / "post.json"
     if not file.is_file():
         return None
-    post = json.loads(file.read_text(encoding="utf-8"))
-    folder = base + "/" + slug + "/"
-    post["slug"] = slug
-    post["url"] = base + "/" + slug
-    post["html"] = post["html"].replace('src="images/', 'src="' + folder + "images/")
-    post["cover"] = folder + post["cover"] if post.get("cover") else None
-    return post
+    return _shown(json.loads(file.read_text(encoding="utf-8")), slug, base)
 
 
 def all_posts(base):
     """Every post, newest first."""
+    if _LIVE:
+        return [_shown(p, p["slug"], base) for p in _listed()]
+    if not POSTS_DIR.is_dir():
+        return []
     found = [get_post(d.name, base) for d in POSTS_DIR.iterdir() if d.is_dir()]
     return sorted((p for p in found if p), key=lambda p: (p["date"], p["slug"]), reverse=True)
 
@@ -204,8 +342,9 @@ def post_page(post):
     ]
     if SITE_URL:
         head.append('<link rel="canonical" href="' + escape(SITE_URL + post["url"]) + '">')
-        if post["cover"]:
-            head.append('<meta property="og:image" content="' + escape(SITE_URL + post["cover"]) + '">')
+    if post["cover"] and (SITE_URL or post["cover"].startswith("http")):
+        picture = post["cover"] if post["cover"].startswith("http") else SITE_URL + post["cover"]
+        head.append('<meta property="og:image" content="' + escape(picture) + '">')
     head += ['<link rel="stylesheet" href="' + escape(font) + '">' for font in post["fonts"]]
     head.append("<style>body{margin:0}\n" + post["css"] + "</style>")
     head += ['<script type="application/ld+json">' + data + "</script>" for data in post["structuredData"]]
@@ -305,13 +444,20 @@ urlpatterns = [
 // ---------------------------------------------------------------------------
 // Node.js
 // ---------------------------------------------------------------------------
-const NODE_POSTS = String.raw`// Reads the posts in the "posts" folder and draws them. Node 14 or newer, nothing to install.
-// Use express-blog.cjs next to this file, or call getPost() and allPosts() from your own code.
+const NODE_POSTS = String.raw`// Reads the posts in the "posts" folder, or with a key straight from Growth OS, and draws them.
+// Node 14 or newer (18 or newer with a key), nothing to install.
+// Use express-blog.cjs next to this file, or call getPost() and allPosts() from your own code. Both answer with a promise.
 const fs = require("fs");
 const path = require("path");
 
 const SITE_URL = ""; // Your website, such as https://www.example.com (used by Google and social networks)
 const BLOG_TITLE = "Blog";
+const BLOG_KEY = ""; // To show posts from Growth OS by itself: paste your key here (or set BLOG_KEY on the server)
+
+const API_URL = "@@API@@";
+const KEY = BLOG_KEY || process.env.BLOG_KEY || "";
+const LIVE = Boolean(API_URL && KEY);
+const copies = new Map();
 
 const POSTS_DIR = path.join(__dirname, "posts");
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -321,28 +467,68 @@ const LIST_CSS = "@@LIST_CSS@@";
 const escape = (text) =>
   String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** One post, or null. Only a plain post name is accepted, so no other file can be read. base is such as "/blog". */
-function getPost(slug, base) {
-  if (typeof slug !== "string" || !SLUG.test(slug)) return null;
-  const file = path.join(POSTS_DIR, slug, "post.json");
-  if (!fs.existsSync(file)) return null;
-  const post = JSON.parse(fs.readFileSync(file, "utf8"));
+/** What Growth OS has at this path, with a copy kept for five minutes. null: not there, or the key is not accepted. */
+async function ask(at) {
+  const copy = copies.get(at);
+  if (copy && Date.now() - copy.when < 300000) return copy.data;
+  let answer = null;
+  let data;
+  try {
+    answer = await fetch(API_URL + at, { headers: { authorization: "Bearer " + KEY }, signal: AbortSignal.timeout(8000) });
+    if (answer.ok) data = await answer.json();
+  } catch (e) {
+    answer = null;
+  }
+  if (answer && [401, 403, 404].includes(answer.status)) {
+    copies.delete(at);
+    return null;
+  }
+  if (data === undefined) {
+    // It cannot be reached: the last copy stays.
+    if (!copy) throw new Error("The blog is not available right now.");
+    data = copy.data;
+  }
+  copies.set(at, { when: Date.now(), data: data });
+  return data;
+}
+
+async function listed() {
+  const found = await ask("/posts");
+  return found ? found.posts : [];
+}
+
+/** The post with its addresses on this website. A full picture address is left as it is. */
+function shown(post, slug, base) {
   const folder = base + "/" + slug + "/";
-  return Object.assign(post, {
+  const out = Object.assign({}, post, {
     slug: slug,
     url: base + "/" + slug,
-    html: post.html.split('src="images/').join('src="' + folder + "images/"),
-    cover: post.cover ? folder + post.cover : null,
+    cover: !post.cover ? null : /^https?:/.test(post.cover) ? post.cover : folder + post.cover,
   });
+  if (post.html) out.html = post.html.split('src="images/').join('src="' + folder + "images/");
+  return out;
+}
+
+/** One post, or null. Only a plain post name is accepted, so no other file can be read. base is such as "/blog". */
+async function getPost(slug, base) {
+  if (typeof slug !== "string" || !SLUG.test(slug)) return null;
+  if (LIVE) {
+    // Only names on the list are asked for, so a made-up address costs nothing.
+    if (!(await listed()).some((p) => p.slug === slug)) return null;
+    const found = await ask("/posts/" + slug);
+    return found && found.post ? shown(found.post, slug, base) : null;
+  }
+  const file = path.join(POSTS_DIR, slug, "post.json");
+  if (!fs.existsSync(file)) return null;
+  return shown(JSON.parse(fs.readFileSync(file, "utf8")), slug, base);
 }
 
 /** Every post, newest first. */
-function allPosts(base) {
-  return fs
-    .readdirSync(POSTS_DIR)
-    .map((name) => getPost(name, base))
-    .filter(Boolean)
-    .sort((a, b) => ((a.date + a.slug) < (b.date + b.slug) ? 1 : -1));
+async function allPosts(base) {
+  if (LIVE) return (await listed()).map((p) => shown(p, p.slug, base));
+  if (!fs.existsSync(POSTS_DIR)) return [];
+  const found = await Promise.all(fs.readdirSync(POSTS_DIR).map((name) => getPost(name, base)));
+  return found.filter(Boolean).sort((a, b) => (a.date + a.slug < b.date + b.slug ? 1 : -1));
 }
 
 /** The file of a picture, or null. */
@@ -375,7 +561,9 @@ function postPage(post) {
   ];
   if (SITE_URL) {
     head.push('<link rel="canonical" href="' + escape(SITE_URL + post.url) + '">');
-    if (post.cover) head.push('<meta property="og:image" content="' + escape(SITE_URL + post.cover) + '">');
+  }
+  if (post.cover && (SITE_URL || /^https?:/.test(post.cover))) {
+    head.push('<meta property="og:image" content="' + escape(/^https?:/.test(post.cover) ? post.cover : SITE_URL + post.cover) + '">');
   }
   post.fonts.forEach((font) => head.push('<link rel="stylesheet" href="' + escape(font) + '">'));
   head.push("<style>body{margin:0}\n" + post.css + "</style>");
@@ -383,8 +571,8 @@ function postPage(post) {
   return page(post.searchTitle, head.join("\n"), post.html);
 }
 
-function listPage(base) {
-  const items = allPosts(base).map((p) => {
+async function listPage(base) {
+  const items = (await allPosts(base)).map((p) => {
     const picture = p.cover ? '<img src="' + escape(p.cover) + '" alt="' + escape(p.coverAlt) + '" loading="lazy">' : "";
     return (
       '<li><a href="' + escape(p.url) + '">' + picture + "<div><h2>" + escape(p.title) + "</h2><p>" +
@@ -410,11 +598,12 @@ const { getPost, listPage, picturePath, postPage } = require("./blog-posts.cjs")
 
 const router = express.Router();
 
-router.get("/", (req, res) => res.send(listPage(req.baseUrl)));
+router.get("/", (req, res, next) => {
+  listPage(req.baseUrl).then((html) => res.send(html), next);
+});
 
 router.get("/:slug", (req, res, next) => {
-  const post = getPost(req.params.slug, req.baseUrl);
-  return post ? res.send(postPage(post)) : next();
+  getPost(req.params.slug, req.baseUrl).then((post) => (post ? res.send(postPage(post)) : next()), next);
 });
 
 router.get("/:slug/images/:name", (req, res, next) => {
@@ -428,39 +617,70 @@ module.exports = router;
 // ---------------------------------------------------------------------------
 // React and Next.js
 // ---------------------------------------------------------------------------
-const NEXT_POSTS = String.raw`// Reads the posts in content/blog. Each folder there is one post; its pictures are in public/blog.
+const NEXT_POSTS = String.raw`// Reads the posts in content/blog (pictures in public/blog), or with BLOG_KEY set straight from Growth OS.
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
 export const SITE_URL = ""; // Your website, such as https://www.example.com (used by Google and social networks)
 export const BLOG_TITLE = "Blog";
 
+const API_URL = "@@API@@";
+// To show posts from Growth OS by itself, put BLOG_KEY=your-key in .env.local and on your host.
+const KEY = process.env.BLOG_KEY || "";
+const LIVE = Boolean(API_URL && KEY);
+
 const DIR = path.join(process.cwd(), "content", "blog");
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** What Growth OS has at this path. Next.js keeps it for five minutes. null: not there, or the key is not accepted. */
+async function ask(at) {
+  const answer = await fetch(API_URL + at, { headers: { authorization: "Bearer " + KEY }, next: { revalidate: 300 } });
+  if ([401, 403, 404].includes(answer.status)) return null;
+  // Failing here leaves the page that was made before in place.
+  if (!answer.ok) throw new Error("The blog is not available right now.");
+  return answer.json();
+}
+
+async function listed() {
+  const found = await ask("/posts");
+  return found ? found.posts : [];
+}
+
+/** The post with its addresses on this website. A full picture address is left as it is. */
+function shown(post, slug) {
+  const folder = "/blog/" + slug + "/";
+  return {
+    ...post,
+    slug,
+    url: "/blog/" + slug,
+    html: post.html && post.html.split('src="images/').join('src="' + folder + "images/"),
+    cover: !post.cover ? null : /^https?:/.test(post.cover) ? post.cover : folder + post.cover,
+  };
+}
 
 /** One post, or null. Only a plain post name is accepted, so no other file can be read. */
 export async function getPost(slug) {
   if (!SLUG.test(slug)) return null;
+  if (LIVE) {
+    // Only names on the list are asked for, so a made-up address costs nothing.
+    if (!(await listed()).some((p) => p.slug === slug)) return null;
+    const found = await ask("/posts/" + slug);
+    return found && found.post ? shown(found.post, slug) : null;
+  }
   let text;
   try {
     text = await fs.readFile(path.join(DIR, slug, "post.json"), "utf8");
   } catch {
     return null;
   }
-  const post = JSON.parse(text);
-  const folder = "/blog/" + slug + "/";
-  return {
-    ...post,
-    slug,
-    url: "/blog/" + slug,
-    html: post.html.split('src="images/').join('src="' + folder + "images/"),
-    cover: post.cover ? folder + post.cover : null,
-  };
+  return shown(JSON.parse(text), slug);
 }
 
 /** Every post, newest first. */
 export async function allPosts() {
-  const posts = await Promise.all((await fs.readdir(DIR)).map(getPost));
+  if (LIVE) return (await listed()).map((p) => shown(p, p.slug));
+  const names = await fs.readdir(DIR).catch(() => []);
+  const posts = await Promise.all(names.map(getPost));
   return posts.filter(Boolean).sort((a, b) => (a.date + a.slug < b.date + b.slug ? 1 : -1));
 }
 `;
@@ -469,6 +689,7 @@ const NEXT_LIST = String.raw`import Link from "next/link";
 import { BLOG_TITLE, allPosts } from "./posts";
 
 export const metadata = { title: BLOG_TITLE };
+export const revalidate = 300;
 
 const css = "@@LIST_CSS@@";
 
@@ -500,11 +721,12 @@ export default async function BlogPage() {
 const NEXT_POST = String.raw`import { notFound } from "next/navigation";
 import { SITE_URL, allPosts, getPost } from "../posts";
 
-// Posts are made into pages when the website is built.
-export const dynamicParams = false;
+// Posts are made into pages when the website is built. With a key, new ones appear within five minutes.
+export const dynamicParams = true;
+export const revalidate = 300;
 
 export async function generateStaticParams() {
-  return (await allPosts()).map((p) => ({ slug: p.slug }));
+  return (await allPosts().catch(() => [])).map((p) => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }) {
@@ -519,7 +741,7 @@ export async function generateMetadata({ params }) {
       type: "article",
       title: post.searchTitle,
       description: post.searchDescription,
-      images: SITE_URL && post.cover ? [SITE_URL + post.cover] : undefined,
+      images: !post.cover ? undefined : /^https?:/.test(post.cover) ? [post.cover] : SITE_URL ? [SITE_URL + post.cover] : undefined,
     },
   };
 }
@@ -644,7 +866,8 @@ To use your own page layout, call get_post() from blog_posts.py and put post["cs
 3. Open /blog on your website.
 4. At the top of "blog/blog-posts.cjs" you can set your website's address and the title of the blog.
 
-Without Express, call getPost(), postPage() and listPage() from "blog-posts.cjs".` + MORE,
+Without Express, call getPost(), postPage() and listPage() from "blog-posts.cjs". getPost() and listPage() answer
+with a promise.` + MORE,
   react: (String.raw`YOUR BLOG FOR A REACT WEBSITE
 
 NEXT.JS (13.4 or newer, with the "app" folder)
@@ -661,4 +884,63 @@ Pages made only in the browser are harder for Google to read. For a blog that sh
     'copy only its folder, "{slug}", from "blog/posts".',
     'copy only its folder, "{slug}", from "content/blog" and from "public/blog".',
   ),
+};
+
+const LIVE_END = String.raw`
+
+WHAT HAPPENS THEN
+In Growth OS, open an approved post and choose "Publish to your website". It appears within five minutes.
+"Take off the website" removes it again. If Growth OS cannot be reached, your website keeps showing the last copy.
+
+KEEP THE KEY ON YOUR SERVER
+It can only read the posts shown on this website, but treat it like a password. If it gets out, connect the website
+again in Growth OS: that makes a new key and ends the old one.
+
+FONTS
+The design loads your brand's fonts from Google Fonts.
+`;
+
+/** The guide in the download for a website that reads its posts by itself. */
+export const LIVE_GUIDE: Record<Exclude<BlogKit, "html">, string> = {
+  php: String.raw`A BLOG THAT UPDATES ITSELF, FOR PHP
+
+1. Upload the "blog" folder to your website.
+2. Open "blog/index.php" in a text editor and paste your key between the quotes of $blogKey.
+   (Or leave it empty and set BLOG_KEY on your server.)
+3. Open yourwebsite.com/blog/
+
+It needs PHP 7.2 or newer and no database. It keeps a short-lived copy in "blog/cache", so the folder "blog"
+has to be writable.` + LIVE_END,
+  python: String.raw`A BLOG THAT UPDATES ITSELF, FOR PYTHON
+
+1. Copy the "blog" folder next to your app. (If you already have a package called "blog", give this one another name.)
+2. Set BLOG_KEY on your server to your key, or paste it at the top of "blog/blog_posts.py".
+3. Connect it:
+
+   Flask
+     from blog.flask_blog import blog
+     app.register_blueprint(blog, url_prefix="/blog")
+
+   Django, in urls.py
+     path("blog/", include("blog.django_blog")),
+
+4. Restart your app and open /blog/` + LIVE_END,
+  node: String.raw`A BLOG THAT UPDATES ITSELF, FOR NODE.JS
+
+1. Copy the "blog" folder into your project.
+2. Set BLOG_KEY on your server to your key, or paste it at the top of "blog/blog-posts.cjs".
+3. Connect it to Express:
+
+     const blog = require("./blog/express-blog.cjs");
+     app.use("/blog", blog);
+
+4. Restart your app and open /blog. It needs Node 18 or newer.` + LIVE_END,
+  react: String.raw`A BLOG THAT UPDATES ITSELF, FOR NEXT.JS
+
+1. Copy the "app" folder into your project. It only adds files. If your project has "src/app", copy "app/blog" there.
+2. Add a line BLOG_KEY=your-key to the file ".env.local", and add the same BLOG_KEY where your website is hosted.
+3. Start or build your website and open /blog.
+
+It needs Next.js 13.4 or newer with the "app" folder. Do not put "NEXT_PUBLIC_" before BLOG_KEY: that would send
+the key to every visitor.` + LIVE_END,
 };

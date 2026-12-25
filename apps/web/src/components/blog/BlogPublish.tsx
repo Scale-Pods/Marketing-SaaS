@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ExternalLink, Send } from "lucide-react";
 import { SITE_KINDS, type SiteKind } from "@growth-os/shared";
 import { JobProgress } from "@/components/JobProgress";
-import { publishBlogAction } from "@/app/blog/site-actions";
+import { publishBlogAction, showOnWebsiteAction } from "@/app/blog/site-actions";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
@@ -21,7 +21,8 @@ export interface PostSite {
   url: string;
   needsReconnect: boolean;
   /** Null when this post was never sent there. */
-  published: { version: number; status: "live" | "draft"; url: string | null; editUrl: string } | null;
+  /** `editUrl` is where it can be changed there. A website that reads its posts from us has no such place. */
+  published: { version: number; status: "live" | "draft"; url: string | null; editUrl: string | null } | null;
 }
 
 interface BlogPublishProps {
@@ -47,6 +48,9 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
   const there = site?.published ?? null;
   const system = site ? SITE_KINDS[site.kind] : "";
   const result = job?.status === "done" ? (job.output_ref as { url: string | null; live: boolean } | null) : null;
+  // A website the customer built reads its posts from us: nothing is sent, so there is no job to wait for.
+  const own = site?.kind === "custom";
+  const [done, setDone] = useState<string | null>(null);
 
   // The page behind this window lists where the post is.
   useEffect(() => {
@@ -57,7 +61,18 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
   // Opened again after it was done: start over.
   useEffect(() => {
     if (open && finished) setJobId(null);
+    if (open) setDone(null);
   }, [open]);
+
+  const show = () =>
+    site &&
+    startTransition(async () => {
+      setError(null);
+      const res = await showOnWebsiteAction({ postId, siteId: site.id, version });
+      if (!res.ok) return setError(res.error.message);
+      setDone(res.data.url);
+      router.refresh();
+    });
 
   const publish = () =>
     site &&
@@ -82,9 +97,17 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
       {!site ? (
         <EmptyState
           title="No website is connected to this brand"
-          hint={canConnect ? "Connect your WordPress or Webflow website once, then publish with one click." : "Ask an owner or admin to connect your WordPress or Webflow website in Channels."}
+          hint={canConnect ? "Connect your website once, then publish with one click." : "Ask an owner or admin to connect your website in Channels."}
           action={canConnect ? <Link href="/settings/channels#websites" className={`btn-primary inline-flex items-center rounded-xl px-4 ${button}`}>Connect a website</Link> : undefined}
         />
+      ) : done !== null ? (
+        <div className="space-y-4">
+          <p className="text-sm text-foreground">Your post is ready for the website. It shows there within five minutes.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <a href={done} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />See it</a>
+            <Button type="button" onClick={onClose} className={button}>Done</Button>
+          </div>
+        </div>
       ) : jobId ? (
         <div className="space-y-4">
           <JobProgress jobId={jobId} label={site.name} onRetry={() => setJobId(null)} />
@@ -93,7 +116,7 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
             {result && there && (
               <>
                 {result.live && result.url && <a href={result.url} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />See it</a>}
-                <a href={there.editUrl} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />Open in {system}</a>
+                {there.editUrl && <a href={there.editUrl} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />Open in {system}</a>}
               </>
             )}
             <Button type="button" onClick={onClose} className={button}>{finished ? "Done" : "Close"}</Button>
@@ -115,6 +138,10 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
           {site.needsReconnect ? (
             <p role="alert" className="text-sm text-destructive">
               This website no longer accepts our login. {canConnect ? <Link href="/settings/channels#websites" className="font-semibold underline">Connect it again</Link> : "Ask an owner or admin to connect it again in Channels."}
+            </p>
+          ) : own ? (
+            <p className="text-sm text-foreground">
+              {there ? "It is on your website. Updating puts this approved version there within five minutes." : "Your website shows it within five minutes, in the design you see in the preview."}
             </p>
           ) : (
             <>
@@ -138,7 +165,7 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" disabled={isPending} onClick={onClose} className={button}>Cancel</Button>
-            <Button type="button" loading={isPending} disabled={site.needsReconnect} onClick={publish} className={button}><Send className="h-4 w-4" />{isPublic ? "Update the post" : live ? "Publish now" : `Send to ${system}`}</Button>
+            <Button type="button" loading={isPending} disabled={site.needsReconnect} onClick={own ? show : publish} className={button}><Send className="h-4 w-4" />{isPublic ? "Update the post" : own || live ? "Publish now" : `Send to ${system}`}</Button>
           </div>
         </div>
       )}

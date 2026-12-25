@@ -20,6 +20,10 @@ interface ListedPost {
   status: BlogPostStatus;
   /** Public on a connected website. */
   live: boolean;
+  /** On a website that reads its posts from us, so deleting removes it there too. */
+  goesWithIt: boolean;
+  /** On WordPress or Webflow, which keep their own copy. */
+  staysThere: boolean;
   updatedAt: string;
   words: number;
   cover: string | null;
@@ -118,7 +122,7 @@ export function BlogList({ posts, canEdit }: { posts: ListedPost[]; canEdit: boo
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete “${deleting?.title ?? ""}”?`}
-        message={`The post is removed for everyone in the workspace. It cannot be undone.${deleting?.live ? " It stays on your website: delete it there as well if you want it gone." : ""}`}
+        message={`The post is removed for everyone in the workspace. It cannot be undone.${deleting?.goesWithIt ? " It also disappears from your own website." : ""}${deleting?.staysThere ? " It stays on WordPress or Webflow: delete it there as well if you want it gone." : ""}`}
         confirmLabel="Delete for good"
         destructive
         busy={isPending}

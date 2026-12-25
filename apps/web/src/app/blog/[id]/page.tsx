@@ -48,7 +48,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ id: s
         name: s.name,
         url: s.url,
         needsReconnect: s.status === "needs_reconnect",
-        published: p?.version && p.remote_status ? { version: p.version, status: p.remote_status, url: p.remote_url, editUrl: s.kind === "wordpress" ? `${s.admin_url}post.php?post=${encodeURIComponent(p.remote_id ?? "")}&action=edit` : s.admin_url } : null,
+        published: p?.version && p.remote_status ? { version: p.version, status: p.remote_status, url: p.remote_url, editUrl: s.kind === "wordpress" ? `${s.admin_url}post.php?post=${encodeURIComponent(p.remote_id ?? "")}&action=edit` : s.kind === "webflow" ? s.admin_url : null } : null,
       };
     });
     const nameOf = (uid: string | null) => {

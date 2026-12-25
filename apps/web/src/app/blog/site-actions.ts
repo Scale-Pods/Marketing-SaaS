@@ -2,13 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, blogPublishSchema, guessWebflowMapping, webflowId, webflowMappingProblem, webflowMappingSchema, webflowOwnFields, webflowSettingsSchema, type SiteKind } from "@growth-os/shared";
+import { AppError, appBaseUrl, blogPageAddress, blogPublishSchema, connectCustomSchema, guessWebflowMapping, webflowId, webflowMappingProblem, webflowMappingSchema, webflowOwnFields, webflowSettingsSchema, type LiveKit, type SiteKind } from "@growth-os/shared";
+import { buildLivePost, livePostUrl, newLiveKey } from "@growth-os/shared/src/blog-live";
 import { WEBFLOW_API, webflowClient } from "@growth-os/shared/src/webflow";
 import { authorizeUrl, findWordPress, wordPressClient } from "@growth-os/shared/src/wordpress";
-import type { Json } from "@growth-os/db";
+import type { BlogPost, Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { audit } from "@/lib/api/audit";
 import { createJob } from "@/lib/api/jobs";
+import { blogAssetIds, loadBlogBrand, toBlogContent } from "@/lib/server-only/blog";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 
 const uuid = z.string().uuid();
@@ -127,6 +129,96 @@ export const connectWebflowAction = withOrgAction({ feature: "blog", level: "ful
   return { name: site.name };
 });
 
+// ---- A website the customer built ----
+/** The key is made here and shown once. Only its fingerprint is kept. Connecting again makes a new one. */
+export const connectCustomAction = withOrgAction({ feature: "blog", level: "full", input: connectCustomSchema }, async (ctx, i) => {
+  assertManager(ctx);
+  await assertBrand(ctx, i.brandId);
+  const url = blogPageAddress(i.address);
+  if (!url) throw new AppError("VALIDATION_ERROR", "That does not look like a web address. Type it like example.com/blog.", 400);
+  const { key, hash } = newLiveKey();
+  const name = new URL(url).host.replace(/^www\./, "");
+  const { data: siteId, error } = await createAdminClient().rpc("blog_site_connect_custom", {
+    p_org: ctx.orgId,
+    p_brand: i.brandId,
+    p_user: ctx.user.id,
+    p_url: url,
+    p_name: name,
+    p_key_hash: hash,
+    p_kit: i.kit,
+  });
+  if (error || !siteId) {
+    ctx.log.error("could not save website", { error: error?.message });
+    throw new AppError("INTERNAL_ERROR", "The website could not be saved. Please try again.", 500);
+  }
+  await audit({ userId: ctx.user.id, orgId: ctx.orgId }, "blog_site.connected", { type: "blog_site", id: siteId }, { kind: "custom", website: url });
+  revalidatePath("/settings/channels");
+  return { key, name };
+});
+
+/** Put an approved post on a website that reads its posts from us, or update it there. The database checks it again. */
+export const showOnWebsiteAction = withOrgAction({ feature: "blog", level: "edit", input: blogPublishSchema.pick({ postId: true, siteId: true, version: true }) }, async (ctx, i) => {
+  const [{ data: row }, { data: site }] = await Promise.all([
+    ctx.supabase.from("blog_posts").select("*").eq("id", i.postId).eq("org_id", ctx.orgId).maybeSingle(),
+    ctx.supabase.from("blog_sites").select("id, brand_id, kind, url, status, settings").eq("id", i.siteId).eq("org_id", ctx.orgId).maybeSingle(),
+  ]);
+  const post = row as BlogPost | null;
+  if (!post) throw new AppError("NOT_FOUND", "That post was not found.", 404);
+  if (!site || site.kind !== "custom" || site.brand_id !== post.brand_id || site.status !== "active") throw new AppError("NOT_FOUND", "That website is not connected to this brand.", 404);
+  if (post.status !== "approved") throw new AppError("FORBIDDEN", "This post has to be approved before it can be published.", 403);
+  if (post.version !== i.version) throw new AppError("VALIDATION_ERROR", "This post was changed after you opened it. Reload the page first.", 409);
+
+  const content = toBlogContent(post);
+  const ids = [...new Set(blogAssetIds(content).filter((x): x is string => x !== null))];
+  const [brandRes, assetsRes] = await Promise.all([
+    ctx.supabase.from("brands").select("id, name").eq("org_id", ctx.orgId).eq("id", post.brand_id).single(),
+    ids.length
+      ? ctx.supabase.from("media_assets").select("id, content_type").eq("org_id", ctx.orgId).in("id", ids)
+      : Promise.resolve({ data: [] as { id: string; content_type: string }[], error: null }),
+  ]);
+  if (brandRes.error || assetsRes.error) throw new AppError("INTERNAL_ERROR", "The post could not be loaded. Please try again.", 500);
+
+  const base = appBaseUrl(process.env.NEXT_PUBLIC_APP_URL);
+  const { data, pictures } = buildLivePost({
+    content,
+    slug: post.slug,
+    date: post.decided_at ?? post.updated_at,
+    brand: await loadBlogBrand(ctx.supabase, ctx.orgId, brandRes.data),
+    imageTypes: Object.fromEntries((assetsRes.data ?? []).map((a) => [a.id, a.content_type])),
+    pictureUrl: (id) => `${base}/media/blog/${site.id}/${id}`,
+  });
+  const url = livePostUrl(site.url, (site.settings as { kit: LiveKit }).kit, post.slug);
+  const { error } = await createAdminClient().rpc("blog_live_publish", {
+    p_org: ctx.orgId,
+    p_user: ctx.user.id,
+    p_post: post.id,
+    p_site: site.id,
+    p_version: i.version,
+    p_url: url,
+    p_data: data as unknown as Json,
+    p_pictures: pictures,
+  });
+  if (error) {
+    // The database's own refusals are written for the person.
+    if (error.code === "P0001") throw new AppError("VALIDATION_ERROR", error.message, 409);
+    ctx.log.error("could not put the post on the website", { blog_post_id: post.id, error: error.message });
+    throw new AppError("INTERNAL_ERROR", "The post could not be published. Please try again.", 500);
+  }
+  revalidatePath(`/blog/${post.id}`);
+  return { url };
+});
+
+export const takeOffWebsiteAction = withOrgAction({ feature: "blog", level: "edit", input: blogPublishSchema.pick({ postId: true, siteId: true }) }, async (ctx, i) => {
+  const { data: done, error } = await createAdminClient().rpc("blog_live_remove", { p_org: ctx.orgId, p_user: ctx.user.id, p_post: i.postId, p_site: i.siteId });
+  if (error) {
+    ctx.log.error("could not take the post off the website", { blog_post_id: i.postId, error: error.message });
+    throw new AppError("INTERNAL_ERROR", "The post could not be taken off the website. Please try again.", 500);
+  }
+  if (!done) throw new AppError("NOT_FOUND", "That post is not on this website.", 404);
+  revalidatePath(`/blog/${i.postId}`);
+  return {};
+});
+
 export const disconnectSiteAction = withOrgAction({ feature: "blog", level: "full", input: z.object({ siteId: uuid }).strict() }, async (ctx, i) => {
   assertManager(ctx);
   const { data: site } = await ctx.supabase.from("blog_sites").select("id, kind, url, api_url").eq("id", i.siteId).eq("org_id", ctx.orgId).maybeSingle();
@@ -159,13 +251,14 @@ export const disconnectSiteAction = withOrgAction({ feature: "blog", level: "ful
 export const publishBlogAction = withOrgAction({ feature: "blog", level: "edit", input: blogPublishSchema }, async (ctx, i) => {
   const [{ data: post }, { data: site }] = await Promise.all([
     ctx.supabase.from("blog_posts").select("id, brand_id, status, version").eq("id", i.postId).eq("org_id", ctx.orgId).maybeSingle(),
-    ctx.supabase.from("blog_sites").select("id, brand_id, status").eq("id", i.siteId).eq("org_id", ctx.orgId).maybeSingle(),
+    ctx.supabase.from("blog_sites").select("id, brand_id, status, kind").eq("id", i.siteId).eq("org_id", ctx.orgId).maybeSingle(),
   ]);
   if (!post) throw new AppError("NOT_FOUND", "That post was not found.", 404);
   if (!site || site.brand_id !== post.brand_id) throw new AppError("NOT_FOUND", "That website is not connected to this brand.", 404);
   if (post.status !== "approved") throw new AppError("FORBIDDEN", "This post has to be approved before it can be published.", 403);
   if (post.version !== i.version) throw new AppError("VALIDATION_ERROR", "This post was changed after you opened it. Reload the page first.", 409);
   if (site.status !== "active") throw new AppError("VALIDATION_ERROR", "That website has to be connected again first.", 400);
+  if (site.kind === "custom") throw new AppError("VALIDATION_ERROR", "This website reads its posts itself. Reload the page and try again.", 400);
   const job = await createJob(ctx, { kind: "blog.publish", brandId: post.brand_id, input: i });
   revalidatePath(`/blog/${post.id}`);
   return job;

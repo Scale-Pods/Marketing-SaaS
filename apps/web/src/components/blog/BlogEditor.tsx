@@ -6,6 +6,7 @@ import { CheckCircle2, Circle, Download, Eye, Globe, ImagePlus, Loader2, Plus, S
 import { BLOG_TEMPLATES, SITE_KINDS, UPLOAD_RULES, blogChecks, blogWordCount, readingMinutes, slugify, type BlogBrand, type BlogContent, type BlogFaq } from "@growth-os/shared";
 import type { BlogPostStatus } from "@growth-os/db";
 import { blogImageUrlsAction, decideBlogAction, saveBlogAction, submitBlogAction, withdrawBlogAction } from "@/app/blog/actions";
+import { takeOffWebsiteAction } from "@/app/blog/site-actions";
 import { uploadBlogImage } from "@/lib/client/upload";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -53,6 +54,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
+  const [takingOff, setTakingOff] = useState<{ id: string; name: string } | null>(null);
   const [content, setContent] = useState(initial);
   const [slug, setSlug] = useState(post?.slug ?? "");
   // The address follows the title until someone writes their own, or the post exists.
@@ -259,12 +261,35 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
                     {saved && p.version < saved.version && <span className="text-[var(--accent-orange)]"> · an older version{status === "approved" ? ": publish it again to update it" : ""}</span>}
                   </span>
                   {p.status === "live" && p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">See it</a>}
-                  <a href={p.editUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">Open in {SITE_KINDS[kind]}</a>
+                  {p.editUrl && <a href={p.editUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">Open in {SITE_KINDS[kind]}</a>}
+                  {kind === "custom" && canEdit && (
+                    <button type="button" onClick={() => setTakingOff({ id, name })} className="text-xs font-semibold text-destructive underline-offset-2 hover:underline">Take off the website</button>
+                  )}
                 </li>
               ),
           )}
         </ul>
       )}
+      <ConfirmDialog
+        open={takingOff !== null}
+        title={`Take this post off ${takingOff?.name ?? ""}?`}
+        message="The website drops it within five minutes. It stays here, and you can publish it again."
+        confirmLabel="Take off"
+        destructive
+        busy={isPending}
+        onConfirm={() =>
+          takingOff &&
+          post &&
+          startTransition(async () => {
+            const res = await takeOffWebsiteAction({ postId: post.id, siteId: takingOff.id });
+            setTakingOff(null);
+            if (!res.ok) return notify(res.error.message, "error");
+            notify("Taken off the website.", "success");
+            router.refresh();
+          })
+        }
+        onCancel={() => setTakingOff(null)}
+      />
       {status === "in_review" && (
         <section aria-label="Approval" className="panel flex flex-col gap-3 !p-4 sm:flex-row sm:items-center">
           <div className="flex-1 text-sm text-foreground">

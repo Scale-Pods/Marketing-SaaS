@@ -85,6 +85,30 @@ export function blogMarkdown(c: BlogContent, slug: string, date: string, image: 
     .join("\n\n") + "\n";
 }
 
+/** One post as a website gets it: the same facts in a download and from the live connection. */
+export function blogPostData(c: BlogContent, slug: string, date: string, brand: BlogBrand, imageUrl: (assetId: string) => string | null) {
+  const options = { brand, imageUrl, date };
+  return {
+    format: "growth-os-blog/1",
+    slug,
+    title: c.title,
+    summary: c.excerpt,
+    category: c.category,
+    author: c.author,
+    date: date.slice(0, 10),
+    minutes: readingMinutes(blogWordCount(c.body)),
+    searchTitle: c.metaTitle.trim() || c.title,
+    searchDescription: c.metaDescription.trim() || c.excerpt,
+    cover: c.coverAssetId ? imageUrl(c.coverAssetId) : null,
+    coverAlt: c.coverAlt,
+    fonts: blogFontUrls(brand),
+    structuredData: blogJsonLd(c, options),
+    css: blogCss(c.template, c.theme, brand),
+    html: renderBlogArticle(c, options),
+  };
+}
+export type BlogPostData = ReturnType<typeof blogPostData>;
+
 export function buildBlogExport(i: BlogExportInput): BlogExport {
   const { content: c, slug, brand, kit } = i;
   const used = [...new Set([c.coverAssetId, ...c.body.map((b) => (b.type === "image" ? b.assetId : null))])].filter((x): x is string => x !== null);
@@ -94,28 +118,9 @@ export function buildBlogExport(i: BlogExportInput): BlogExport {
     if (ext) names.set(id, `images/${id === c.coverAssetId ? "cover" : `picture-${[...names.keys()].filter((k) => k !== c.coverAssetId).length + 1}`}.${ext}`);
   }
   const imageUrl = (id: string) => names.get(id) ?? null;
+  const post = blogPostData(c, slug, i.date, brand, imageUrl);
+  const { css, html } = post;
   const options = { brand, imageUrl, date: i.date };
-  const html = renderBlogArticle(c, options);
-  const css = blogCss(c.template, c.theme, brand);
-
-  const post = {
-    format: "growth-os-blog/1",
-    slug,
-    title: c.title,
-    summary: c.excerpt,
-    category: c.category,
-    author: c.author,
-    date: i.date.slice(0, 10),
-    minutes: readingMinutes(blogWordCount(c.body)),
-    searchTitle: c.metaTitle.trim() || c.title,
-    searchDescription: c.metaDescription.trim() || c.excerpt,
-    cover: c.coverAssetId ? imageUrl(c.coverAssetId) : null,
-    coverAlt: c.coverAlt,
-    fonts: blogFontUrls(brand),
-    structuredData: blogJsonLd(c, options),
-    css,
-    html,
-  };
 
   // Next.js serves pictures from its public folder; everything else keeps a post together in one folder.
   const react = kit === "react";
@@ -123,7 +128,8 @@ export function buildBlogExport(i: BlogExportInput): BlogExport {
   const imageFolder = react ? `public/blog/${slug}` : folder;
   const files: Record<string, string> = {
     "README.txt": KIT_GUIDE[kit].replace(/\{slug\}/g, slug),
-    ...KIT_FILES[kit],
+    // A download reads the post in its own folder, so the address of the live connection stays empty.
+    ...Object.fromEntries(Object.entries(KIT_FILES[kit]).map(([path, text]) => [path, text.split("@@API@@").join("")])),
     [`${folder}/post.json`]: `${JSON.stringify(post, null, 2)}\n`,
     [`${folder}/post.md`]: blogMarkdown(c, slug, i.date, imageUrl),
   };

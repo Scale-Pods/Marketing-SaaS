@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ExternalLink, Globe, Plus, RotateCw, Trash2 } from "lucide-react";
-import { SITE_KINDS, type SiteKind } from "@growth-os/shared";
+import { CheckCircle2, ExternalLink, Globe, KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
+import { formatDistanceToNowStrict } from "date-fns";
+import { SITE_KINDS, type LiveKit, type SiteKind } from "@growth-os/shared";
 import type { BlogSite } from "@growth-os/db";
 import { connectSiteAction, disconnectSiteAction, findSiteAction } from "@/app/blog/site-actions";
 import { Badge } from "@/components/ui/Badge";
@@ -13,8 +14,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { BrandChoice, ConnectWebflow } from "./ConnectWebflow";
+import { ConnectCustom } from "./ConnectCustom";
 
-type Site = Pick<BlogSite, "id" | "brand_id" | "kind" | "name" | "url" | "account_name" | "status">;
+type Site = Pick<BlogSite, "id" | "brand_id" | "kind" | "name" | "url" | "account_name" | "status" | "settings" | "last_read_at">;
 interface BlogSitesProps {
   sites: Site[];
   brands: { id: string; name: string }[];
@@ -27,14 +29,17 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [connecting, setConnecting] = useState<{ kind: SiteKind; brandId: string; address: string } | null>(null);
+  const [connecting, setConnecting] = useState<{ kind: SiteKind; brandId: string; address: string; kit?: LiveKit } | null>(null);
   const [leaving, setLeaving] = useState<Site | null>(null);
   const section = useRef<HTMLElement>(null);
+  // "5 minutes ago" differs between the server and the browser, so it is only written in the browser.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // The page arrives in pieces, so the browser has looked for "#websites" before it was there.
   useEffect(() => {
     if (window.location.hash === "#websites") section.current?.scrollIntoView();
   }, []);
-  const Connect = connecting?.kind === "webflow" ? ConnectWebflow : ConnectWordPress;
+  const Connect = connecting?.kind === "webflow" ? ConnectWebflow : connecting?.kind === "custom" ? ConnectCustom : ConnectWordPress;
   const shown = sites.filter((s) => s.status !== "disconnected");
 
   const disconnect = (site: Site) =>
@@ -42,6 +47,10 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
       const res = await disconnectSiteAction({ siteId: site.id });
       setLeaving(null);
       if (!res.ok) return notify(res.error.message, "error");
+      if (site.kind === "custom") {
+        notify("Disconnected. The website can no longer read your posts.", "success");
+        return router.refresh();
+      }
       const rest = site.kind === "webflow" ? "You can also delete the token in Webflow, in the site settings under Apps & integrations." : "You can also remove the “Growth OS” password in WordPress, under Users, Profile.";
       notify(res.data.revoked ? "Disconnected. The password was removed from WordPress too." : `Disconnected. ${rest}`, "success");
       router.refresh();
@@ -56,9 +65,9 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
         </div>
         {canManage && brands.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {(["wordpress", "webflow"] as const).map((kind) => (
+            {(["wordpress", "webflow", "custom"] as const).map((kind) => (
               <Button key={kind} type="button" onClick={() => setConnecting({ kind, brandId: activeBrandId ?? brands[0]!.id, address: "" })} className="min-h-[40px] !px-3.5 text-xs">
-                <Plus className="h-4 w-4" />Connect {SITE_KINDS[kind]}
+                <Plus className="h-4 w-4" />Connect {kind === "custom" ? "your own website" : SITE_KINDS[kind]}
               </Button>
             ))}
           </div>
@@ -66,7 +75,7 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
       </div>
 
       {shown.length === 0 ? (
-        <EmptyState icon={<Globe className="h-6 w-6" />} title="No website connected yet" hint={canManage ? "Connect your WordPress or Webflow website to publish blog posts there." : "An owner or admin can connect a WordPress or Webflow website."} />
+        <EmptyState icon={<Globe className="h-6 w-6" />} title="No website connected yet" hint={canManage ? "Connect WordPress, Webflow or a website you built to publish blog posts there." : "An owner or admin can connect a website."} />
       ) : (
         <ul className="divide-y divide-border/40">
           {shown.map((s) => (
@@ -79,11 +88,19 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
                   {s.account_name && ` · ${s.kind === "webflow" ? "posts go to" : "posts as"} ${s.account_name}`}
                   {brands.length > 1 && ` · ${brands.find((b) => b.id === s.brand_id)?.name ?? "another brand"}`}
                 </p>
+                {s.kind === "custom" && mounted && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {s.last_read_at ? `The website last asked for its posts ${formatDistanceToNowStrict(new Date(s.last_read_at), { addSuffix: true })}.` : "The website has not asked for its posts yet. Put the key and the files on it."}
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-2.5">
                 <Badge tone={s.status === "active" ? "green" : "orange"}>{s.status === "active" ? "Connected" : "Needs reconnect"}</Badge>
                 {canManage && s.status === "needs_reconnect" && (
                   <Button type="button" onClick={() => setConnecting({ kind: s.kind, brandId: s.brand_id, address: s.url })} className="min-h-[36px] !px-3 text-xs"><RotateCw className="h-3.5 w-3.5" />Reconnect</Button>
+                )}
+                {canManage && s.kind === "custom" && (
+                  <button type="button" onClick={() => setConnecting({ kind: "custom", brandId: s.brand_id, address: s.url, kit: (s.settings as { kit?: LiveKit }).kit })} className="btn-ghost inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs"><KeyRound className="h-3.5 w-3.5" />New key</button>
                 )}
                 {canManage && (
                   <button type="button" onClick={() => setLeaving(s)} aria-label={`Disconnect ${s.name}`} className="rounded-lg p-2 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
@@ -109,7 +126,7 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
       <ConfirmDialog
         open={leaving !== null}
         title={`Disconnect ${leaving?.name ?? ""}?`}
-        message="New posts can no longer be sent there. Posts that are already on the website stay as they are."
+        message={leaving?.kind === "custom" ? "The website can no longer read your posts, so they disappear from it. They stay here, and connecting again brings them back." : "New posts can no longer be sent there. Posts that are already on the website stay as they are."}
         confirmLabel="Disconnect"
         destructive
         busy={isPending}
