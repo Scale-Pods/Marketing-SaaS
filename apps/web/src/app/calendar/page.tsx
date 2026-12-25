@@ -2,20 +2,15 @@ import Link from "next/link";
 import { Plus, Wand2 } from "lucide-react";
 import { gridRange, parseMonthKey } from "@growth-os/shared";
 import { getAppContext } from "@/lib/app-context";
-import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { toPostViews } from "@/lib/server-only/post-views";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CalendarView } from "@/components/calendar/CalendarView";
-import type { CalendarFile, CalendarPost } from "@/components/calendar/types";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
 const LIMIT = 500;
-
-type StoredFile = { asset_id?: unknown; path?: unknown; kind?: unknown };
-const filesOf = (post: ScheduledPost) => (Array.isArray(post.media) ? post.media : []) as StoredFile[];
-const fileKind = (kind: unknown): CalendarFile["kind"] => (kind === "pdf" ? "pdf" : kind === "video" || kind === "post-video" ? "video" : "image");
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const ctx = await getAppContext();
@@ -41,45 +36,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // An empty calendar would read as "nothing is scheduled": say that it could not be loaded instead.
   if (postsRes.error || accountsRes.error) throw new Error("The calendar could not be loaded.");
   const rows = (postsRes.data ?? []) as ScheduledPost[];
-  const accounts = new Map(((accountsRes.data ?? []) as SocialAccount[]).map((a) => [a.id, a]));
-
-  // A post holds either an upload's id (written in the composer) or a file path (copied from its content).
-  const assetIds = [...new Set(rows.flatMap((p) => filesOf(p).map((f) => f.asset_id)).filter((x): x is string => typeof x === "string"))];
-  const itemIds = [...new Set(rows.map((p) => p.content_item_id).filter((x): x is string => Boolean(x)))];
-  const [assetRes, itemMediaRes] = await Promise.all([
-    assetIds.length ? supabase.from("media_assets").select("id, path, kind").eq("org_id", org.id).in("id", assetIds) : Promise.resolve({ data: [] as { id: string; path: string; kind: string }[] }),
-    itemIds.length ? supabase.from("content_item_media").select("path, thumb_path").eq("org_id", org.id).in("content_item_id", itemIds) : Promise.resolve({ data: [] as { path: string; thumb_path: string | null }[] }),
-  ]);
-  const assets = new Map((assetRes.data ?? []).map((a) => [a.id, a]));
-  const thumbs = new Map((itemMediaRes.data ?? []).map((m) => [m.path, m.thumb_path]));
-
-  const stored = rows.map((post) =>
-    filesOf(post).flatMap((f) => {
-      const asset = typeof f.asset_id === "string" ? assets.get(f.asset_id) : undefined;
-      const path = asset?.path ?? (typeof f.path === "string" ? f.path : null);
-      return path ? [{ kind: fileKind(asset?.kind ?? f.kind), path, thumb: thumbs.get(path) ?? null }] : [];
-    }),
-  );
-  const urls = await signMediaPaths(org.id, stored.flatMap((list) => list.flatMap((f) => [f.path, f.thumb])));
-
-  const posts: CalendarPost[] = rows.map((p, i) => {
-    const account = accounts.get(p.social_account_id);
-    return {
-      id: p.id,
-      status: p.status,
-      caption: p.caption ?? "",
-      scheduledFor: p.scheduled_for,
-      publishedAt: p.published_at,
-      createdAt: p.created_at,
-      postUrl: p.post_url,
-      error: p.last_error_message,
-      contentItemId: p.content_item_id,
-      story: (p.platform_options as { placement?: unknown } | null)?.placement === "story",
-      platform: account?.platform ?? null,
-      accountName: account?.display_name ?? null,
-      files: stored[i]!.map((f) => ({ kind: f.kind, url: urls[f.path] ?? null, thumb: (f.thumb && urls[f.thumb]) || null })),
-    };
-  });
+  const posts = await toPostViews(supabase, org.id, rows, (accountsRes.data ?? []) as SocialAccount[]);
 
   // What this person may do here. The server checks again on every change.
   const canDo = (feature: string) => ["edit", "full"].includes(ctx.features.find((f) => f.feature === feature)?.level ?? "none");

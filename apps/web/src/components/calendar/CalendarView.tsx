@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileText, Loader2, Play, Plus } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, Plus } from "lucide-react";
 import { localDayKey, monthGrid, postMoment, shiftMonth, suggestedTime } from "@growth-os/shared";
 import { Modal } from "@/components/ui/Modal";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
-import { CalendarPostModal } from "./CalendarPostModal";
-import { timeOf, toneColor, type CalendarPost } from "./types";
+import { PostModal } from "@/components/posts/PostModal";
+import { PostTile } from "@/components/posts/PostTile";
+import { timeOf, toneColor, type PostView } from "@/components/posts/types";
+import { useRefreshWhileSending } from "@/components/posts/use-refresh-while-sending";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHOWN = 3;
@@ -20,7 +22,7 @@ const dayTitle = (key: string) => {
 };
 
 interface CalendarViewProps {
-  posts: CalendarPost[];
+  posts: PostView[];
   month: string;
   /** Publishing edit access: add posts, change the schedule. */
   canManage: boolean;
@@ -34,26 +36,13 @@ export function CalendarView({ posts, month, canManage }: CalendarViewProps) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => setNow(new Date()), [posts]);
 
-  // While a post is on its way out, look again every few seconds (for two minutes at most) so its result shows.
-  const sending = posts
-    .filter((p) => p.status === "publishing" || (p.status === "scheduled" && p.scheduledFor && Date.parse(p.scheduledFor) <= Date.now()))
-    .map((p) => p.id)
-    .join();
-  useEffect(() => {
-    if (!sending) return;
-    let tries = 0;
-    const timer = setInterval(() => {
-      router.refresh();
-      if (++tries >= 24) clearInterval(timer);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [sending, router]);
+  useRefreshWhileSending(posts);
 
   const days = monthGrid(month);
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
   const today = now ? localDayKey(now) : null;
 
-  const byDay = new Map<string, { post: CalendarPost; at: string }[]>();
+  const byDay = new Map<string, { post: PostView; at: string }[]>();
   if (now) {
     for (const post of posts) {
       const at = postMoment(post);
@@ -193,7 +182,7 @@ export function CalendarView({ posts, month, canManage }: CalendarViewProps) {
       </Modal>
 
       {openPost && (
-        <CalendarPostModal
+        <PostModal
           key={openPost.id}
           post={openPost}
           canManage={canManage}
@@ -208,46 +197,21 @@ export function CalendarView({ posts, month, canManage }: CalendarViewProps) {
 }
 
 /** A square thumbnail of one post, the way the day window lists them. */
-function Tile({ post, at, onOpen }: { post: CalendarPost; at: string; onOpen: () => void }) {
-  const file = post.files[0];
+function Tile({ post, at, onOpen }: { post: PostView; at: string; onOpen: () => void }) {
   const Icon = post.status === "published" ? CheckCircle2 : post.status === "failed" ? AlertCircle : post.status === "publishing" ? Loader2 : Clock;
-  const picture = file && (file.thumb ?? (file.kind === "image" ? file.url : null));
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`${post.accountName ?? "Post"} at ${timeOf(at)}, ${post.status}: ${post.caption || "Untitled post"}`}
-      className="group relative aspect-square overflow-hidden rounded-lg bg-[var(--fill-tertiary)] text-left"
-    >
-      {picture ? (
-        <img src={picture} alt="" className="h-full w-full object-cover" />
-      ) : file?.kind === "video" && file.url ? (
-        <video src={file.url} muted playsInline preload="metadata" className="h-full w-full object-cover" />
-      ) : file?.kind === "pdf" ? (
-        <span className="flex h-full w-full flex-col items-center justify-center gap-1 text-[10px] font-semibold text-muted-foreground">
-          <FileText className="h-5 w-5" />
-          PDF document
+    <PostTile
+      platform={post.platform}
+      file={post.files[0]}
+      text={post.caption || "Untitled post"}
+      label={`${post.accountName ?? "Post"} at ${timeOf(at)}, ${post.status}: ${post.caption || "Untitled post"}`}
+      topRight={
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/60" style={{ color: toneColor(post.status) }}>
+          <Icon className="h-3.5 w-3.5" />
         </span>
-      ) : (
-        <span className="mx-2 mt-8 line-clamp-3 text-center text-[11px] text-muted-foreground sm:line-clamp-4">{post.caption || "Untitled post"}</span>
-      )}
-      {file?.kind === "video" && (
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white">
-            <Play className="h-3.5 w-3.5" fill="currentColor" />
-          </span>
-        </span>
-      )}
-      <span className="absolute left-1.5 top-1.5">
-        <PlatformBadge platform={post.platform} iconOnly />
-      </span>
-      <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60" style={{ color: toneColor(post.status) }}>
-        <Icon className="h-3.5 w-3.5" />
-      </span>
-      <span className="absolute bottom-1.5 right-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{timeOf(at)}</span>
-      <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-        View post
-      </span>
-    </button>
+      }
+      bottomRight={timeOf(at)}
+      onOpen={onOpen}
+    />
   );
 }

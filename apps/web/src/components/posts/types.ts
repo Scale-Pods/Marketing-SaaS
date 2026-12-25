@@ -1,13 +1,13 @@
 import type { PostStatus } from "@/components/ui/StatusBadge";
 
-export interface CalendarFile {
+export interface PostFile {
   kind: "image" | "video" | "pdf";
   url: string | null;
   /** A small copy, when there is one. */
   thumb: string | null;
 }
 
-export interface CalendarPost {
+export interface PostView {
   id: string;
   status: Extract<PostStatus, "draft" | "scheduled" | "publishing" | "published" | "failed" | "canceled">;
   caption: string;
@@ -21,11 +21,17 @@ export interface CalendarPost {
   story: boolean;
   platform: string | null;
   accountName: string | null;
-  files: CalendarFile[];
+  files: PostFile[];
 }
 
-/** green = published, blue = waiting to go out, orange = needs attention. */
-export const toneColor = (status: CalendarPost["status"]) =>
-  status === "published" ? "var(--accent-green)" : status === "failed" ? "var(--accent-orange)" : "var(--accent-blue)";
+/** green = published, blue = waiting to go out, orange = needs attention, grey = not going anywhere yet. */
+export const toneColor = (status: PostView["status"]) =>
+  status === "published"
+    ? "var(--accent-green)"
+    : status === "failed"
+      ? "var(--accent-orange)"
+      : status === "draft" || status === "canceled"
+        ? "#c7ccd4"
+        : "var(--accent-blue)";
 
 export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });

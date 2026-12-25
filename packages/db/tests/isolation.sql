@@ -2762,6 +2762,12 @@ begin
   select status into v_status from public.scheduled_posts where id = v_post2;
   perform isolation_test.record('publish_approval', 'content_items', 'a_owner', 'deleting the content cancels its scheduled post', res.state is null and v_status = 'canceled', coalesce(res.msg, 'status=' || coalesce(v_status, '-')));
 
+  -- only owners and admins may delete content that is waiting to be published
+  insert into public.content_items (org_id, brand_id, type, status, body, created_by) values (v_a, v_brand, 'caption', 'ready', 'not yours to delete', v_editor) returning id into i2;
+  select * into res from isolation_test.try('c_user', format('delete from public.content_items where id = %L', i2));
+  select count(*) into v_n from public.content_items where id = i2;
+  perform isolation_test.record('publish_approval', 'content_items', 'c_user', 'an editor cannot delete content, even their own', v_n = 1 and coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || coalesce(res.rows_affected, 0)));
+
   -- Starter: no approval needed, but a sent-back post stays held
   update public.organizations set plan_id = 'starter' where id = v_a;
   select * into res from isolation_test.try('a_admin', format(v_ins, 'null', 'scheduled', v_at, 'c19 starter typed'));

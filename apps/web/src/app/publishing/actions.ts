@@ -205,6 +205,24 @@ export const cancelPostAction = withOrgAction({ ...OPTS, input: idInput }, async
   return { id: i.id };
 });
 
+/**
+ * Delete a piece of content that is waiting to be published. Owners and admins only (the database enforces the same),
+ * and never one with a post still in Publishing: that post would be left unable to go out.
+ */
+export const deleteContentAction = withOrgAction({ ...OPTS, input: idInput }, async (ctx, i) => {
+  if (ctx.role !== "owner" && ctx.role !== "admin") throw new AppError("FORBIDDEN", "Only an owner or admin can delete content.", 403);
+  const posts = await ctx.supabase.from("scheduled_posts").select("id").eq("org_id", ctx.orgId).eq("content_item_id", i.id).neq("status", "canceled").limit(1);
+  if (posts.error) throw new AppError("INTERNAL_ERROR", "Could not check the posts made from this content.", 500);
+  if (posts.data.length > 0) throw new AppError("VALIDATION_ERROR", "A post made from this is in Publishing. Cancel that post first.", 400);
+  const { data, error } = await ctx.supabase.from("content_items").delete().eq("id", i.id).eq("org_id", ctx.orgId).in("status", ["ready", "approved"]).select("id");
+  if (error) throw dbFailure(ctx, "delete content failed", error);
+  if (!data || data.length === 0) throw new AppError("NOT_FOUND", "That content was not found, or it is no longer waiting to be published.", 404);
+  revalidatePath("/review");
+  revalidatePath("/publishing");
+  revalidatePath("/calendar");
+  return { id: i.id };
+});
+
 export const reschedulePostAction = withOrgAction({ ...OPTS, input: rescheduleInput }, async (ctx, i) => {
   await assertPostable(ctx, i.id);
   const { data, error } = await ctx.supabase.from("scheduled_posts").update({ status: "scheduled", scheduled_for: i.scheduledFor }).eq("id", i.id).eq("org_id", ctx.orgId).select("id");
