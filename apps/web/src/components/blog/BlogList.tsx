@@ -7,6 +7,7 @@ import { formatDistanceToNowStrict } from "date-fns";
 import { FileText, Trash2 } from "lucide-react";
 import type { BlogPostStatus } from "@growth-os/db";
 import { deleteBlogAction } from "@/app/blog/actions";
+import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
@@ -17,6 +18,8 @@ interface ListedPost {
   title: string;
   category: string;
   status: BlogPostStatus;
+  /** Public on a connected website. */
+  live: boolean;
   updatedAt: string;
   words: number;
   cover: string | null;
@@ -95,7 +98,7 @@ export function BlogList({ posts, canEdit }: { posts: ListedPost[]; canEdit: boo
                   </span>
                 )}
                 <span className="flex flex-1 flex-col gap-2 p-4 pr-12">
-                  <span><BlogStatus status={p.status} /></span>
+                  <span className="flex flex-wrap gap-1.5"><BlogStatus status={p.status} />{p.live && <Badge tone="green">On your website</Badge>}</span>
                   <span className="line-clamp-2 text-sm font-semibold text-foreground">{p.title}</span>
                   <span className="mt-auto text-xs text-muted-foreground">
                     {[p.brandName, p.category, `${p.words} words`, mounted ? `changed ${formatDistanceToNowStrict(new Date(p.updatedAt), { addSuffix: true })}` : null].filter(Boolean).join(" · ")}
@@ -115,7 +118,7 @@ export function BlogList({ posts, canEdit }: { posts: ListedPost[]; canEdit: boo
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete “${deleting?.title ?? ""}”?`}
-        message="The post is removed for everyone in the workspace. It cannot be undone."
+        message={`The post is removed for everyone in the workspace. It cannot be undone.${deleting?.live ? " It stays on your website: delete it there as well if you want it gone." : ""}`}
         confirmLabel="Delete for good"
         destructive
         busy={isPending}

@@ -29,3 +29,4 @@ export * from "./blog";
 export * from "./blog-render";
 export * from "./blog-brief";
 export * from "./blog-kit-list";
+export * from "./blog-publish";

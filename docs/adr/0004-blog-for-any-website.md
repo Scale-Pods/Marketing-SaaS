@@ -27,3 +27,7 @@ The build plan left the Blog out of the first version, because the internal tool
 - On WordPress and Webflow the website's own theme decides part of the look.
 - Preview and downloaded pages load the brand's fonts from Google Fonts.
 - Downloads (step 3): only an approved post can be downloaded. The kits are plain files in `packages/shared/src/blog-kits.ts` and run on the customer's own server, so they accept only plain post names as addresses. After changing one, write all kits to a folder with `pnpm exec tsx tests/blog-export.test.ts <folder>` (from `packages/shared`) and run them on a real PHP, Flask, Django, Express and Next.js site.
+- WordPress (step 4): connected with an "application password" the customer makes for us and pastes in; it is kept in Vault. We do not ask WordPress to send it back by itself, because it would travel in a web address. Posts are sent as ordinary WordPress blocks (`packages/shared/src/blog-blocks-wp.ts`), so they take the look of the website and can be edited there. The block markup must match WordPress's own to the letter: after changing it, open a post in a real WordPress editor.
+- Everything that talks to an address typed by a customer goes through `packages/shared/src/net-guard.ts`. It refuses private addresses at the moment of connecting.
+- The database decides what may leave (`claim_blog_publication`): an approved post, in the approved version, to a website of the same brand, one job at a time.
+- WordPress itself has no place for the search title and description (SEO plugins add their own), so those are not sent.

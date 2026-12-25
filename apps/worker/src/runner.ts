@@ -50,7 +50,11 @@ export type Handler = (ctx: HandlerContext) => Promise<HandlerResult>;
 
 /** Throw this for provider hiccups worth retrying (429, 5xx, timeouts). Everything else fails the job. */
 export class RetryableJobError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Shown to the customer when the last try failed as well. */
+    readonly publicMessage?: string,
+  ) {
     super(message);
     this.name = "RetryableJobError";
   }
@@ -125,7 +129,7 @@ export async function runJob(d: RunnerDeps, args: RunArgs, handler: Handler): Pr
       message = e.message;
     } else if (e instanceof RetryableJobError) {
       code = "PROVIDER_ERROR";
-      message = "The service we depend on did not respond after several tries. Nothing was charged. Please try again later.";
+      message = e.publicMessage ?? "The service we depend on did not respond after several tries. Nothing was charged. Please try again later.";
     }
     log.error("job failed", { ...ctxLog, code, error: e instanceof Error ? e.message : String(e), ...(e instanceof AppError && e.details ? { detail: e.details } : {}) });
     await store.markFailed(job.id, code, message);

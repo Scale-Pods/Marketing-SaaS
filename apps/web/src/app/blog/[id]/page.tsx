@@ -29,13 +29,27 @@ export default async function BlogPostPage({ params }: { params: Promise<{ id: s
   if (row && brand) {
     const initial = toBlogContent(row);
     const people = [row.submitted_by, row.decided_by].filter((x): x is string => Boolean(x));
-    const [blogBrand, imageUrls, accessRes, selfRes, namesRes] = await Promise.all([
+    const [blogBrand, imageUrls, accessRes, selfRes, namesRes, sitesRes, publicationsRes] = await Promise.all([
       loadBlogBrand(supabase, org.id, brand),
       blogImageUrls(supabase, org.id, blogAssetIds(initial)),
       supabase.rpc("my_review_access", { p_org: org.id }),
       supabase.rpc("can_self_approve", { p_org: org.id }),
       people.length ? supabase.from("profiles").select("id, full_name, email").in("id", people) : Promise.resolve({ data: [] as { id: string; full_name: string | null; email: string | null }[] }),
+      supabase.from("blog_sites").select("id, name, url, admin_url, status").eq("org_id", org.id).eq("brand_id", row.brand_id).neq("status", "disconnected").order("created_at"),
+      supabase.from("blog_publications").select("site_id, remote_id, remote_url, remote_status, version").eq("org_id", org.id).eq("post_id", row.id).not("version", "is", null),
     ]);
+    // Without these the page would offer to publish something that is already there.
+    if (sitesRes.error || publicationsRes.error) throw new Error("This blog post could not be loaded.");
+    const sites = (sitesRes.data ?? []).map((s) => {
+      const p = (publicationsRes.data ?? []).find((x) => x.site_id === s.id);
+      return {
+        id: s.id,
+        name: s.name,
+        url: s.url,
+        needsReconnect: s.status === "needs_reconnect",
+        published: p?.version && p.remote_status ? { version: p.version, status: p.remote_status, url: p.remote_url, editUrl: `${s.admin_url}post.php?post=${encodeURIComponent(p.remote_id ?? "")}&action=edit` } : null,
+      };
+    });
     const nameOf = (uid: string | null) => {
       const p = (namesRes.data ?? []).find((n) => n.id === uid);
       return p ? p.full_name?.trim() || p.email || null : null;
@@ -64,6 +78,8 @@ export default async function BlogPostPage({ params }: { params: Promise<{ id: s
         canEdit={level === "edit" || level === "full"}
         canApprove={(access?.level ?? 0) >= 3}
         secondPersonNeeded={Boolean(access?.maker_checker) && !selfRes.data && wrote}
+        sites={sites}
+        canConnect={ctx.role === "owner" || ctx.role === "admin"}
       />
     );
   }

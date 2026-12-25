@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Circle, Download, Eye, ImagePlus, Loader2, Plus, Send, Trash2, Undo2, X } from "lucide-react";
+import { CheckCircle2, Circle, Download, Eye, Globe, ImagePlus, Loader2, Plus, Send, Trash2, Undo2, X } from "lucide-react";
 import { BLOG_TEMPLATES, UPLOAD_RULES, blogChecks, blogWordCount, readingMinutes, slugify, type BlogBrand, type BlogContent, type BlogFaq } from "@growth-os/shared";
 import type { BlogPostStatus } from "@growth-os/db";
 import { blogImageUrlsAction, decideBlogAction, saveBlogAction, submitBlogAction, withdrawBlogAction } from "@/app/blog/actions";
@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import { BlogPicturesProvider } from "./BlogPictures";
 import { BlogDownload } from "./BlogDownload";
 import { BlogFrame, BlogPreviewModal } from "./BlogPreview";
+import { BlogPublish, type PostSite } from "./BlogPublish";
 import { BlogStatus } from "./BlogStatus";
 import { RichText } from "./RichText";
 
@@ -40,11 +41,15 @@ interface BlogEditorProps {
   canApprove: boolean;
   /** The plan asks for a second person, and this one wrote or sent the post. */
   secondPersonNeeded?: boolean;
+  /** Connected websites of this brand, with what is there of this post. */
+  sites?: PostSite[];
+  /** This person may connect a website. */
+  canConnect?: boolean;
 }
 
 const usedPictures = (c: BlogContent) => [c.coverAssetId, ...c.body.map((b) => (b.type === "image" ? b.assetId : null))].filter((x): x is string => Boolean(x));
 
-export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, canApprove, secondPersonNeeded = false }: BlogEditorProps) {
+export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, canApprove, secondPersonNeeded = false, sites = [], canConnect = false }: BlogEditorProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -60,6 +65,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
   const [uploads, setUploads] = useState(0);
   const [preview, setPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [asking, setAsking] = useState<"submit" | "send_back" | "approve" | "leave" | null>(null);
   const [note, setNote] = useState("");
   const coverRef = useRef<HTMLInputElement>(null);
@@ -230,11 +236,34 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
             Approved{post?.decidedBy ? ` by ${post.decidedBy}` : ""}. {canEdit && "If you change anything, it needs a new approval."}
           </p>
           {canEdit && (
-            <Button type="button" disabled={dirty} title={dirty ? "Save or drop your changes first" : undefined} onClick={() => setDownloading(true)} className={action}>
-              <Download className="h-4 w-4" />Download for your website
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="ghost" disabled={dirty} title={dirty ? "Save or drop your changes first" : undefined} onClick={() => setDownloading(true)} className={action}>
+                <Download className="h-4 w-4" />Download
+              </Button>
+              <Button type="button" disabled={dirty} title={dirty ? "Save or drop your changes first" : undefined} onClick={() => setPublishing(true)} className={action}>
+                <Globe className="h-4 w-4" />Publish to your website
+              </Button>
+            </div>
           )}
         </section>
+      )}
+      {sites.some((s) => s.published) && (
+        <ul aria-label="On your websites" className="panel space-y-1.5 !p-4 text-sm text-foreground">
+          {sites.map(
+            ({ id, name, published: p }) =>
+              p && (
+                <li key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Globe aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span>
+                    {p.status === "live" ? "Published on" : "A draft on"} <strong>{name}</strong>
+                    {saved && p.version < saved.version && <span className="text-[var(--accent-orange)]"> · an older version{status === "approved" ? ": publish it again to update it" : ""}</span>}
+                  </span>
+                  {p.status === "live" && p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">See it</a>}
+                  <a href={p.editUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">Open in WordPress</a>
+                </li>
+              ),
+          )}
+        </ul>
       )}
       {status === "in_review" && (
         <section aria-label="Approval" className="panel flex flex-col gap-3 !p-4 sm:flex-row sm:items-center">
@@ -428,6 +457,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
         </div>
       )}
 
+      {status === "approved" && canEdit && saved && <BlogPublish open={publishing} postId={saved.id} version={saved.version} sites={sites} canConnect={canConnect} onClose={() => setPublishing(false)} />}
       {downloading && saved && <BlogDownload postId={saved.id} slug={address} onClose={() => setDownloading(false)} />}
       {preview && <BlogPreviewModal content={content} brand={brand} imageUrls={urls} onClose={() => setPreview(false)} />}
 

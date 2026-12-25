@@ -23,13 +23,15 @@ export default async function BlogPage() {
     query = query.eq("brand_id", brand.id);
     jobsQuery = jobsQuery.eq("brand_id", brand.id);
   }
-  const [{ data, error }, jobsRes] = await Promise.all([
+  const [{ data, error }, jobsRes, liveRes] = await Promise.all([
     query.order("updated_at", { ascending: false }).limit(LIMIT),
     jobsQuery.order("created_at", { ascending: false }).limit(5),
+    supabase.from("blog_publications").select("post_id").eq("org_id", org.id).eq("remote_status", "live"),
   ]);
   // An empty list would read as "nothing written yet".
   if (error) throw new Error("The blog could not be loaded.");
   const rows = (data ?? []) as BlogPost[];
+  const live = new Set((liveRes.data ?? []).map((p) => p.post_id));
   const urls = await blogImageUrls(supabase, org.id, rows.map((r) => r.cover_asset_id));
 
   const level = ctx.features.find((f) => f.feature === "blog")?.level ?? "none";
@@ -57,7 +59,7 @@ export default async function BlogPage() {
       <PageHeader
         title="Blog"
         serifWord="studio"
-        subtitle="Write an article once, see it in your brand's design, and get it approved."
+        subtitle="Write an article once, see it in your brand's design, get it approved and publish it."
         actions={
           canEdit ? (
             <>
@@ -86,6 +88,7 @@ export default async function BlogPage() {
           title: r.title,
           category: r.category,
           status: r.status,
+          live: live.has(r.id),
           updatedAt: r.updated_at,
           words: blogWordCount(toBlogContent(r).body),
           cover: r.cover_asset_id ? (urls[r.cover_asset_id] ?? null) : null,

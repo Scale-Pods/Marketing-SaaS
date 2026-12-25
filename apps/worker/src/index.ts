@@ -50,6 +50,7 @@ import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
 import { contentReviseHandler, supabaseReviseStore } from "./review/handlers";
 import { blogDraftHandler, supabaseBlogStore } from "./blog/handlers";
+import { blogPublishHandler, supabaseBlogPublishStore } from "./blog/publish";
 import { emailSenderFromEnv } from "./notify/email";
 import { supabaseEmailStore, sweepEmails } from "./notify/send";
 import { join } from "node:path";
@@ -153,7 +154,10 @@ async function main() {
   const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS, APIFY_TOKEN: process.env.APIFY_TOKEN });
   const HANDLERS: Partial<Record<JobQueueName, Handler>> = {
     [QUEUE_NAMES.SYSTEM_DUMMY]: dummyHandler,
-    [QUEUE_NAMES.MEDIA_NORMALIZE]: mediaNormalizeHandler(db, objects),
+    [QUEUE_NAMES.MEDIA_NORMALIZE]: byKind({
+      "media.normalize": mediaNormalizeHandler(db, objects),
+      "blog.publish": blogPublishHandler({ store: supabaseBlogPublishStore(db, objects), log }),
+    }),
     [QUEUE_NAMES.AI_TEXT]: byKind({
       "intelligence.generate": intelligenceHandler({
         store: research,

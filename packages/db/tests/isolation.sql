@@ -446,6 +446,11 @@ $$;
 insert into public.blog_posts (org_id, brand_id, title, slug) values
   (isolation_test.id('org_a'), isolation_test.id('brand_a'), 'Org A secret blog', 'org-a-secret'),
   (isolation_test.id('org_b'), isolation_test.id('brand_b'), 'Org B secret blog', 'org-b-secret');
+select public.blog_site_save(isolation_test.id('org_' || x), isolation_test.id('brand_' || x), null, 'wordpress', 'https://' || x || '.example', 'Site ' || x,
+  'https://' || x || '.example/wp-json/', 'https://' || x || '.example/wp-admin/', 'Maya', 'maya', 'fixture-site-' || x)
+from unnest(array['a', 'b']) as x;
+insert into public.blog_publications (org_id, brand_id, post_id, site_id)
+  select b.org_id, b.brand_id, b.id, s.id from public.blog_posts b join public.blog_sites s on s.brand_id = b.brand_id;
 
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
@@ -3786,6 +3791,109 @@ begin
   perform isolation_test.record('blog', 'blog_posts', 'c_user', 'an editor set to view for the blog cannot write', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
   v_n := isolation_test.count_as('c_user', format('select level from public.my_feature_levels(%L) where feature = ''blog''', v_a));
   perform isolation_test.record('blog', 'my_feature_levels', 'c_user', 'the blog is listed with its level', v_n = 1, 'level=' || v_n);
+end;
+$$;
+
+-- Connected websites: the password stays on the server, and only what was approved can be sent -------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_brand uuid := isolation_test.id('brand_a'); v_admin uuid := isolation_test.id('a_admin'); v_viewer uuid := isolation_test.id('a_viewer');
+  v_site uuid; v_site_b uuid; v_post uuid; v_job uuid; v_job2 uuid; v_pub uuid; v_other uuid;
+  res record; v_row record; v_n int; f text;
+begin
+  select id into v_site from public.blog_sites where org_id = v_a;
+  select id into v_site_b from public.blog_sites where org_id = isolation_test.id('org_b');
+
+  -- reading and writing by hand
+  foreach f in array array['login', 'secret_id', '*'] loop
+    select * into res from isolation_test.try('a_owner', format('select %s from public.blog_sites', f));
+    perform isolation_test.record('blog', 'blog_sites', 'a_owner', 'cannot read the login (' || f || ')', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  v_n := isolation_test.count_as('a_owner', 'select count(id) from public.blog_sites');
+  perform isolation_test.record('blog', 'blog_sites', 'a_owner', 'positive control: a member sees the websites of their own workspace only', v_n = 1, 'rows=' || v_n);
+  foreach f in array array[
+    format('update public.blog_sites set url = ''https://evil.example'' where id = %L', v_site),
+    format('delete from public.blog_sites where id = %L', v_site),
+    format('update public.blog_publications set remote_id = ''1'' where site_id = %L', v_site),
+    format('insert into public.blog_publications (org_id, brand_id, post_id, site_id) select org_id, brand_id, id, %L from public.blog_posts limit 1', v_site)
+  ] loop
+    select * into res from isolation_test.try('a_owner', f);
+    perform isolation_test.record('blog', 'blog_sites', 'a_owner', 'not even an owner can write here directly: ' || left(f, 30), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  foreach f in array array[
+    'public.blog_site_save(uuid,uuid,uuid,text,text,text,text,text,text,text,text)', 'public.blog_site_login(uuid)', 'public.blog_site_disconnect(uuid,uuid)',
+    'public.claim_blog_publication(uuid)', 'public.complete_blog_publication(uuid,uuid,text,text,int)'
+  ] loop
+    perform isolation_test.record('blog', split_part(f, '(', 1), 'authenticated', 'cannot execute, the server can',
+      not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute') and has_function_privilege('service_role', f, 'execute'));
+  end loop;
+
+  -- the password
+  select * into v_row from public.blog_site_login(v_site);
+  select count(*) into v_n from vault.secrets where secret = 'fixture-site-a';
+  perform isolation_test.record('blog', 'blog_site_login', 'postgres', 'returns what was saved, which is stored encrypted', v_row.login = 'maya' and v_row.secret = 'fixture-site-a' and v_n = 0, 'plain rows=' || v_n);
+  select * into res from isolation_test.try('postgres', format('select public.blog_site_save(%L, %L, null, ''wordpress'', ''https://x.example'', ''X'', ''https://x.example/'', ''https://x.example/'', '''', ''m'', ''s'')', v_a, isolation_test.id('brand_b')));
+  perform isolation_test.record('blog', 'blog_site_save', 'postgres', 'the brand of another workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('blog', 'blog_site_disconnect', 'postgres', 'another workspace cannot disconnect it', not public.blog_site_disconnect(v_site, isolation_test.id('org_b')));
+  perform public.blog_site_disconnect(v_site, v_a);
+  select count(*) into v_n from vault.decrypted_secrets where decrypted_secret = 'fixture-site-a';
+  perform isolation_test.record('blog', 'blog_site_disconnect', 'postgres', 'disconnecting deletes the password and keeps the row',
+    v_n = 0 and exists (select 1 from public.blog_sites where id = v_site and status = 'disconnected' and secret_id is null), 'left=' || v_n);
+  v_other := public.blog_site_save(v_a, v_brand, v_admin, 'wordpress', 'https://a.example', 'Site a', 'https://a.example/wp-json/', 'https://a.example/wp-admin/', 'Maya', 'maya', 'fixture-site-a2');
+  select * into v_row from public.blog_site_login(v_site);
+  perform isolation_test.record('blog', 'blog_site_save', 'postgres', 'connecting the same website again uses the same row', v_other = v_site and v_row.secret = 'fixture-site-a2');
+
+  -- sending
+  update public.organizations set status = 'active' where id = v_a;
+  insert into public.blog_posts (org_id, brand_id, title, slug, body, created_by, edited_by) values (v_a, v_brand, 'To send', 'to-send', '[{"type":"divider"}]', v_viewer, v_viewer) returning id into v_post;
+  insert into public.jobs (org_id, brand_id, kind, created_by, input_ref) values (v_a, v_brand, 'blog.publish', v_viewer, jsonb_build_object('postId', v_post, 'siteId', v_site, 'version', 1, 'live', true)) returning id into v_job;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'a draft cannot be sent', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.blog_posts set status = 'in_review', submitted_by = v_viewer where id = v_post;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'nor one that is waiting for approval', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.blog_posts set status = 'approved', decided_by = v_admin, decided_at = now() where id = v_post;
+
+  update public.jobs set input_ref = jsonb_set(input_ref, '{version}', '2') where id = v_job;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'nor another version than the approved one', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.jobs set input_ref = jsonb_build_object('postId', v_post, 'siteId', v_site_b, 'version', 1, 'live', true) where id = v_job;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'nor to the website of another workspace', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.jobs set input_ref = jsonb_build_object('postId', (select id from public.blog_posts where slug = 'org-b-secret'), 'siteId', v_site, 'version', 1, 'live', true) where id = v_job;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'nor the post of another workspace', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.jobs set input_ref = jsonb_build_object('postId', v_post, 'siteId', v_site, 'version', 1, 'live', true) where id = v_job;
+  update public.blog_sites set status = 'needs_reconnect' where id = v_site;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'nor to a website whose login stopped working', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.blog_sites set status = 'active' where id = v_site;
+
+  select publication_id into v_pub from public.claim_blog_publication(v_job);
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'positive control: the approved version can be sent, and tried again by the same job',
+    v_pub is not null and v_pub = (select publication_id from public.claim_blog_publication(v_job)));
+  insert into public.jobs (org_id, brand_id, kind, created_by, input_ref) select org_id, brand_id, kind, created_by, input_ref from public.jobs where id = v_job returning id into v_job2;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job2));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'two jobs cannot send the same post at once', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.complete_blog_publication(%L, %L, null, ''live'', 1)', v_job, v_pub));
+  perform isolation_test.record('blog', 'complete_blog_publication', 'postgres', 'nothing counts as published before the website gave it an id', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  update public.blog_publications set remote_id = '12' where id = v_pub;
+  select * into res from isolation_test.try('postgres', format('select public.complete_blog_publication(%L, %L, null, ''live'', 1)', v_job2, v_pub));
+  perform isolation_test.record('blog', 'complete_blog_publication', 'postgres', 'another job cannot finish it', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform public.complete_blog_publication(v_job, v_pub, 'https://a.example/to-send/', 'live', 1);
+  perform isolation_test.record('blog', 'complete_blog_publication', 'postgres', 'positive control: it is recorded, with an audit entry',
+    exists (select 1 from public.blog_publications where id = v_pub and version = 1 and remote_status = 'live' and published_by = v_viewer and sending_job is null)
+    and exists (select 1 from public.audit_log where org_id = v_a and action = 'blog.published' and target_id = v_post::text));
+
+  -- a job that died does not block the next one
+  perform public.claim_blog_publication(v_job);
+  update public.jobs set status = 'failed' where id = v_job;
+  select * into res from isolation_test.try('postgres', format('select * from public.claim_blog_publication(%L)', v_job2));
+  perform isolation_test.record('blog', 'claim_blog_publication', 'postgres', 'a job that ended does not hold the post', res.state is null, coalesce(res.msg, ''));
+
+  delete from public.blog_sites where id = v_site;
+  select count(*) into v_n from vault.decrypted_secrets where decrypted_secret = 'fixture-site-a2';
+  perform isolation_test.record('blog', 'blog_sites', 'postgres', 'deleting a website deletes its password', v_n = 0, 'left=' || v_n);
 end;
 $$;
 

@@ -25,7 +25,8 @@ export function JobProgress({ jobId, label, onRetry }: JobProgressProps) {
   if (error) return <p className="text-xs text-destructive">{error}</p>;
   if (!job) return <p className="text-xs text-muted-foreground">Loading status…</p>;
 
-  const percent = Math.min(100, Math.max(0, Number(job.progress?.percent ?? (job.status === "done" ? 100 : 0))));
+  // The last step a job reported stays behind when it is done.
+  const percent = job.status === "done" ? 100 : Math.min(100, Math.max(0, Number(job.progress?.percent ?? 0)));
   const step = typeof job.progress?.label === "string" ? job.progress.label : null;
 
   return (
@@ -46,7 +47,7 @@ export function JobProgress({ jobId, label, onRetry }: JobProgressProps) {
           </div>
           <div className="mt-2 flex justify-between text-xs text-muted-foreground">
             <span>
-              {job.status === "queued" ? "Waiting in line…" : step ?? (job.status === "done" ? "Finished" : "Working…")}
+              {job.status === "queued" ? "Waiting in line…" : job.status === "done" ? "Finished" : (step ?? "Working…")}
             </span>
             <span>{job.status === "running" ? eta(job.kind, percent) : job.status === "done" ? "100%" : null}</span>
           </div>

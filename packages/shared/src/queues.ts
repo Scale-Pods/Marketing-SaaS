@@ -61,6 +61,8 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "video.motion": QUEUE_NAMES.RENDER_VIDEO,
   "content.revise": QUEUE_NAMES.AI_TEXT,
   "blog.draft": QUEUE_NAMES.AI_TEXT,
+  // Shares the queue for uploads: neither uses AI, and a queue of its own would cost database traffic all day.
+  "blog.publish": QUEUE_NAMES.MEDIA_NORMALIZE,
 };
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -92,6 +94,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "video.motion": 120,
   "content.revise": 15,
   "blog.draft": 40,
+  "blog.publish": 20,
 };
 
 /**

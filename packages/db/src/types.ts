@@ -764,6 +764,42 @@ export type BlogPost = {
   updated_at: string;
 };
 
+/** A connected website. The login name and the password are not readable from the app. */
+export type BlogSite = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  kind: "wordpress";
+  name: string;
+  url: string;
+  api_url: string;
+  admin_url: string;
+  account_name: string;
+  status: "active" | "needs_reconnect" | "disconnected";
+  connected_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** What is known to be on a website for one post. `version` is null until the website confirmed for the first time. */
+export type BlogPublication = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  post_id: string;
+  site_id: string;
+  remote_id: string | null;
+  remote_url: string | null;
+  remote_status: "live" | "draft" | null;
+  version: number | null;
+  media: Json;
+  sending_job: string | null;
+  published_by: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ContentItemStatus = "draft" | "ready" | "in_review" | "approved" | "rejected" | "scheduled" | "published" | "archived";
 export type ContentItem = {
   id: string;
@@ -1624,6 +1660,9 @@ export type Database = {
         Update: Partial<BlogPost>;
         Relationships: [];
       };
+      /** Written by the server only. */
+      blog_sites: { Row: BlogSite; Insert: never; Update: never; Relationships: [] };
+      blog_publications: { Row: BlogPublication; Insert: never; Update: never; Relationships: [] };
       content_items: {
         Row: ContentItem;
         Insert: Partial<ContentItem> & { org_id: string; brand_id: string; type: ContentItem["type"] };
@@ -1901,6 +1940,13 @@ export type Database = {
       submit_blog_post: { Args: { p_post: string; p_note?: string | null }; Returns: undefined };
       withdraw_blog_post: { Args: { p_post: string }; Returns: undefined };
       decide_blog_post: { Args: { p_post: string; p_version: number; p_decision: string; p_note?: string | null }; Returns: undefined };
+      /** Service role only. */
+      blog_site_save: {
+        Args: { p_org: string; p_brand: string; p_user: string; p_kind: string; p_url: string; p_name: string; p_api_url: string; p_admin_url: string; p_account_name: string; p_login: string; p_secret: string };
+        Returns: string;
+      };
+      blog_site_login: { Args: { p_site: string }; Returns: { login: string; secret: string }[] };
+      blog_site_disconnect: { Args: { p_site: string; p_org: string }; Returns: boolean };
       my_role: {
         Args: { p_org: string };
         Returns: OrgRole | null;

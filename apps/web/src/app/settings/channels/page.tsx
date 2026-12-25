@@ -1,6 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { BlogSites } from "@/components/blog/BlogSites";
 import { ChannelsClient } from "@/components/channels/ChannelsClient";
 import { connectablePlatforms } from "@/lib/server-only/social";
 import type { SocialAccount } from "@growth-os/db";
@@ -11,12 +12,11 @@ export default async function ChannelsPage() {
   const ctx = await getAppContext();
   const { supabase, org, brand } = ctx;
 
-  // Load all social accounts for this org
-  const { data: accountsData } = await supabase
-    .from("social_accounts")
-    .select("*")
-    .eq("org_id", org.id)
-    .order("created_at", { ascending: true });
+  const [{ data: accountsData }, { data: sites, error: sitesError }] = await Promise.all([
+    supabase.from("social_accounts").select("*").eq("org_id", org.id).order("created_at", { ascending: true }),
+    supabase.from("blog_sites").select("id, brand_id, name, url, account_name, status").eq("org_id", org.id).order("created_at", { ascending: true }),
+  ]);
+  if (sitesError) throw new Error("The connected websites could not be loaded.");
 
   const accounts = (accountsData ?? []) as SocialAccount[];
   const canManage = ctx.role === "owner" || ctx.role === "admin";
@@ -49,7 +49,7 @@ export default async function ChannelsPage() {
       <PageHeader
         title="Connected"
         serifWord="channels"
-        subtitle="Manage authorized social accounts, check connection health, and add new distribution endpoints."
+        subtitle="The social accounts and websites this workspace can publish to."
       />
       <ChannelsClient
         brands={ctx.brands}
@@ -59,6 +59,7 @@ export default async function ChannelsPage() {
         connectable={connectablePlatforms()}
         expiring={expiring}
       />
+      <BlogSites sites={sites ?? []} brands={ctx.brands.map((b) => ({ id: b.id, name: b.name }))} activeBrandId={brand?.id} canManage={canManage} />
     </AppShell>
   );
 }

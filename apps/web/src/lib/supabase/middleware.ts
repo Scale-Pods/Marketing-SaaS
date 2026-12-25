@@ -2,6 +2,11 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@growth-os/db";
 
+const PROTECTED = new Set([
+  "dashboard", "onboarding", "settings", "invite", "review", "notifications", "security", "analytics", "automations", "blog", "board", "calendar",
+  "carousel-studio", "clients", "content", "intelligence", "leads", "manual", "publishing", "strategy", "studio", "trend-alerts", "trends", "video-studio",
+]);
+
 export async function updateSession(request: NextRequest) {
   const requestId = request.headers.get("x-request-id") || crypto.randomUUID();
   const requestHeaders = new Headers(request.headers);
@@ -49,15 +54,9 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  // Protected route checking
-  const isProtectedRoute =
-    pathname.startsWith("/dashboard") ||
-    pathname.startsWith("/onboarding") ||
-    pathname.startsWith("/settings") ||
-    pathname.startsWith("/invite") ||
-    pathname.startsWith("/review") ||
-    pathname.startsWith("/notifications") ||
-    pathname.startsWith("/security");
+  // Every screen behind a login. Each page checks again by itself; listing it here also brings people back to the page
+  // they asked for once they have signed in.
+  const isProtectedRoute = PROTECTED.has(pathname.split("/")[1] ?? "");
 
   const isAuthRoute = pathname === "/login" || pathname === "/signup";
 

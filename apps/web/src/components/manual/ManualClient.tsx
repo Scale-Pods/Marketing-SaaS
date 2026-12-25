@@ -136,7 +136,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       {
         name: "Blog",
         route: "/blog",
-        description: "Get a first draft from a short form, or write your own: articles with headings, pictures, cards and questions, see them in your brand's design, send them for approval, and download them for your own website.",
+        description: "Get a first draft from a short form, or write your own: articles with headings, pictures, cards and questions, see them in your brand's design, send them for approval, then publish them to a connected WordPress website or download them for any other.",
         icon: Newspaper,
       },
     ],

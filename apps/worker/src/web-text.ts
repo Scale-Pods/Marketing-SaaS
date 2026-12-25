@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { AppError } from "@growth-os/shared";
+import { isPrivateAddress } from "@growth-os/shared/src/net-guard";
 
 /**
  * Fetching a web page for a customer-supplied address is an SSRF risk: an attacker could point us at our own
@@ -12,29 +13,6 @@ const MAX_REDIRECTS = 4;
 const MAX_BYTES = 300_000;
 const MAX_TEXT = 50_000;
 const TIMEOUT_MS = 10_000;
-
-export function isPrivateAddress(ip: string): boolean {
-  const v = ip.toLowerCase().replace(/^\[|\]$/g, "");
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
-  if (mapped) return isPrivateAddress(mapped[1]!);
-  if (isIP(v) === 4) {
-    const [a, b] = v.split(".").map(Number) as [number, number];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) || // carrier-grade NAT
-      (a === 169 && b === 254) || // link-local, cloud metadata
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224 // multicast and reserved
-    );
-  }
-  if (isIP(v) === 6) {
-    return v === "::" || v === "::1" || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb") || v.startsWith("fc") || v.startsWith("fd");
-  }
-  return true; // not an address we understand: refuse
-}
 
 export interface FetchDeps {
   fetch: (url: string, init: { redirect: "manual"; signal: AbortSignal; headers: Record<string, string>; method?: string; body?: string }) => Promise<Response>;
