@@ -7,6 +7,8 @@ interface PlatformBadgeProps {
   /** Missing for content that was not written for one platform: no badge is shown. */
   platform: SocialPlatform | string | null | undefined;
   size?: "sm" | "md";
+  /** Just the glyph in a small round mark, for tight places such as a calendar cell. */
+  iconOnly?: boolean;
   className?: string;
 }
 
@@ -67,7 +69,7 @@ function lookup(platform: string) {
 }
 
 /** Solid brand-colour pill with the platform's glyph. An unknown platform gets a neutral pill with its own name. */
-export function PlatformBadge({ platform, size = "sm", className }: PlatformBadgeProps) {
+export function PlatformBadge({ platform, size = "sm", iconOnly = false, className }: PlatformBadgeProps) {
   if (!platform) return null;
   const found = lookup(platform);
   const known = found?.meta;
@@ -75,9 +77,10 @@ export function PlatformBadge({ platform, size = "sm", className }: PlatformBadg
 
   return (
     <span
+      title={iconOnly ? meta.label : undefined}
       className={clsx(
         "inline-flex items-center gap-1.5 rounded-full font-semibold leading-none whitespace-nowrap",
-        size === "sm" ? "px-2 py-[3px] text-[10.5px]" : "px-2.5 py-1 text-[11.5px]",
+        iconOnly ? "h-[18px] w-[18px] justify-center text-[10px]" : size === "sm" ? "px-2 py-[3px] text-[10.5px]" : "px-2.5 py-1 text-[11.5px]",
         known ? "text-white" : "text-secondary",
         className
       )}
@@ -88,7 +91,7 @@ export function PlatformBadge({ platform, size = "sm", className }: PlatformBadg
       }}
     >
       {meta.glyph}
-      {meta.label}
+      {iconOnly ? <span className={meta.glyph ? "sr-only" : undefined}>{meta.glyph ? meta.label : meta.label.charAt(0).toUpperCase()}</span> : meta.label}
     </span>
   );
 }

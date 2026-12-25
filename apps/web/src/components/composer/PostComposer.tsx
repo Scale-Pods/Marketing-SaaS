@@ -7,7 +7,7 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { createManualContentAction, postNowAction, savePostsAction } from "@/app/publishing/actions";
-import { PLATFORM_LIMITS, UPLOAD_RULES, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
+import { PLATFORM_LIMITS, UPLOAD_RULES, suggestedTime, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
 import { PostPreview } from "@/components/composer/PostPreview";
 import type { SocialAccount } from "@growth-os/db";
 
@@ -27,6 +27,8 @@ interface PostComposerProps {
   brandId: string;
   brandName: string;
   item: ComposerItem | null;
+  /** A calendar day (YYYY-MM-DD) this post was started from. */
+  day?: string | null;
   /** True on plans where a post must be approved before it can be published. */
   approvalRequired: boolean;
   canSubmitForReview: boolean;
@@ -79,7 +81,7 @@ async function uploadFile(file: File, kind: (typeof PICKERS)[number]["upload"], 
   return confJson.data.assetId;
 }
 
-export function PostComposer({ accounts, brandId, brandName, item, approvalRequired, canSubmitForReview, canSelfApprove }: PostComposerProps) {
+export function PostComposer({ accounts, brandId, brandName, item, day = null, approvalRequired, canSubmitForReview, canSelfApprove }: PostComposerProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [selectedIds, setSelectedIds] = useState<string[]>(() => accounts.filter((a) => a.status === "active").slice(0, 1).map((a) => a.id));
@@ -100,8 +102,8 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
   useEffect(() => {
     setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "your local time");
     setMinTime(toLocalInput(new Date(Date.now() + 5 * 60 * 1000)));
-    setWhen(toLocalInput(new Date(Date.now() + 60 * 60 * 1000)));
-  }, []);
+    setWhen(toLocalInput((day ? suggestedTime(day, new Date()) : null) ?? new Date(Date.now() + 60 * 60 * 1000)));
+  }, [day]);
 
   /** A typed post on an approval plan is reviewed first; it is published from the approved content afterwards. */
   const reviewFirst = !item && approvalRequired;
@@ -182,8 +184,8 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
             mode === "schedule"
               ? `${n} ${n === 1 ? "post" : "posts"} will go out on ${new Date(when).toLocaleString()}.`
               : `${n} ${n === 1 ? "draft is" : "drafts are"} waiting in Publishing.`,
-          href: "/publishing",
-          linkLabel: "Go to Publishing",
+          href: day ? `/calendar?month=${day.slice(0, 7)}` : "/publishing",
+          linkLabel: day ? "Back to the calendar" : "Go to Publishing",
         });
       }
 
@@ -215,7 +217,7 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
         return setDone({ title: "Saved, but not finished", detail: `The post was saved. ${problem}`, href: `/review?item=${itemId}`, linkLabel: "Open the post" });
       }
       if (next === "approve") {
-        return setDone({ title: "Approved", detail: "Your approval is recorded in the post history. Now choose when to publish it.", href: `/publishing/new?item=${itemId}`, linkLabel: "Choose when to publish" });
+        return setDone({ title: "Approved", detail: "Your approval is recorded in the post history. Now choose when to publish it.", href: `/publishing/new?item=${itemId}${day ? `&date=${day}` : ""}`, linkLabel: "Choose when to publish" });
       }
       setDone(
         next === "review"
@@ -452,6 +454,11 @@ export function PostComposer({ accounts, brandId, brandName, item, approvalRequi
                   ? "On your plan a post is approved before it is published. Nobody else can approve in this workspace, so you may approve your own; the history will say so."
                   : "On your plan a post is approved by someone else before it is published. After approval you choose the channels and time."}
               </p>
+              {day && (
+                <p role="note" className="panel !p-3 text-xs text-muted-foreground">
+                  You started this from the calendar. The date is chosen after approval, when you schedule it.
+                </p>
+              )}
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Button type="button" variant="ghost" disabled={busy || !hasContent} onClick={() => sendToReview("save")} className="min-h-[40px] !px-5 text-xs">
                   Save for later
