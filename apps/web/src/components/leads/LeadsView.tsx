@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
+import { JobProgress } from "@/components/JobProgress";
+import { useJob } from "@/lib/use-job";
 import { useCan } from "@/components/Permissions";
 import { retryFailedLeadsAction, retryLeadAction, syncCommentsAction } from "@/app/leads/actions";
 
@@ -22,8 +24,9 @@ export interface LeadItem {
   postTitle: string;
   username: string;
   comment: string;
-  matchedKeyword: string;
-  dmStatus: "sent" | "failed" | "pending" | "expired";
+  /** Null when the comment matched no keyword: listed, with nothing to send. */
+  matchedKeyword: string | null;
+  dmStatus: "none" | "sent" | "failed" | "pending" | "expired";
   /** Why it failed, expired or is waiting. */
   reason: string | null;
   publicReplyFailed: boolean;
@@ -44,15 +47,18 @@ interface LeadsViewProps {
   updating: boolean;
   hasAutomation: boolean;
   syncProblems: string[];
+  /** A "Sync comments now" that is running, or the last one if it failed. */
+  readJob: { id: string; status: string; error: string | null } | null;
 }
 
 const STATUS_TONE: Record<LeadItem["dmStatus"], BadgeTone> = {
+  none: "grey",
   sent: "green",
   failed: "orange",
   pending: "blue",
   expired: "grey",
 };
-const STATUS_LABEL: Record<LeadItem["dmStatus"], string> = { sent: "Sent", failed: "Failed", pending: "Pending", expired: "Expired" };
+const STATUS_LABEL: Record<LeadItem["dmStatus"], string> = { none: "No keyword", sent: "Sent", failed: "Failed", pending: "Pending", expired: "Expired" };
 
 const INPUT_CLASS =
   "input w-full";
@@ -71,6 +77,7 @@ export function LeadsView({
   updating,
   hasAutomation,
   syncProblems,
+  readJob,
 }: LeadsViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -79,6 +86,20 @@ export function LeadsView({
   const [postFilter, setPostFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [confirmRetry, setConfirmRetry] = useState(false);
+  const [started, setStarted] = useState<string | null>(null);
+  const jobId = started ?? readJob?.id ?? null;
+  const { job } = useJob(jobId);
+  const reading = job ? job.status === "queued" || job.status === "running" : Boolean(started) || readJob?.status === "queued" || readJob?.status === "running";
+  const readError = job?.status === "failed" ? job.error_message : !job && !started && readJob?.status === "failed" ? readJob.error : null;
+
+  useEffect(() => {
+    if (job?.status === "done") {
+      const out = job.output_ref as { posts?: number; comments?: number } | null;
+      if (started) notify(`Read ${out?.posts ?? 0} post${out?.posts === 1 ? "" : "s"} and found ${out?.comments ?? 0} comment${out?.comments === 1 ? "" : "s"}.`, "success");
+      setStarted(null);
+      router.refresh();
+    } else if (job?.status === "failed") router.refresh();
+  }, [job?.status]);
 
   useEffect(() => {
     if (!updating) return;
@@ -121,10 +142,7 @@ export function LeadsView({
     startTransition(async () => {
       const res = await syncCommentsAction({ brandId });
       if (!res.ok) notify(res.error.message, "error");
-      else {
-        notify("Asked for new comments. They usually arrive within a minute or two.", "success");
-        router.refresh();
-      }
+      else setStarted(res.data.jobId);
     });
   }
 
@@ -153,7 +171,7 @@ export function LeadsView({
         username: l.username,
         comment: l.comment,
         post: l.postTitle,
-        keyword: l.matchedKeyword,
+        keyword: l.matchedKeyword ?? "",
         status: STATUS_LABEL[l.dmStatus],
         reason: l.reason ?? "",
         commentedAt: l.commentedAt,
@@ -232,6 +250,7 @@ export function LeadsView({
             </label>
             <select id="leads-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={INPUT_CLASS}>
               <option value="all">All statuses</option>
+              <option value="none">No keyword</option>
               <option value="sent">Sent</option>
               <option value="failed">Failed</option>
               <option value="pending">Pending</option>
@@ -245,7 +264,7 @@ export function LeadsView({
             type="button"
             variant="ghost"
             loading={isPending}
-            disabled={!edit.allowed}
+            disabled={!edit.allowed || reading}
             title={edit.reason ?? undefined}
             onClick={handleSync}
             className="min-h-[40px]"
@@ -273,6 +292,13 @@ export function LeadsView({
         </div>
       </Card>
 
+      {reading && jobId && <JobProgress jobId={jobId} label="Reading comments" />}
+      {readError && !reading && (
+        <p role="alert" className="panel !bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          Comments could not be read: {readError}
+        </p>
+      )}
+
       {truncated && <p className="text-xs text-muted-foreground">Showing the newest 1,000 leads.</p>}
 
       {filtered.length === 0 ? (
@@ -283,8 +309,8 @@ export function LeadsView({
             leads.length > 0
               ? "Change the post or status filter."
               : hasAutomation
-                ? "When someone comments one of your keywords, they appear here."
-                : "Set up a comment automation, then matching comments appear here."
+                ? "Press Sync comments now to list everyone who commented on your posts from the last 30 days."
+                : "Press Sync comments now to list everyone who commented. Set up an automation to send them a message."
           }
           action={
             leads.length === 0 ? (
@@ -308,7 +334,7 @@ export function LeadsView({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold text-foreground">@{lead.username}</span>
                   <Badge tone={STATUS_TONE[lead.dmStatus]}>{STATUS_LABEL[lead.dmStatus]}</Badge>
-                  <Badge tone="grey">{lead.matchedKeyword}</Badge>
+                  {lead.matchedKeyword && <Badge tone="grey">{lead.matchedKeyword}</Badge>}
                 </div>
                 <p className="break-words text-muted-foreground">&ldquo;{lead.comment}&rdquo;</p>
                 {lead.reason && <p className={lead.dmStatus === "failed" ? "text-destructive" : "text-muted-foreground"}>{lead.reason}</p>}

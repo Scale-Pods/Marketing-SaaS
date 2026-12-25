@@ -393,7 +393,8 @@ export type AnalyticsSyncState = {
   updated_at: string;
 };
 
-export type LeadDmStatus = "pending" | "sending" | "sent" | "failed" | "expired";
+/** "none": listed because they commented; no keyword matched, so nothing is sent. */
+export type LeadDmStatus = "none" | "pending" | "sending" | "sent" | "failed" | "expired";
 
 export type CommentAutomation = {
   id: string;
@@ -412,6 +413,7 @@ export type CommentAutomation = {
   sync_requested_at: string | null;
   sync_started_at: string | null;
   synced_at: string | null;
+  sync_tried_at: string | null;
   sync_error: string | null;
   created_by: string | null;
   created_at: string;
@@ -430,7 +432,7 @@ export type Lead = {
   commenter_id: string;
   commenter_username: string;
   comment_text: string;
-  matched_keyword: string;
+  matched_keyword: string | null;
   commented_at: string;
   dm_status: LeadDmStatus;
   dm_error: string | null;
@@ -1935,6 +1937,10 @@ export type Database = {
       request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
       retry_lead: { Args: { p_lead: string }; Returns: undefined };
       request_comment_sync: { Args: { p_brand: string }; Returns: number };
+      record_seen_comment: {
+        Args: { p_account: string; p_provider_post_id: string; p_comment_id: string; p_commenter_id: string; p_username: string; p_text: string; p_commented_at: string };
+        Returns: boolean;
+      };
       claim_due_posts: { Args: { p_limit?: number }; Returns: { id: string; org_id: string; brand_id: string }[] };
       rescue_stuck_posts: { Args: { p_minutes?: number }; Returns: number };
       meta_pending_create: { Args: { p_org: string; p_user: string; p_brand: string; p_platform: string; p_token: string }; Returns: string };

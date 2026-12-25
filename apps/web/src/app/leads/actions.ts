@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AppError, type Logger } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
+import { createJob } from "@/lib/api/jobs";
 
 /** The most failed messages one "Retry failed" puts back in the queue. */
 const RETRY_BATCH = 100;
@@ -18,8 +19,8 @@ function refused(log: Logger, error: { code?: string; message: string }, fallbac
 }
 
 /**
- * "Sync comments now": ask the worker to read the comments of the brand's posts that have an automation.
- * The database checks the permission again and limits how often it can be asked.
+ * "Sync comments now": read the comments of the brand's posts from the last 30 days, so everyone who commented is
+ * listed and matching comments get their message. A job, so its progress and any refusal from Instagram show.
  */
 export const syncCommentsAction = withOrgAction(
   { feature: "leads", level: "edit", input: z.object({ brandId: z.string().uuid() }).strict() },
@@ -28,10 +29,23 @@ export const syncCommentsAction = withOrgAction(
     if (brandErr) throw refused(ctx.log, brandErr, "Could not check that brand. Please try again.");
     if (!brand) throw new AppError("NOT_FOUND", "That brand was not found in this workspace.", 404);
 
-    const { data, error } = await ctx.supabase.rpc("request_comment_sync", { p_brand: brand.id });
-    if (error) throw refused(ctx.log, error, "Could not ask for a sync. Please try again.");
+    const { data: recent } = await ctx.supabase
+      .from("jobs")
+      .select("id, status, created_at")
+      .eq("org_id", ctx.orgId)
+      .eq("brand_id", brand.id)
+      .eq("kind", "comments.read")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const last = recent?.[0];
+    const age = last ? Date.now() - Date.parse(last.created_at) : Infinity;
+    // Already on its way: follow that one.
+    if (last && (last.status === "queued" || last.status === "running") && age < 15 * 60_000) return { jobId: last.id };
+    if (last?.status === "done" && age < 5 * 60_000) throw new AppError("VALIDATION_ERROR", "Comments were read a few minutes ago. Try again shortly.", 429);
+
+    const { jobId } = await createJob(ctx, { kind: "comments.read", brandId: brand.id, input: {} });
     revalidatePath("/leads");
-    return { queued: data ?? 0 };
+    return { jobId };
   },
 );
 

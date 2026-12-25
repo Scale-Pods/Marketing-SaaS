@@ -33,6 +33,19 @@ export function supabaseCommentStore(db: SupabaseClient) {
       return (data?.length ?? 0) > 0;
     },
 
+    async keep(account: Account, c: Comment & { postId: string }) {
+      const { error } = await db.rpc("record_seen_comment", {
+        p_account: account.id,
+        p_provider_post_id: c.postId,
+        p_comment_id: c.commentId,
+        p_commenter_id: c.commenterId,
+        p_username: c.username,
+        p_text: c.text,
+        p_commented_at: c.commentedAt,
+      });
+      must(error, "list comment");
+    },
+
     async record(automationId: string, c: Comment, keyword: string) {
       const { data, error } = await db.rpc("record_comment", {
         p_automation: automationId,

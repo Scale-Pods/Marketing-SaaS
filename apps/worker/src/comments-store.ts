@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CommentsAccount, CommentsStore, SendContext } from "./comments";
+import type { CommentsAccount, CommentsStore, ReadStore, SendContext } from "./comments";
 
 function must(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}: ${error.message}`);
@@ -83,6 +83,43 @@ export function supabaseCommentsStore(db: SupabaseClient): CommentsStore {
     async finishSync(automationId, message) {
       const { error } = await db.rpc("finish_comment_sync", { p_automation: automationId, p_error: message });
       must(error, "finish comment sync");
+    },
+  };
+}
+
+/** The most posts one "Sync comments now" reads, newest first. */
+const POSTS_PER_READ = 50;
+
+export function supabaseReadStore(db: SupabaseClient): ReadStore {
+  return {
+    async postsToRead(orgId, brandId) {
+      const [org, accounts] = await Promise.all([
+        db.from("organizations").select("status").eq("id", orgId).maybeSingle(),
+        db.from("social_accounts").select("id, org_id, provider, provider_account_id, platform, status").eq("org_id", orgId).eq("brand_id", brandId).eq("platform", "instagram").neq("status", "disconnected"),
+      ]);
+      must(org.error, "load organization");
+      must(accounts.error, "load channels");
+      const byId = new Map(((accounts.data ?? []) as CommentsAccount[]).map((a) => [a.id, a]));
+      const sent = byId.size
+        ? await db
+            .from("scheduled_posts")
+            .select("social_account_id, provider_post_id")
+            .eq("org_id", orgId)
+            .eq("brand_id", brandId)
+            .eq("status", "published")
+            .in("social_account_id", [...byId.keys()])
+            .not("provider_post_id", "is", null)
+            .gte("published_at", new Date(Date.now() - 30 * 86_400_000).toISOString())
+            .order("published_at", { ascending: false })
+            .limit(POSTS_PER_READ)
+        : { data: [], error: null };
+      must(sent.error, "load posts");
+      const posts = (sent.data ?? []) as { social_account_id: string; provider_post_id: string }[];
+      return { orgActive: org.data?.status === "active", posts: posts.map((p) => ({ account: byId.get(p.social_account_id)!, providerPostId: p.provider_post_id })) };
+    },
+    async flagReconnect(accountId) {
+      const { error } = await db.from("social_accounts").update({ status: "needs_reconnect", last_checked_at: new Date().toISOString() }).eq("id", accountId).eq("status", "active");
+      must(error, "flag channel");
     },
   };
 }

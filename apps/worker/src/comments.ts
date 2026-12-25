@@ -1,6 +1,6 @@
-import { composeDm, ingestComment, type CommentStore } from "@growth-os/shared";
+import { AppError, composeDm, ingestComment, type CommentStore } from "@growth-os/shared";
 import { SocialError, type SocialPlatform, type SocialProvider } from "@growth-os/social";
-import type { Logger } from "./runner";
+import type { Handler, Logger } from "./runner";
 
 export interface CommentsAccount {
   id: string;
@@ -143,4 +143,51 @@ export async function syncAutomationComments(
     if (e instanceof SocialError && e.code === "AUTH_EXPIRED") await d.store.flagReconnect(account.id);
     await d.store.finishSync(automation.id, e instanceof SocialError ? e.message : "The comments could not be read. Try again.");
   }
+}
+
+/** What "Sync comments now" needs: the brand's recent Instagram posts. */
+export interface ReadStore {
+  postsToRead(orgId: string, brandId: string): Promise<{ orgActive: boolean; posts: { account: CommentsAccount; providerPostId: string }[] }>;
+  flagReconnect(accountId: string): Promise<void>;
+}
+
+/**
+ * comments.read: every recent post of the brand, with or without an automation, so that everyone who commented is
+ * listed. Each comment goes through the same door as a webhook. Safe to run again: a comment is stored once.
+ */
+export function commentsReadHandler(d: { store: ReadStore; comments: CommentStore; provider: SocialProvider; log: Logger }): Handler {
+  return async ({ job, heartbeat }) => {
+    if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
+    const { orgActive, posts } = await d.store.postsToRead(job.org_id, job.brand_id);
+    if (!orgActive) throw new AppError("VALIDATION_ERROR", "This workspace is not active.", 400);
+    const usable = posts.filter((p) => p.account.status === "active" && p.account.provider === d.provider.name);
+    if (usable.length === 0) {
+      throw new AppError("VALIDATION_ERROR", "Publish a post to Instagram from here first. Comments are read on posts from the last 30 days.", 400);
+    }
+
+    let found = 0;
+    for (const [n, post] of usable.entries()) {
+      await heartbeat({ percent: Math.round((n / usable.length) * 100), label: `Reading post ${n + 1} of ${usable.length}` });
+      let list;
+      try {
+        list = await d.provider.listComments({
+          socialAccountId: post.account.id,
+          providerAccountId: post.account.provider_account_id,
+          providerPostId: post.providerPostId,
+          platform: post.account.platform as SocialPlatform,
+        });
+      } catch (e) {
+        d.log.error("could not read comments", { org_id: job.org_id, account_id: post.account.id, error: text(e) });
+        if (!(e instanceof SocialError)) throw e;
+        if (e.code === "AUTH_EXPIRED") await d.store.flagReconnect(post.account.id);
+        // The same login is used for every post, so the next one would fail the same way.
+        throw new AppError(e.code === "AUTH_EXPIRED" || e.code === "PLATFORM_REJECTED" ? "VALIDATION_ERROR" : "PROVIDER_ERROR", e.message, e.code === "AUTH_EXPIRED" || e.code === "PLATFORM_REJECTED" ? 400 : 502);
+      }
+      for (const c of list) {
+        await ingestComment(d.comments, post.account, { ...c, postId: post.providerPostId });
+        if (!c.fromSelf && c.commenterId !== post.account.provider_account_id) found++;
+      }
+    }
+    return { output: { posts: usable.length, comments: found } };
+  };
 }

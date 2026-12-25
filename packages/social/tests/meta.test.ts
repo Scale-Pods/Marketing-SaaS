@@ -277,6 +277,47 @@ async function main() {
   });
 
   console.log(`\n${passed} meta adapter tests passed`);
+
+  await test("comments are read with who wrote them, page by page", async () => {
+    const m = mockFetch((url) =>
+      url.searchParams.get("after")
+        ? json({ data: [{ id: "c2", text: "second", timestamp: "2026-12-01T10:00:00+0000", from: { id: "u2", username: "alex" } }] })
+        : json({ data: [{ id: "c1", text: "guide please", timestamp: "2026-12-01T11:00:00+0000", from: { id: "u1", username: "priya" } }, { id: "c0", text: "ours", timestamp: "2026-12-01T09:00:00+0000", from: { id: "IG1", username: "brand" } }], paging: { next: "https://graph.facebook.com/v27.0/M1/comments?after=x" } }),
+    );
+    const out = await instagramAdapter({ ...CFG, fetch: m.fn }).comments!({ accessToken: "TOKEN", providerAccountId: "IG1", providerPostId: "M1" });
+    assert.deepEqual(out.map((c) => [c.commentId, c.username, c.fromSelf]), [["c1", "priya", false], ["c0", "brand", true], ["c2", "alex", false]]);
+    assert.equal(out[0]!.commentedAt, "2026-12-01T11:00:00.000Z");
+    assert.ok(m.urls[0]!.includes("/M1/comments") && m.urls[0]!.includes("appsecret_proof="));
+  });
+
+  await test("a private reply names the comment, and an unknown outcome is never retried", async () => {
+    let body: unknown;
+    const m = mockFetch((_url, init) => {
+      body = JSON.parse(String(init!.body));
+      return json({ recipient_id: "r1", message_id: "mid-1" });
+    });
+    const adapter = instagramAdapter({ ...CFG, fetch: m.fn });
+    const out = await adapter.dm!({ accessToken: "TOKEN", providerAccountId: "IG1", commentId: "c1", message: "Here it is" });
+    assert.equal(out.messageId, "mid-1");
+    assert.deepEqual(body, { recipient: { comment_id: "c1" }, message: { text: "Here it is" } });
+    assert.ok(m.urls[0]!.includes("/IG1/messages") && !m.urls[0]!.includes("Here"), "the words travel in the body, not the address");
+
+    const down = instagramAdapter({ ...CFG, fetch: mockFetch(() => json({ error: { code: 2 } }, 500)).fn });
+    await expectError(down.dm!({ accessToken: "TOKEN", providerAccountId: "IG1", commentId: "c1", message: "x" }), "UNKNOWN");
+    const limited = instagramAdapter({ ...CFG, fetch: mockFetch(() => json({ error: { code: 4 } }, 429)).fn });
+    await expectError(limited.dm!({ accessToken: "TOKEN", providerAccountId: "IG1", commentId: "c1", message: "x" }), "RATE_LIMITED");
+    const refused = instagramAdapter({ ...CFG, fetch: mockFetch(() => json({ error: { code: 200 } }, 403)).fn });
+    const e = await expectError(refused.dm!({ accessToken: "TOKEN", providerAccountId: "IG1", commentId: "c1", message: "x" }), "PLATFORM_REJECTED");
+    assert.match(e!.message, /permission/i);
+  });
+
+  await test("a public reply goes under the comment", async () => {
+    const m = mockFetch(() => json({ id: "r-9" }));
+    const out = await instagramAdapter({ ...CFG, fetch: m.fn }).reply!({ accessToken: "TOKEN", providerAccountId: "IG1", commentId: "c1", message: "Sent!" });
+    assert.equal(out.replyId, "r-9");
+    assert.ok(m.urls[0]!.includes("/c1/replies"));
+  });
+
 }
 
 main().catch((e) => {

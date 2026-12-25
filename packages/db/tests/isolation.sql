@@ -4253,6 +4253,67 @@ begin
 end;
 $$;
 
+-- Everyone who comments is listed; only matching comments get a message ----------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_brand uuid := isolation_test.id('brand_a'); v_acct uuid := isolation_test.id('acct_a');
+  v_post uuid; v_auto uuid; v_lead uuid; v_row record; res record; v_n int; f text;
+  v_seen text := 'select public.record_seen_comment(%L, %L, %L, ''person-9'', ''sam'', ''love this'', now())';
+begin
+  update public.organizations set plan_id = 'agency', status = 'active' where id = v_a;
+  update public.social_accounts set status = 'active' where id = v_acct;
+  foreach f in array array['public.record_seen_comment(uuid,text,text,text,text,text,timestamptz)'] loop
+    perform isolation_test.record('leads', 'record_seen_comment', 'authenticated', 'cannot execute, the server can',
+      not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute') and has_function_privilege('service_role', f, 'execute'));
+  end loop;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_acct, 'lead post', 'published', 'lead-media-1', now()) returning id into v_post;
+
+  perform public.record_seen_comment(v_acct, 'lead-media-1', 'seen-1', 'person-9', 'sam', 'love this', now());
+  select * into v_row from public.leads where org_id = v_a and provider_comment_id = 'seen-1';
+  perform isolation_test.record('leads', 'record_seen_comment', 'postgres', 'a comment with no keyword is listed, with no message to send',
+    v_row.dm_status = 'none' and v_row.matched_keyword is null and v_row.scheduled_post_id = v_post and v_row.automation_id is null, coalesce(v_row.dm_status, 'missing'));
+  perform public.record_seen_comment(v_acct, 'lead-media-1', 'seen-1', 'person-9', 'sam', 'love this', now());
+  select count(*) into v_n from public.leads where org_id = v_a and provider_comment_id = 'seen-1';
+  perform isolation_test.record('leads', 'record_seen_comment', 'postgres', 'once, however often it is read', v_n = 1, 'rows=' || v_n);
+  perform public.record_seen_comment(v_acct, 'someone-elses-media', 'seen-2', 'person-9', 'sam', 'hi', now());
+  select count(*) into v_n from public.leads where provider_comment_id = 'seen-2';
+  perform isolation_test.record('leads', 'record_seen_comment', 'postgres', 'only on posts published from here', v_n = 0, 'rows=' || v_n);
+  select count(*) into v_n from public.claim_pending_leads(100) c join public.leads l on l.id = c.lead_id where l.provider_comment_id = 'seen-1';
+  perform isolation_test.record('leads', 'claim_pending_leads', 'postgres', 'nothing is ever sent for it', v_n = 0, 'claimed=' || v_n);
+
+  -- an automation added later picks the comment up, once
+  insert into public.comment_automations (org_id, scheduled_post_id, keywords, message) values (v_a, v_post, array['love'], 'Thanks') returning id into v_auto;
+  v_lead := public.record_comment(v_auto, 'seen-1', 'person-9', 'sam', 'love this', 'love', now());
+  select * into v_row from public.leads where id = v_lead;
+  perform isolation_test.record('leads', 'record_comment', 'postgres', 'a listed comment that now matches waits for its message',
+    v_row.dm_status = 'pending' and v_row.matched_keyword = 'love' and v_row.automation_id = v_auto, coalesce(v_row.dm_status, 'missing'));
+  perform isolation_test.record('leads', 'record_comment', 'postgres', 'and only once', public.record_comment(v_auto, 'seen-1', 'person-9', 'sam', 'love this', 'love', now()) is null);
+  delete from public.leads where id = v_lead;
+  perform public.record_seen_comment(v_acct, 'lead-media-1', 'seen-1', 'person-9', 'sam', 'love this', now());
+  select count(*) into v_n from public.leads where org_id = v_a and provider_comment_id = 'seen-1';
+  perform isolation_test.record('leads', 'record_seen_comment', 'postgres', 'a deleted lead does not come back once messaged', v_n = 0, 'rows=' || v_n);
+  select * into res from isolation_test.try('postgres', format('insert into public.leads (org_id, brand_id, social_account_id, provider_post_id, provider_comment_id, commenter_id, commenter_username, comment_text, commented_at, dm_status) values (%L, %L, %L, ''p'', ''bad-1'', ''1'', ''x'', ''y'', now(), ''pending'')', v_a, v_brand, v_acct));
+  perform isolation_test.record('leads', 'leads', 'postgres', 'a message cannot be waiting without a keyword', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+
+  -- reading comments by itself every quarter of an hour, for switched-on automations on recent posts
+  update public.comment_automations set sync_requested_at = null, sync_started_at = null, sync_tried_at = null, synced_at = null where id = v_auto;
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto;
+  perform isolation_test.record('leads', 'claim_comment_syncs', 'postgres', 'a switched-on automation is read without anyone asking', v_n = 1, 'claimed=' || v_n);
+  perform public.finish_comment_sync(v_auto, 'Meta refused permission.');
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto;
+  perform isolation_test.record('leads', 'claim_comment_syncs', 'postgres', 'a failure is not retried every minute', v_n = 0, 'claimed=' || v_n);
+  update public.comment_automations set sync_tried_at = now() - interval '16 minutes' where id = v_auto;
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto;
+  perform isolation_test.record('leads', 'claim_comment_syncs', 'postgres', 'but is tried again after a quarter of an hour', v_n = 1, 'claimed=' || v_n);
+  update public.scheduled_posts set published_at = now() - interval '40 days' where id = v_post;
+  update public.comment_automations set sync_started_at = null, sync_tried_at = now() - interval '1 hour' where id = v_auto;
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto;
+  perform isolation_test.record('leads', 'claim_comment_syncs', 'postgres', 'an old post is only read when someone asks', v_n = 0, 'claimed=' || v_n);
+  delete from public.scheduled_posts where id = v_post;
+end;
+$$;
+
 -- ==============================================================================
 -- REPORT
 -- ==============================================================================

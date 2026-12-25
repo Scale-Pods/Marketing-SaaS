@@ -64,6 +64,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "analytics.insights": QUEUE_NAMES.AI_TEXT,
   // Shares the queue for uploads: neither uses AI, and a queue of its own would cost database traffic all day.
   "blog.publish": QUEUE_NAMES.MEDIA_NORMALIZE,
+  "comments.read": QUEUE_NAMES.MEDIA_NORMALIZE,
 };
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -97,6 +98,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "blog.draft": 40,
   "analytics.insights": 20,
   "blog.publish": 20,
+  "comments.read": 20,
 };
 
 /**

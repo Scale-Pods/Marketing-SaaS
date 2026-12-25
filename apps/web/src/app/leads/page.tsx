@@ -45,11 +45,12 @@ export default async function LeadsPage() {
   let testData = false;
   let updating = false;
   let hasAutomation = false;
+  let readJob: { id: string; status: string; error: string | null } | null = null;
   const syncProblems: string[] = [];
 
   if (brand && !noAccess) {
     // Row-level security decides who sees these.
-    const [rows, automations, accounts] = await Promise.all([
+    const [rows, automations, accounts, jobs] = await Promise.all([
       supabase.from("leads").select("*").eq("org_id", org.id).eq("brand_id", brand.id).order("commented_at", { ascending: false }).limit(MAX_ROWS),
       supabase
         .from("comment_automations")
@@ -57,6 +58,7 @@ export default async function LeadsPage() {
         .eq("org_id", org.id)
         .eq("brand_id", brand.id),
       supabase.from("social_accounts").select("platform, provider, status").eq("org_id", org.id).eq("brand_id", brand.id),
+      supabase.from("jobs").select("id, status, error_message").eq("org_id", org.id).eq("brand_id", brand.id).eq("kind", "comments.read").order("created_at", { ascending: false }).limit(1),
     ]);
     // A failed read shows the error page, never an empty list that looks like "no leads".
     const failed = rows.error ?? automations.error ?? accounts.error;
@@ -66,6 +68,9 @@ export default async function LeadsPage() {
     const rules = (automations.data ?? []) as Rule[];
     truncated = found.length === MAX_ROWS;
     hasAutomation = rules.length > 0;
+    const latest = jobs.data?.[0];
+    // A finished read is in the list; a running or failed one is shown until the next.
+    if (latest && latest.status !== "done") readJob = { id: latest.id, status: latest.status, error: latest.error_message };
 
     const instagram = (accounts.data ?? []).filter((a) => a.platform === "instagram");
     needsReconnect = instagram.some((a) => a.status === "needs_reconnect");
@@ -119,7 +124,7 @@ export default async function LeadsPage() {
       <PageHeader
         title="Captured"
         serifWord="leads"
-        subtitle="People whose comments matched an automation, and whether their message was sent."
+        subtitle="Everyone who commented on your Instagram posts, and whether they were sent your message."
       />
       <LeadsView
         key={brand?.id ?? "none"}
@@ -132,6 +137,7 @@ export default async function LeadsPage() {
         testData={testData}
         updating={updating}
         hasAutomation={hasAutomation}
+        readJob={readJob}
         syncProblems={syncProblems}
       />
     </AppShell>

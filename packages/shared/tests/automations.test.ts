@@ -38,7 +38,12 @@ const comment = (over: Partial<IncomingComment> = {}): IncomingComment => ({
 
 function world(opts: { automation?: boolean; ownReply?: boolean; duplicate?: boolean } = {}) {
   const recorded: { automationId: string; commentId: string; keyword: string }[] = [];
+  /** Comments kept in the list without a message: no automation, or no keyword. */
+  const kept: string[] = [];
   const store: CommentStore = {
+    async keep(_a, c) {
+      kept.push(c.commentId);
+    },
     async automationFor(_a, postId) {
       return (opts.automation ?? true) && postId === "p1" ? { id: "auto1", keywords: ["guide"], closeMatches: true } : null;
     },
@@ -51,7 +56,7 @@ function world(opts: { automation?: boolean; ownReply?: boolean; duplicate?: boo
       return "lead1";
     },
   };
-  return { store, recorded };
+  return { store, recorded, kept };
 }
 
 async function main() {
@@ -68,12 +73,18 @@ async function main() {
   w = world({ ownReply: true });
   assert.equal(await ingestComment(w.store, account, comment()), "own_comment", "the public reply we posted comes back as a comment");
   assert.equal(w.recorded.length, 0);
+  assert.equal(w.kept.length, 0, "our own words are not a lead");
+  w = world({ ownReply: true });
+  await ingestComment(w.store, account, comment({ text: "nice photo" }));
+  assert.equal(w.kept.length, 0, "not even when they match no keyword");
 
   w = world({ automation: false });
   assert.equal(await ingestComment(w.store, account, comment()), "no_automation");
+  assert.deepEqual(w.kept, ["c1"], "everyone who comments is listed");
   w = world();
   assert.equal(await ingestComment(w.store, account, comment({ text: "nice photo" })), "no_match");
-  assert.equal(w.recorded.length, 0, "a comment that does not match is not stored");
+  assert.equal(w.recorded.length, 0, "a comment that does not match gets no message");
+  assert.deepEqual(w.kept, ["c1"]);
   w = world({ duplicate: true });
   assert.equal(await ingestComment(w.store, account, comment()), "duplicate");
 

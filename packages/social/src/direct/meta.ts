@@ -301,6 +301,86 @@ function publishError(res: GraphReply, what: string, appSecret: string): SocialE
   return socialError("PLATFORM_REJECTED", what, detail);
 }
 
+/** Pages of 50 read per post: enough for a busy post without unbounded work. */
+const COMMENT_PAGES = 4;
+const UNCONFIRMED = "Instagram did not confirm the message. Check the inbox before you retry, so nobody gets it twice.";
+
+interface GraphComment {
+  id?: string;
+  text?: string;
+  timestamp?: string;
+  username?: string;
+  from?: { id?: string; username?: string };
+}
+
+/**
+ * Comments on an Instagram post, and the two ways of answering one. Needs instagram_manage_comments, and
+ * instagram_manage_messages for the private reply: both are set in the Meta app's login configuration.
+ */
+function commenting(cfg: MetaConfig, accessToken: string) {
+  const base = `https://graph.facebook.com/${cfg.graphVersion}`;
+  const signed = () => new URLSearchParams({ access_token: accessToken, appsecret_proof: computeAppSecretProof(accessToken, cfg.appSecret) });
+
+  /**
+   * A send that cannot be taken back. When it is not known whether it went out (no answer, a server error, an answer
+   * with no id) it is UNKNOWN and never retried by itself.
+   */
+  const send = async (path: string, init: RequestInit, what: string): Promise<{ id?: string; message_id?: string }> => {
+    let res: Awaited<ReturnType<typeof metaGraphJson<{ id?: string; message_id?: string }>>>;
+    try {
+      res = await metaGraphJson<{ id?: string; message_id?: string }>(cfg.fetch, `${base}/${path}?${signed()}`, init);
+    } catch {
+      throw socialError("UNKNOWN", UNCONFIRMED);
+    }
+    if (!res.ok) {
+      const problem = publishError(res, what, cfg.appSecret);
+      throw problem.code === "PROVIDER_DOWN" ? socialError("UNKNOWN", UNCONFIRMED, refusal(res, cfg.appSecret)) : problem;
+    }
+    if (!res.data.id && !res.data.message_id) throw socialError("UNKNOWN", UNCONFIRMED);
+    return res.data;
+  };
+
+  return {
+    async list(mediaId: string, ownId: string) {
+      const found: GraphComment[] = [];
+      const query = signed();
+      query.set("fields", "id,text,timestamp,username,from");
+      query.set("limit", "50");
+      let url: string | undefined = `${base}/${mediaId}/comments?${query}`;
+      for (let page = 0; url && page < COMMENT_PAGES; page++) {
+        const res: Awaited<ReturnType<typeof metaGraphJson<{ data?: GraphComment[]; paging?: { next?: string } }>>> = await metaGraphJson<{ data?: GraphComment[]; paging?: { next?: string } }>(cfg.fetch, url);
+        if (!res.ok) throw publishError(res, "Instagram did not give the comments.", cfg.appSecret);
+        found.push(...(res.data.data ?? []));
+        // The address of the next page comes from the answer: only Meta's own is followed, since it carries the token.
+        const next = res.data.paging?.next;
+        url = next?.startsWith("https://graph.facebook.com/") ? next : undefined;
+      }
+      return found.flatMap((c) => {
+        const at = c.timestamp ? Date.parse(c.timestamp) : Number.NaN;
+        if (!c.id || Number.isNaN(at)) return [];
+        const username = c.from?.username ?? c.username ?? "";
+        return [{ commentId: c.id, commenterId: c.from?.id ?? username, username, text: c.text ?? "", commentedAt: new Date(at).toISOString(), fromSelf: c.from?.id === ownId }];
+      });
+    },
+    async privateReply(accountId: string, commentId: string, message: string): Promise<{ messageId: string }> {
+      const out = await send(
+        `${accountId}/messages`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text: message } }) },
+        "Instagram did not accept the message.",
+      );
+      return { messageId: out.message_id ?? out.id! };
+    },
+    async publicReply(commentId: string, message: string): Promise<{ replyId: string }> {
+      const out = await send(
+        `${commentId}/replies`,
+        { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ message }) },
+        "Instagram did not accept the reply.",
+      );
+      return { replyId: out.id! };
+    },
+  };
+}
+
 /** The calls one post needs, all signed with the app secret proof. */
 function publisher(cfg: MetaConfig, accessToken: string) {
   const base = `https://graph.facebook.com/${cfg.graphVersion}`;
@@ -577,6 +657,10 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
       const res = await meta.goLive(`${account}/media_publish`, { creation_id: creationId }, "Instagram did not publish the post.");
       return { providerPostId: (res.id ?? res.post_id)!, url: null };
     },
+
+    comments: ({ accessToken, providerAccountId, providerPostId }) => commenting(cfg, accessToken).list(providerPostId, providerAccountId),
+    dm: ({ accessToken, providerAccountId, commentId, message }) => commenting(cfg, accessToken).privateReply(providerAccountId, commentId, message),
+    reply: ({ accessToken, commentId, message }) => commenting(cfg, accessToken).publicReply(commentId, message),
 
     async check({ accessToken, providerAccountId }) {
       const result = await checkMetaTokenHealth({

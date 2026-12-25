@@ -76,6 +76,8 @@ export interface CommentStore {
   isOwnReply(account: CommentAccount, commentId: string): Promise<boolean>;
   /** Claim the comment and create the lead. null when this comment was already handled. */
   record(automationId: string, comment: IncomingComment, keyword: string): Promise<string | null>;
+  /** List a comment that gets no message. Only on posts published from here; once per comment. */
+  keep(account: CommentAccount, comment: IncomingComment): Promise<void>;
 }
 
 export type IngestResult = "own_comment" | "no_automation" | "no_match" | "recorded" | "duplicate";
@@ -86,11 +88,14 @@ export type IngestResult = "own_comment" | "no_automation" | "no_match" | "recor
  */
 export async function ingestComment(store: CommentStore, account: CommentAccount, comment: IncomingComment): Promise<IngestResult> {
   if (comment.fromSelf || comment.commenterId === account.provider_account_id) return "own_comment";
-  const automation = await store.automationFor(account, comment.postId);
-  if (!automation) return "no_automation";
-  const keyword = matchKeyword(comment.text, automation.keywords, automation.closeMatches);
-  if (!keyword) return "no_match";
   if (await store.isOwnReply(account, comment.commentId)) return "own_comment";
+  const automation = await store.automationFor(account, comment.postId);
+  const keyword = automation ? matchKeyword(comment.text, automation.keywords, automation.closeMatches) : null;
+  // Everyone who comments is a lead; only a match gets a message.
+  if (!automation || !keyword) {
+    await store.keep(account, comment);
+    return automation ? "no_match" : "no_automation";
+  }
   return (await store.record(automation.id, comment, keyword)) ? "recorded" : "duplicate";
 }
 

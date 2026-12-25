@@ -133,12 +133,16 @@ export class DirectSocialProvider implements SocialProvider {
     return this.withLogin(a, a.platform, (accessToken) => adapter.comments!({ accessToken, providerAccountId: a.providerAccountId, providerPostId: a.providerPostId }));
   }
 
-  async sendDm(_a: CommentAnswer): Promise<{ messageId: string }> {
-    throw socialError("PLATFORM_REJECTED", "Private replies are not available on this channel yet.");
+  async sendDm(a: CommentAnswer): Promise<{ messageId: string }> {
+    const adapter = this.adapter(a.platform);
+    if (!adapter.dm) throw socialError("PLATFORM_REJECTED", "Private replies are not available on this channel yet.");
+    return this.withLogin(a, a.platform, (accessToken) => adapter.dm!({ accessToken, providerAccountId: a.providerAccountId, commentId: a.commentId, message: a.message }));
   }
 
-  async replyToComment(_a: CommentAnswer): Promise<{ replyId: string }> {
-    throw socialError("PLATFORM_REJECTED", "Public replies are not available on this channel yet.");
+  async replyToComment(a: CommentAnswer): Promise<{ replyId: string }> {
+    const adapter = this.adapter(a.platform);
+    if (!adapter.reply) throw socialError("PLATFORM_REJECTED", "Public replies are not available on this channel yet.");
+    return this.withLogin(a, a.platform, (accessToken) => adapter.reply!({ accessToken, providerAccountId: a.providerAccountId, commentId: a.commentId, message: a.message }));
   }
 
   async revokeAccount(a: AccountRef & { providerAccountId: string; platform: SocialPlatform }): Promise<void> {

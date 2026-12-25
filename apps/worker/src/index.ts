@@ -30,8 +30,8 @@ import { cleanupExpiredPendingSelections } from "./meta-pending";
 import { syncAccountAnalytics } from "./analytics";
 import { supabaseAnalyticsStore } from "./analytics-store";
 import { supabaseCommentStore, supabaseCredentialStore } from "@growth-os/db";
-import { sendLeadDm, syncAutomationComments } from "./comments";
-import { supabaseCommentsStore } from "./comments-store";
+import { commentsReadHandler, sendLeadDm, syncAutomationComments } from "./comments";
+import { supabaseCommentsStore, supabaseReadStore } from "./comments-store";
 import { currentModel } from "@growth-os/ai";
 import { buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
 import { alertsRunHandler } from "./alerts/run";
@@ -153,11 +153,16 @@ async function main() {
     if (!id) throw new Error("not queued");
   });
   const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS, APIFY_TOKEN: process.env.APIFY_TOKEN });
+  // Fails at startup in production if SOCIAL_PROVIDER is not chosen (never falls back to the fake there).
+  const provider = getSocialProvider(process.env, { credentials: supabaseCredentialStore(db) });
+  log.info("social provider", { provider: provider.name, platforms: provider instanceof DirectSocialProvider ? provider.platforms : undefined });
+
   const HANDLERS: Partial<Record<JobQueueName, Handler>> = {
     [QUEUE_NAMES.SYSTEM_DUMMY]: dummyHandler,
     [QUEUE_NAMES.MEDIA_NORMALIZE]: byKind({
       "media.normalize": mediaNormalizeHandler(db, objects),
       "blog.publish": blogPublishHandler({ store: supabaseBlogPublishStore(db, objects), log }),
+      "comments.read": commentsReadHandler({ store: supabaseReadStore(db), comments: supabaseCommentStore(db), provider, log }),
     }),
     [QUEUE_NAMES.AI_TEXT]: byKind({
       "intelligence.generate": intelligenceHandler({
@@ -197,10 +202,6 @@ async function main() {
       log,
     }),
   };
-
-  // Fails at startup in production if SOCIAL_PROVIDER is not chosen (never falls back to the fake there).
-  const provider = getSocialProvider(process.env, { credentials: supabaseCredentialStore(db) });
-  log.info("social provider", { provider: provider.name, platforms: provider instanceof DirectSocialProvider ? provider.platforms : undefined });
 
   boss.on("error", (e: unknown) => log.error("queue error", { error: describeError(e) }));
   await boss.start();

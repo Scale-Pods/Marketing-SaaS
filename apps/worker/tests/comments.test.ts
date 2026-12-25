@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { FakeSocialProvider, socialError } from "@growth-os/social";
 import type { CommentStore, IncomingComment } from "@growth-os/shared";
-import { sendLeadDm, syncAutomationComments, type CommentsStore, type SendContext, type SyncContext } from "../src/comments";
+import { commentsReadHandler, sendLeadDm, syncAutomationComments, type CommentsStore, type ReadStore, type SendContext, type SyncContext } from "../src/comments";
 
 const errors: string[] = [];
 const log = { info() {}, warn() {}, error(m: string) { errors.push(m); } };
@@ -134,6 +134,7 @@ async function main() {
   // "Sync comments now": every comment goes through the same door as a webhook
   const seen: IncomingComment[] = [];
   const comments: CommentStore = {
+    async keep() {},
     async automationFor() {
       return { id: "auto1", keywords: ["guide"], closeMatches: false };
     },
@@ -162,6 +163,22 @@ async function main() {
   w = world({ sync: { automation: { id: "auto1", provider_post_id: "fake_abc", running: false, enabled: true }, account, orgActive: true } });
   await syncAutomationComments({ store: w.store, comments, provider: new FakeSocialProvider(), log }, "auto1");
   assert.equal(w.syncs.length, 0, "only a claimed sync runs");
+
+  // "Sync comments now": every recent post of the brand's Instagram, with or without an automation
+  const read: string[] = [];
+  const all: CommentStore = { async automationFor() { return null; }, async isOwnReply() { return false; }, async record() { return null; }, async keep(_a, c) { read.push(`${c.postId}:${c.username}`); } };
+  const posts = (list: { account: typeof account; providerPostId: string }[], orgActive = true): ReadStore => ({
+    async postsToRead() { return { orgActive, posts: list }; },
+    async flagReconnect() {},
+  });
+  const job = { id: "j1", org_id: "org1", brand_id: "brand1", created_by: null, input_ref: {} };
+  const runRead = (store: ReadStore) => commentsReadHandler({ store, comments: all, provider: new FakeSocialProvider(), log })({ job, heartbeat: async () => {} } as never);
+  const done = await runRead(posts([{ account, providerPostId: "post-a" }, { account, providerPostId: "post-b" }]));
+  assert.deepEqual(done?.output, { posts: 2, comments: 6 }, "three people on each post; our own comment is not counted");
+  assert.equal(read.filter((r) => r.startsWith("post-a:")).length, 3);
+  await assert.rejects(runRead(posts([])), /publish a post/i);
+  await assert.rejects(runRead(posts([{ account: { ...account, provider_account_id: "expired-1" }, providerPostId: "p" }])), /expired/i);
+  await assert.rejects(runRead(posts([{ account, providerPostId: "p" }], false)), /not active/i);
 
   console.log("✓ comment automation tests PASSED");
 }

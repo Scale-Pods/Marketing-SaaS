@@ -56,8 +56,9 @@ export default function PrivacyPage() {
                 </li>
                 <li>
                   <strong>Data from your channels.</strong> Details of posts published through Growth OS and how they perform (for example reach, likes and
-                  comment counts). If you switch on a comment-to-message automation, we also receive the comments on that post, including the commenter’s
-                  public name or ID and comment text, and we keep a lead record of who was messaged and the result.
+                  comment counts). For Instagram posts published through Growth OS, we also receive the comments, including the commenter’s public name
+                  or ID and comment text, when you ask us to read them or while a comment-to-message automation is switched on. We keep these as a lead
+                  list, with whether a message was sent and the result.
                 </li>
                 <li>
                   <strong>Billing details.</strong> Your plan, invoices and payment status. Card details are entered with and held by our payment provider;
@@ -152,7 +153,7 @@ export default function PrivacyPage() {
             <ul>
               <li>Workspace data is kept while your account is active.</li>
               <li>When you ask us to delete a workspace or your data, we delete it within 30 days. Copies in backups are removed as the backups expire.</li>
-              <li>Lead records from comment automations are kept for up to 12 months.</li>
+              <li>Lead records (who commented, and any message sent to them) are kept for up to 12 months.</li>
               <li>We keep invoices and payment records for as long as tax and accounting law requires, and a short security log without workspace content.</li>
             </ul>
           ),
