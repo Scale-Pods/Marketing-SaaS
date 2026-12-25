@@ -133,6 +133,7 @@ function toAppError(err: unknown, log?: Logger): AppError {
 /**
  * Route handler wrapper: authenticate -> resolve org from session -> permission ->
  * rate limit -> validate (zod) -> act -> typed response `{ data }` or `{ error: { code, message } }`.
+ * A handler that returns a Response of its own (a file) is passed through; its errors keep the same shape.
  */
 export function withOrg<S extends z.ZodTypeAny | undefined = undefined, T = unknown>(
   options: WithOrgOptions<S>,
@@ -159,6 +160,7 @@ export function withOrg<S extends z.ZodTypeAny | undefined = undefined, T = unkn
       }
       const input = parseInput(options.input as S, raw);
       const data = await handler(ctx, input, req);
+      if (data instanceof Response) return data;
       return NextResponse.json({ data }, { status: 200, headers: { "x-request-id": ctx.requestId } });
     } catch (err) {
       const e = toAppError(err, ctx?.log);

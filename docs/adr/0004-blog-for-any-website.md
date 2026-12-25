@@ -26,3 +26,4 @@ The build plan left the Blog out of the first version, because the internal tool
 - Pictures are private. Downloads and WordPress get copies; the live connection needs the permanent media domain.
 - On WordPress and Webflow the website's own theme decides part of the look.
 - Preview and downloaded pages load the brand's fonts from Google Fonts.
+- Downloads (step 3): only an approved post can be downloaded. The kits are plain files in `packages/shared/src/blog-kits.ts` and run on the customer's own server, so they accept only plain post names as addresses. After changing one, write all kits to a folder with `pnpm exec tsx tests/blog-export.test.ts <folder>` (from `packages/shared`) and run them on a real PHP, Flask, Django, Express and Next.js site.

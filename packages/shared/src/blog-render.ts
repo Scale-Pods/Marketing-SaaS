@@ -230,9 +230,12 @@ export function renderBlogArticle(p: BlogContent, o: BlogRenderOptions): string 
     .join("\n");
 }
 
+/** Search engines and social networks need a picture's full address; a file inside a download has none yet. */
+const fullAddress = (url: string | null) => (url && /^https?:\/\//i.test(url) ? url : null);
+
 /** Facts for search engines (schema.org). "<" is written as an escape so the text cannot close the tag. */
 export function blogJsonLd(p: BlogContent, o: BlogRenderOptions): string[] {
-  const cover = p.coverAssetId ? o.imageUrl(p.coverAssetId) : null;
+  const cover = fullAddress(p.coverAssetId ? o.imageUrl(p.coverAssetId) : null);
   const facts: object[] = [
     {
       "@context": "https://schema.org",
@@ -255,17 +258,15 @@ export function blogJsonLd(p: BlogContent, o: BlogRenderOptions): string[] {
   return facts.map((f) => JSON.stringify(f).replace(/</g, "\\u003c"));
 }
 
-const fontLinks = (brand: BlogBrand) =>
-  // one link per font: a name Google does not have must not take the other one down with it
-  [...new Set(Object.values(fontsOf(brand)))]
-    .map((f) => `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${f.replace(/ /g, "+")}:wght@400;600;700&amp;display=swap">`)
-    .join("\n");
+/** One address per font: a name Google does not have must not take the other one down with it. */
+export const blogFontUrls = (brand: BlogBrand) =>
+  [...new Set(Object.values(fontsOf(brand)))].map((f) => `https://fonts.googleapis.com/css2?family=${f.replace(/ /g, "+")}:wght@400;600;700&display=swap`);
 
 /** A complete web page that works on its own. */
 export function renderBlogPage(p: BlogContent, o: BlogRenderOptions, extraHead = ""): string {
   const title = escapeHtml(p.metaTitle.trim() || p.title.trim() || "Untitled post");
   const description = escapeHtml(p.metaDescription.trim() || p.excerpt.trim());
-  const cover = p.coverAssetId ? o.imageUrl(p.coverAssetId) : null;
+  const cover = fullAddress(p.coverAssetId ? o.imageUrl(p.coverAssetId) : null);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -274,7 +275,7 @@ export function renderBlogPage(p: BlogContent, o: BlogRenderOptions, extraHead =
 <title>${title}</title>
 ${description ? `<meta name="description" content="${description}">\n` : ""}<meta property="og:type" content="article">
 <meta property="og:title" content="${title}">
-${description ? `<meta property="og:description" content="${description}">\n` : ""}${cover ? `<meta property="og:image" content="${escapeHtml(cover)}">\n` : ""}${fontLinks(o.brand)}
+${description ? `<meta property="og:description" content="${description}">\n` : ""}${cover ? `<meta property="og:image" content="${escapeHtml(cover)}">\n` : ""}${blogFontUrls(o.brand).map((u) => `<link rel="stylesheet" href="${escapeHtml(u)}">`).join("\n")}
 <style>body{margin:0;background:${pageColor(p.theme, o.brand)}}
 ${blogCss(p.template, p.theme, o.brand)}</style>
 ${blogJsonLd(p, o).map((j) => `<script type="application/ld+json">${j}</script>`).join("\n")}

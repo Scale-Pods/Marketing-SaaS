@@ -54,6 +54,14 @@ export async function readHead(key: string, bytes = 32): Promise<Uint8Array> {
   return r.Body ? await r.Body.transformToByteArray() : new Uint8Array();
 }
 
+/** A whole object. For small files such as pictures; the caller checks the size first. */
+export async function readObject(key: string): Promise<Uint8Array> {
+  const { client, bucket } = s3();
+  const r = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  if (!r.Body) throw new Error("empty object");
+  return r.Body.transformToByteArray();
+}
+
 export async function deleteObject(key: string): Promise<void> {
   const { client, bucket } = s3();
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));

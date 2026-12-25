@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Circle, Eye, ImagePlus, Loader2, Plus, Send, Trash2, Undo2, X } from "lucide-react";
+import { CheckCircle2, Circle, Download, Eye, ImagePlus, Loader2, Plus, Send, Trash2, Undo2, X } from "lucide-react";
 import { BLOG_TEMPLATES, UPLOAD_RULES, blogChecks, blogWordCount, readingMinutes, slugify, type BlogBrand, type BlogContent, type BlogFaq } from "@growth-os/shared";
 import type { BlogPostStatus } from "@growth-os/db";
 import { blogImageUrlsAction, decideBlogAction, saveBlogAction, submitBlogAction, withdrawBlogAction } from "@/app/blog/actions";
@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { BlogPicturesProvider } from "./BlogPictures";
+import { BlogDownload } from "./BlogDownload";
 import { BlogFrame, BlogPreviewModal } from "./BlogPreview";
 import { BlogStatus } from "./BlogStatus";
 import { RichText } from "./RichText";
@@ -55,7 +56,10 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
   const [dirty, setDirty] = useState(false);
   const [urls, setUrls] = useState(imageUrls);
   const [coverBusy, setCoverBusy] = useState(false);
+  /** Pictures on their way, in the text or as the cover. Nothing is saved or sent before they have arrived. */
+  const [uploads, setUploads] = useState(0);
   const [preview, setPreview] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [asking, setAsking] = useState<"submit" | "send_back" | "approve" | "leave" | null>(null);
   const [note, setNote] = useState("");
   const coverRef = useRef<HTMLInputElement>(null);
@@ -88,10 +92,15 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
   const words = blogWordCount(content.body);
 
   async function upload(file: File): Promise<string> {
-    const id = await uploadBlogImage(file, brandId);
-    const res = await blogImageUrlsAction({ ids: [id] });
-    if (res.ok) setUrls((u) => ({ ...u, ...res.data }));
-    return id;
+    setUploads((n) => n + 1);
+    try {
+      const id = await uploadBlogImage(file, brandId);
+      const res = await blogImageUrlsAction({ ids: [id] });
+      if (res.ok) setUrls((u) => ({ ...u, ...res.data }));
+      return id;
+    } finally {
+      setUploads((n) => n - 1);
+    }
   }
 
   async function addCover(file: File | undefined) {
@@ -196,9 +205,9 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button type="button" variant="ghost" onClick={close} className={action}><X className="h-4 w-4" />Close</Button>
           <Button type="button" variant="ghost" disabled={isPending} onClick={openPreview} className={action}><Eye className="h-4 w-4" />Preview</Button>
-          {canEdit && <Button type="button" variant="ghost" disabled={isPending || (!dirty && saved !== null)} onClick={saveDraft} className={action}>Save draft</Button>}
+          {canEdit && <Button type="button" variant="ghost" disabled={isPending || uploads > 0 || (!dirty && saved !== null)} onClick={saveDraft} className={action}>Save draft</Button>}
           {canEdit && (status === "draft" || status === "sent_back") && (
-            <Button type="button" disabled={isPending || !ready} title={ready ? undefined : "Add a title and some text first"} onClick={() => setAsking("submit")} className={action}>
+            <Button type="button" disabled={isPending || uploads > 0 || !ready} title={uploads > 0 ? "Waiting for a picture to finish uploading" : ready ? undefined : "Add a title and some text first"} onClick={() => setAsking("submit")} className={action}>
               <Send className="h-4 w-4" />Send for approval
             </Button>
           )}
@@ -216,9 +225,16 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
         </p>
       )}
       {status === "approved" && (
-        <p role="note" className="panel !p-4 text-sm text-foreground">
-          Approved{post?.decidedBy ? ` by ${post.decidedBy}` : ""}. {canEdit && "If you change anything, it needs a new approval."}
-        </p>
+        <section aria-label="Approved" className="panel flex flex-col gap-3 !p-4 text-sm text-foreground sm:flex-row sm:items-center">
+          <p className="flex-1">
+            Approved{post?.decidedBy ? ` by ${post.decidedBy}` : ""}. {canEdit && "If you change anything, it needs a new approval."}
+          </p>
+          {canEdit && (
+            <Button type="button" disabled={dirty} title={dirty ? "Save or drop your changes first" : undefined} onClick={() => setDownloading(true)} className={action}>
+              <Download className="h-4 w-4" />Download for your website
+            </Button>
+          )}
+        </section>
       )}
       {status === "in_review" && (
         <section aria-label="Approval" className="panel flex flex-col gap-3 !p-4 sm:flex-row sm:items-center">
@@ -412,6 +428,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
         </div>
       )}
 
+      {downloading && saved && <BlogDownload postId={saved.id} slug={address} onClose={() => setDownloading(false)} />}
       {preview && <BlogPreviewModal content={content} brand={brand} imageUrls={urls} onClose={() => setPreview(false)} />}
 
       <Modal open={asking === "submit" || asking === "send_back"} onClose={() => setAsking(null)} title={asking === "submit" ? "Send for approval" : "Send back to the writer"}>
