@@ -12,11 +12,20 @@ export default async function ChannelsPage() {
   const ctx = await getAppContext();
   const { supabase, org, brand } = ctx;
 
-  const [{ data: accountsData }, { data: sites, error: sitesError }] = await Promise.all([
+  const [{ data: accountsData, error: accountsError }, { data: sites, error: sitesError }, waiting, automations, limit] = await Promise.all([
     supabase.from("social_accounts").select("*").eq("org_id", org.id).order("created_at", { ascending: true }),
     supabase.from("blog_sites").select("id, brand_id, kind, name, url, account_name, status, settings, last_read_at").eq("org_id", org.id).order("created_at", { ascending: true }),
+    supabase.from("scheduled_posts").select("social_account_id").eq("org_id", org.id).eq("status", "scheduled").limit(1000),
+    supabase.from("comment_automations").select("social_account_id").eq("org_id", org.id).eq("enabled", true),
+    supabase.from("plan_limits").select("value").eq("plan_id", org.plan_id).eq("key", "channels").maybeSingle(),
   ]);
   if (sitesError) throw new Error("The connected websites could not be loaded.");
+  // An empty list must not look like "nothing connected", and the disconnect warning must not undercount.
+  const failed = accountsError ?? waiting.error ?? automations.error ?? limit.error;
+  if (failed) throw new Error(`The connected channels could not be loaded: ${failed.message}`);
+
+  const perAccount = (rows: { social_account_id: string }[]) =>
+    rows.reduce<Record<string, number>>((counts, r) => ({ ...counts, [r.social_account_id]: (counts[r.social_account_id] ?? 0) + 1 }), {});
 
   const accounts = (accountsData ?? []) as SocialAccount[];
   const canManage = ctx.role === "owner" || ctx.role === "admin";
@@ -58,6 +67,9 @@ export default async function ChannelsPage() {
         activeBrandId={brand?.id}
         connectable={connectablePlatforms()}
         expiring={expiring}
+        waitingPosts={perAccount(waiting.data ?? [])}
+        automations={perAccount(automations.data ?? [])}
+        channelLimit={limit.data?.value ?? null}
       />
       <BlogSites sites={sites ?? []} brands={ctx.brands.map((b) => ({ id: b.id, name: b.name }))} activeBrandId={brand?.id} canManage={canManage} />
     </AppShell>

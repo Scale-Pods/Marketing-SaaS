@@ -37,6 +37,16 @@ export const PLATFORM_LIMITS: Record<PlatformKey, PlatformLimit> = {
   pinterest: { label: "Pinterest", captionMax: 500, requiresMedia: true, allowedMedia: ["image"], maxMedia: 1 },
 };
 
+/** One line about what a channel takes, built from the same rules the composer and publisher enforce. */
+export function platformSummary(platform: PlatformKey): string {
+  const rule = PLATFORM_LIMITS[platform];
+  if (!rule) return "";
+  const names = { image: "pictures", video: "video", pdf: "PDF" } as const;
+  const media = rule.allowedMedia.map((m) => names[m]).join(", ");
+  const files = rule.maxMedia === 1 ? "one file" : `up to ${rule.maxMedia} files`;
+  return `${rule.requiresMedia ? "Needs" : "Takes"} ${media} (${files}) · text up to ${rule.captionMax.toLocaleString("en")} characters`;
+}
+
 /** YouTube takes the first line of the post as the video's title. */
 export const YOUTUBE_TITLE_MAX = 100;
 

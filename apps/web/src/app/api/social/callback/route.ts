@@ -117,11 +117,13 @@ export async function GET(req: NextRequest) {
   }
 
   let saved = 0;
+  // An account already connected under another brand stays there (its post history belongs to that brand): say so.
+  let otherBrandId: string | null = null;
   for (const a of accounts) {
     // Update first: reconnecting an existing account must not count against the plan limit again.
     const { data: existing, error: selErr } = await admin
       .from("social_accounts")
-      .select("id")
+      .select("id, brand_id")
       .eq("org_id", row.org_id)
       .eq("provider", providerName)
       .eq("provider_account_id", a.providerAccountId)
@@ -165,7 +167,8 @@ export async function GET(req: NextRequest) {
       }
     }
     saved++;
+    if (existing && existing.brand_id !== row.brand_id) otherBrandId = existing.brand_id;
     await audit({ userId: user.id, orgId: row.org_id }, existing ? "channel.reconnected" : "channel.connected", { type: "social_account", id: a.providerAccountId }, { platform: a.platform });
   }
-  return back(req, `connected=${saved}`);
+  return back(req, `connected=${saved}${otherBrandId ? `&other_brand=${encodeURIComponent(otherBrandId)}` : ""}`);
 }

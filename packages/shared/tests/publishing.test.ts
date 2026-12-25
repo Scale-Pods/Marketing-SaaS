@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PLATFORM_LIMITS, validatePostContent, postPayloadSchema, QUEUE_NAMES, SOCIAL_PLATFORM_LIST } from "../src";
+import { PLATFORM_LIMITS, platformSummary, validatePostContent, postPayloadSchema, QUEUE_NAMES, SOCIAL_PLATFORM_LIST } from "../src";
 import { newConnectState, hashConnectState } from "../src/connect-state";
 
 const ok = (r: { ok: boolean }) => r.ok === true;
@@ -91,5 +91,11 @@ const longTitle = validatePostContent("youtube", "t".repeat(101), ["video"]);
 assert.equal(longTitle.ok, false);
 assert.match(message(longTitle), /first line/);
 assert.equal(validatePostContent("youtube", `T\n${"d".repeat(5000)}`, ["video"]).ok, false, "description limit");
+
+// the one-line summary on the Channels screen comes from the same rules
+assert.equal(platformSummary("instagram"), "Needs pictures, video (up to 10 files) · text up to 2,200 characters");
+assert.equal(platformSummary("youtube"), "Needs video (one file) · text up to 5,000 characters");
+assert.ok(platformSummary("x").startsWith("Takes ") && platformSummary("x").endsWith("280 characters"));
+for (const p of SOCIAL_PLATFORM_LIST) assert.ok(platformSummary(p).length > 0, p);
 
 process.stdout.write("✓ publishing tests PASSED\n");

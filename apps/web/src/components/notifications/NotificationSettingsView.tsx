@@ -71,7 +71,7 @@ const NOTIFICATION_TYPES: {
   {
     type: "channel_needs_reconnect",
     label: "Channel needs reconnect",
-    description: "When a connected social account token expires.",
+    description: "When a connected channel's login stops working (owners and admins).",
   },
   {
     type: "credits_low",

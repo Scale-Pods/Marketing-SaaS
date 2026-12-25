@@ -6,6 +6,7 @@ import {
   Share2,
   CheckCircle2,
   AlertCircle,
+  Activity,
   RotateCw,
   Trash2,
   Clock,
@@ -18,6 +19,8 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import type { SocialAccount, Brand } from "@growth-os/db";
+import { PLATFORM_LIMITS, platformSummary, type PlatformKey } from "@growth-os/shared";
+import { checkChannelAction } from "@/app/settings/channels/actions";
 
 interface ChannelsClientProps {
   brands: Brand[];
@@ -28,6 +31,11 @@ interface ChannelsClientProps {
   connectable: string[];
   /** Account id -> when its login stops working, only for logins that cannot renew themselves and expire within 7 days. */
   expiring: Record<string, string>;
+  /** Account id -> posts waiting on the schedule, and comment automations switched on. */
+  waitingPosts: Record<string, number>;
+  automations: Record<string, number>;
+  /** Channels the plan allows; -1 is unlimited, null unknown. */
+  channelLimit: number | null;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -69,6 +77,23 @@ const PLATFORMS_TO_CONNECT = [
   { platform: "x", name: "X (Twitter)" },
 ] as const;
 
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What disconnecting will really do, with this channel's own numbers. */
+function disconnectWarning(account: SocialAccount, waiting: number, automations: number): string {
+  const parts = [`Growth OS will delete its login for ${account.display_name}. Past posts and their results are kept.`];
+  parts.push(
+    waiting > 0
+      ? `${plural(waiting, "scheduled post")} will fail when due, unless you reconnect first.`
+      : "Nothing is scheduled on it.",
+  );
+  if (automations > 0) parts.push(`${plural(automations, "comment automation")} will pause.`);
+  if (account.platform === "facebook" || account.platform === "instagram") {
+    parts.push("You can also remove Growth OS in your Meta Business settings.");
+  }
+  return parts.join(" ");
+}
+
 function formatChannelDate(iso: string): string {
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -85,6 +110,9 @@ export function ChannelsClient({
   activeBrandId,
   connectable,
   expiring,
+  waitingPosts,
+  automations,
+  channelLimit,
 }: ChannelsClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -108,6 +136,8 @@ export function ChannelsClient({
   const [selectedOptionId, setSelectedOptionId] = useState<string>("");
   const [finalizingPicker, setFinalizingPicker] = useState(false);
   const handledPickerRef = useRef(false);
+  const [connectBrandId, setConnectBrandId] = useState(activeBrandId || brands[0]?.id || "");
+  const [checkingId, setCheckingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (handledPickerRef.current) return;
@@ -194,7 +224,7 @@ export function ChannelsClient({
         body: JSON.stringify({ pendingId: pickerPendingId, targetId: selectedOptionId }),
       });
       const json = (await res.json().catch(() => null)) as {
-        data?: { displayName?: string };
+        data?: { displayName?: string; otherBrandId?: string | null };
         error?: { message?: string };
       } | null;
 
@@ -203,10 +233,9 @@ export function ChannelsClient({
         return;
       }
 
-      toast.notify(
-        `${json?.data?.displayName || (pickerPlatform === "instagram" ? "Instagram" : "Facebook Page")} connected`,
-        "success",
-      );
+      const name = json?.data?.displayName || (pickerPlatform === "instagram" ? "Instagram" : "Facebook Page");
+      const elsewhere = brands.find((b) => b.id === json?.data?.otherBrandId)?.name;
+      toast.notify(elsewhere ? `${name} was already on ${elsewhere}, so it was reconnected there.` : `${name} connected`, "success");
       setPickerPendingId(null);
       router.refresh();
     } catch {
@@ -255,6 +284,27 @@ export function ChannelsClient({
     handleConnect(account.platform, account.brand_id);
   };
 
+  const handleCheck = async (account: SocialAccount) => {
+    setCheckingId(account.id);
+    try {
+      const res = await checkChannelAction({ accountId: account.id });
+      if (!res.ok) toast.notify(res.error.message, "error");
+      else {
+        toast.notify(
+          res.data.working ? `${account.display_name} is working.` : `${account.display_name} needs reconnecting.`,
+          res.data.working ? "success" : "error",
+        );
+        router.refresh();
+      }
+    } finally {
+      setCheckingId(null);
+    }
+  };
+
+  const used = accounts.filter((a) => a.status !== "disconnected").length;
+  const connectBrand = brands.find((b) => b.id === connectBrandId);
+  const otherBrand = brands.find((b) => b.id === searchParams.get("other_brand"));
+
   const handleConfirmDisconnect = async () => {
     if (!disconnectAccount) return;
     setDisconnecting(true);
@@ -288,7 +338,9 @@ export function ChannelsClient({
           <div>
             <span className="font-semibold">Channel connected successfully!</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Your channel is active and ready for scheduled releases.
+              {otherBrand
+                ? `That account was already on ${otherBrand.name}, so it was reconnected there.`
+                : "Your channel is active and ready for scheduled releases."}
             </p>
           </div>
         </div>
@@ -312,7 +364,8 @@ export function ChannelsClient({
           <div>
             <h2 className="text-lg font-semibold text-foreground">Active Channels</h2>
             <p className="text-xs text-muted-foreground">
-              Social platforms and distribution endpoints connected to your brands.
+              The social accounts each brand can post to.
+              {channelLimit !== null && ` ${used} of ${channelLimit === -1 ? "unlimited" : channelLimit} channels on your plan.`}
             </p>
           </div>
         </div>
@@ -345,9 +398,11 @@ export function ChannelsClient({
                   {brandAccounts.map((account) => {
                     const isNeedsReconnect = account.status === "needs_reconnect";
                     const isActive = account.status === "active";
-                    const lastChecked = account.last_checked_at
-                      ? formatChannelDate(account.last_checked_at)
-                      : "Recently";
+                    const checked = account.last_checked_at
+                      ? `Checked ${formatChannelDate(account.last_checked_at)}`
+                      : `Connected ${formatChannelDate(account.created_at)}`;
+                    const waiting = waitingPosts[account.id] ?? 0;
+                    const rules = automations[account.id] ?? 0;
 
                     return (
                       <div
@@ -356,15 +411,20 @@ export function ChannelsClient({
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <PlatformBadge platform={account.platform} size="md" />
-                          <div className="truncate">
+                          <div className="min-w-0">
                             <div className="text-xs font-semibold text-foreground truncate">
                               {account.display_name}
                             </div>
-                            <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                              <span className="capitalize">{account.platform}</span>
+                            <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span>{PLATFORM_LIMITS[account.platform as PlatformKey]?.label ?? account.platform}</span>
                               <span>&bull;</span>
                               <Clock className="w-3 h-3" />
-                              <span>Checked {lastChecked}</span>
+                              <span>{checked}</span>
+                              {waiting > 0 && <span>&bull; {plural(waiting, "post")} scheduled</span>}
+                              {rules > 0 && <span>&bull; {plural(rules, "automation")} on</span>}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              {platformSummary(account.platform as PlatformKey)}
                             </div>
                           </div>
                         </div>
@@ -402,9 +462,22 @@ export function ChannelsClient({
                             </button>
                           )}
 
+                          {canManage && isActive && (
+                            <button
+                              type="button"
+                              disabled={checkingId === account.id}
+                              onClick={() => handleCheck(account)}
+                              className="btn-ghost text-xs px-3 py-1.5 inline-flex items-center gap-1.5 rounded-lg"
+                            >
+                              <Activity className="w-3.5 h-3.5" />
+                              <span>{checkingId === account.id ? "Checking…" : "Check now"}</span>
+                            </button>
+                          )}
+
                           {canManage && (
                             <button
                               type="button"
+                              aria-label={`Disconnect ${account.display_name}`}
                               onClick={() => setDisconnectAccount(account)}
                               className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                               title="Disconnect channel"
@@ -431,13 +504,28 @@ export function ChannelsClient({
             <span>Connect New Channel</span>
           </h3>
           <p className="text-xs text-muted-foreground mt-1">
-            Authorize Growth OS to publish on behalf of your brand.
+            You sign in on the platform and choose what Growth OS may do. We never see your password.
           </p>
         </div>
 
+        {brands.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="connect-brand" className="text-xs font-semibold text-foreground">
+              Connect to brand
+            </label>
+            <select id="connect-brand" value={connectBrandId} onChange={(e) => setConnectBrandId(e.target.value)} className="input !w-auto min-w-[200px]">
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {!canManage && <p className="text-xs text-muted-foreground">Only an owner or admin can connect channels.</p>}
+
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {PLATFORMS_TO_CONNECT.map((item) => {
-            const targetBrandId = activeBrandId || brands[0]?.id;
             const isConnecting = connectingPlatform === item.platform;
             const available = connectable.includes(item.platform);
 
@@ -445,8 +533,9 @@ export function ChannelsClient({
               <button
                 key={item.platform}
                 type="button"
-                disabled={!targetBrandId || isConnecting || !available}
-                onClick={() => targetBrandId && handleConnect(item.platform, targetBrandId)}
+                disabled={!canManage || !connectBrand || isConnecting || !available}
+                onClick={() => connectBrand && handleConnect(item.platform, connectBrand.id)}
+                title={platformSummary(item.platform)}
                 className="panel !p-4 hover:bg-fill-secondary transition-colors flex flex-col items-center justify-center gap-2 text-center group disabled:opacity-50"
               >
                 <PlatformBadge platform={item.platform} size="md" />
@@ -464,11 +553,7 @@ export function ChannelsClient({
         <ConfirmDialog
           open={!!disconnectAccount}
           title={`Disconnect ${disconnectAccount.display_name}`}
-          message={
-            disconnectAccount.platform === "facebook" || disconnectAccount.platform === "instagram"
-              ? `Are you sure you want to disconnect ${disconnectAccount.display_name}? Scheduled posts on this channel will be paused. You can also remove Growth OS from your Meta Business Settings or Facebook account's app integrations.`
-              : `Are you sure you want to disconnect ${disconnectAccount.display_name}? Scheduled posts on this channel will be paused.`
-          }
+          message={disconnectWarning(disconnectAccount, waitingPosts[disconnectAccount.id] ?? 0, automations[disconnectAccount.id] ?? 0)}
           confirmLabel="Disconnect Channel"
           destructive
           busy={disconnecting}

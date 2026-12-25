@@ -72,7 +72,7 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
   // Update first: reconnecting an existing account must not count against the plan limit again.
   const { data: existing } = await admin
     .from("social_accounts")
-    .select("id")
+    .select("id, brand_id")
     .eq("org_id", ctx.orgId)
     .eq("provider", providerName)
     .eq("provider_account_id", providerAccountId)
@@ -102,5 +102,7 @@ export const POST = withOrg({ feature: "publishing", level: "full", input }, asy
   }
 
   await audit({ userId: ctx.user.id, orgId: ctx.orgId }, existing ? "channel.reconnected" : "channel.connected", { type: "social_account", id: providerAccountId }, { platform });
-  return { ok: true, platform, accountId: providerAccountId, displayName };
+  // An account already connected under another brand stays there: say so.
+  const otherBrandId = existing && existing.brand_id !== row.brand_id ? existing.brand_id : null;
+  return { ok: true, platform, accountId: providerAccountId, displayName, otherBrandId };
 });

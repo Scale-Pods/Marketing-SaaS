@@ -3289,11 +3289,11 @@ begin
 
   -- a broken channel pauses, tells people, and nothing is sent
   v_lead2 := public.record_comment(v_auto, 'c22-c6', 'person-6', 'noor', 'guide', 'guide', now());
-  select count(*) into v_n from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and link = '/automations';
+  select count(*) into v_n from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and user_id = isolation_test.id('a_owner');
   update public.social_accounts set status = 'needs_reconnect' where id = v_ig;
   select paused_reason into v_status from public.comment_automations where id = v_auto;
   perform isolation_test.record('automations', 'comment_automations', 'postgres', 'a channel that needs reconnecting pauses its automations', v_status like '%Reconnect%', coalesce(v_status, '-'));
-  select count(*) - v_n into v_n from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and link = '/automations' and user_id = isolation_test.id('a_owner');
+  select count(*) - v_n into v_n from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and link = '/settings/channels' and user_id = isolation_test.id('a_owner');
   perform isolation_test.record('automations', 'notifications', 'postgres', 'and the owner is told', v_n = 1, 'rows=' || v_n);
   select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead2;
   perform isolation_test.record('automations', 'claim_pending_leads', 'postgres', 'nothing is sent while paused', v_n = 0, 'rows=' || v_n);
@@ -4434,6 +4434,39 @@ begin
   delete from public.blog_posts where org_id = v_a and slug = 'settings-blog';
   delete from public.blog_sites where org_id = v_a and url = 'https://settings.example';
   delete from public.scheduled_posts where id = v_post;
+end;
+$$;
+
+-- Channels: owners and admins hear about a login that stopped working --------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_brand uuid := isolation_test.id('brand_a');
+  v_acct uuid; v_before int; v_n int; v_row record;
+  v_told text := 'select count(*) from public.notifications where org_id = %L and type = ''channel_needs_reconnect'' and user_id = %L';
+begin
+  update public.organizations set plan_id = 'agency', status = 'active' where id = v_a;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_a, v_brand, 'fake', 'alerts-x', 'x', 'Alerts X') returning id into v_acct;
+  execute format(v_told, v_a, isolation_test.id('a_owner')) into v_before;
+
+  update public.social_accounts set status = 'needs_reconnect' where id = v_acct;
+  execute format(v_told, v_a, isolation_test.id('a_owner')) into v_n;
+  perform isolation_test.record('channels', 'notifications', 'postgres', 'the owner is told about a broken login with no automations', v_n = v_before + 1, 'new=' || (v_n - v_before));
+  select * into v_row from public.notifications where org_id = v_a and type = 'channel_needs_reconnect' and title like 'Reconnect Alerts X%' limit 1;
+  perform isolation_test.record('channels', 'notifications', 'postgres', 'it names the channel and opens Channels', v_row.link = '/settings/channels', coalesce(v_row.link, 'missing'));
+  select count(*) into v_n from public.notifications where org_id = v_a and title like 'Reconnect Alerts X%' and user_id = isolation_test.id('a_viewer');
+  perform isolation_test.record('channels', 'notifications', 'postgres', 'viewers are not', v_n = 0, 'rows=' || v_n);
+
+  execute format(v_told, v_a, isolation_test.id('a_owner')) into v_before;
+  update public.social_accounts set status = 'needs_reconnect', last_checked_at = now() where id = v_acct;
+  execute format(v_told, v_a, isolation_test.id('a_owner')) into v_n;
+  perform isolation_test.record('channels', 'notifications', 'postgres', 'once, not at every check', v_n = v_before, 'new=' || (v_n - v_before));
+
+  update public.social_accounts set status = 'active' where id = v_acct;
+  update public.social_accounts set status = 'disconnected' where id = v_acct;
+  execute format(v_told, v_a, isolation_test.id('a_owner')) into v_n;
+  perform isolation_test.record('channels', 'notifications', 'postgres', 'disconnecting on purpose tells nobody', v_n = v_before, 'new=' || (v_n - v_before));
+  delete from public.social_accounts where id = v_acct;
 end;
 $$;
 
