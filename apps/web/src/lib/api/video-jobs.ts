@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import type { OrgContext } from "@/lib/api/with-org";
 import { prices } from "@/lib/api/studio-jobs";
+import { refuseIfAiPaused } from "@/lib/api/jobs";
 
 /** The price per second from the database's cost table (it can change without a deploy). */
 async function rateFor(engine: VideoEngine, resolution: VideoResolution): Promise<number> {
@@ -40,6 +41,7 @@ export async function startVideoJob(
   brandId: string,
   input: Record<string, Json | undefined>,
 ): Promise<{ jobId: string; videoJobId: string }> {
+  await refuseIfAiPaused(ctx);
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("start_video_job", { p_kind: kind, p_org: ctx.orgId, p_brand: brandId, p_user: ctx.user.id, p_input: input as Json });
   if (error || !data?.[0]) {

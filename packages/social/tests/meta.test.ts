@@ -318,6 +318,25 @@ async function main() {
     assert.ok(m.urls[0]!.includes("/c1/replies"));
   });
 
+  await test("a pasted post link is found among the account's own posts, page by page", async () => {
+    let page = 0;
+    const m = mockFetch(() =>
+      ++page === 1
+        ? json({ data: [{ id: "M1", permalink: "https://www.instagram.com/p/AAAAA1/", caption: "one" }], paging: { next: "https://graph.facebook.com/v27.0/IG1/media?after=x" } })
+        : json({ data: [{ id: "M2", permalink: "https://www.instagram.com/reel/BBBBB2/?x=1", caption: "two" }] }),
+    );
+    const find = (shortcode: string) => instagramAdapter({ ...CFG, fetch: m.fn }).findPost!({ accessToken: "TOKEN", providerAccountId: "IG1", shortcode });
+    assert.deepEqual(await find("BBBBB2"), { providerPostId: "M2", caption: "two" });
+    assert.ok(m.urls[0]!.includes("/IG1/media") && m.urls[0]!.includes("appsecret_proof="));
+    page = 0;
+    assert.equal(await find("NOTTHERE"), null);
+  });
+
+  await test("a next page address that is not Meta's is not followed", async () => {
+    const m = mockFetch(() => json({ data: [], paging: { next: "https://evil.example/steal" } }));
+    assert.equal(await instagramAdapter({ ...CFG, fetch: m.fn }).findPost!({ accessToken: "TOKEN", providerAccountId: "IG1", shortcode: "AAAAA1" }), null);
+    assert.equal(m.urls.length, 1);
+  });
 }
 
 main().catch((e) => {

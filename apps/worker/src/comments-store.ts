@@ -114,7 +114,20 @@ export function supabaseReadStore(db: SupabaseClient): ReadStore {
             .limit(POSTS_PER_READ)
         : { data: [], error: null };
       must(sent.error, "load posts");
-      const posts = (sent.data ?? []) as { social_account_id: string; provider_post_id: string }[];
+      // and posts published elsewhere that someone is watching by their link
+      const pasted = byId.size
+        ? await db
+            .from("comment_automations")
+            .select("social_account_id, provider_post_id")
+            .eq("org_id", orgId)
+            .eq("brand_id", brandId)
+            .eq("enabled", true)
+            .is("scheduled_post_id", null)
+            .in("social_account_id", [...byId.keys()])
+            .limit(POSTS_PER_READ)
+        : { data: [], error: null };
+      must(pasted.error, "load watched posts");
+      const posts = [...(sent.data ?? []), ...(pasted.data ?? [])] as { social_account_id: string; provider_post_id: string }[];
       return { orgActive: org.data?.status === "active", posts: posts.map((p) => ({ account: byId.get(p.social_account_id)!, providerPostId: p.provider_post_id })) };
     },
     async flagReconnect(accountId) {

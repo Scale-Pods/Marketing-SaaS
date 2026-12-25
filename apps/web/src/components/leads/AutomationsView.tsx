@@ -12,16 +12,23 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { useCan } from "@/components/Permissions";
-import { saveAutomationAction, toggleAutomationAction } from "@/app/automations/actions";
+import { saveAutomationAction, toggleAutomationAction, trackPostAction } from "@/app/automations/actions";
 
 export interface AutomationPost {
   id: string;
   label: string;
 }
 
+export interface AutomationAccount {
+  id: string;
+  name: string;
+}
+
 export interface AutomationRuleItem {
   id: string;
-  postId: string;
+  /** null when the post was added by its link instead of being published from here. */
+  postId: string | null;
+  postUrl: string | null;
   postLabel: string;
   keywords: string[];
   closeMatches: boolean;
@@ -42,11 +49,17 @@ interface AutomationsViewProps {
   needsReconnect: boolean;
   /** Channels connected through the pretend provider: no real message is sent. */
   testData: boolean;
+  /** Instagram accounts a pasted post link can belong to. */
+  linkAccounts: AutomationAccount[];
+  startFromLink: boolean;
 }
 
 const INPUT_CLASS =
   "input w-full";
 const MAX_KEYWORDS = 20;
+
+/** What the post list calls a rule: the post's id, or the rule's own for a pasted link. */
+const keyOf = (rule: AutomationRuleItem) => rule.postId ?? `rule:${rule.id}`;
 
 /** Add what was typed (commas separate) without repeating a word. */
 function withKeywords(current: string[], typed: string): string[] {
@@ -58,7 +71,7 @@ function withKeywords(current: string[], typed: string): string[] {
   return next;
 }
 
-export function AutomationsView({ brands, brandId, noAccess, posts, rules, needsReconnect, testData }: AutomationsViewProps) {
+export function AutomationsView({ brands, brandId, noAccess, posts, rules, needsReconnect, testData, linkAccounts, startFromLink }: AutomationsViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const edit = useCan("leads", "edit");
@@ -72,6 +85,9 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
   const [linkUrl, setLinkUrl] = useState("");
   const [publicReply, setPublicReply] = useState("");
   const [sample, setSample] = useState("");
+  const [byLink, setByLink] = useState(startFromLink);
+  const [postUrl, setPostUrl] = useState("");
+  const [accountId, setAccountId] = useState(linkAccounts[0]?.id ?? "");
 
   if (noAccess) {
     return (
@@ -92,11 +108,11 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
     );
   }
 
-  const editing = rules.find((r) => r.postId === postId);
+  const editing = byLink ? undefined : rules.find((r) => keyOf(r) === postId);
   // posts that already have a rule stay selectable even when they are older than the recent list
   const choices = [
     ...posts,
-    ...rules.filter((r) => !posts.some((p) => p.id === r.postId)).map((r) => ({ id: r.postId, label: r.postLabel })),
+    ...rules.filter((r) => !posts.some((p) => p.id === r.postId)).map((r) => ({ id: keyOf(r), label: r.postLabel })),
   ];
   const allKeywords = withKeywords(keywords, keywordDraft);
   const composed = composeDm(message, linkUrl.trim() || null);
@@ -104,7 +120,8 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
   const matched = sample.trim() ? matchKeyword(sample, allKeywords, closeMatches) : null;
 
   function choosePost(id: string) {
-    const rule = rules.find((r) => r.postId === id);
+    const rule = rules.find((r) => keyOf(r) === id);
+    setByLink(false);
     setPostId(id);
     setKeywordDraft("");
     setKeywords(rule?.keywords ?? []);
@@ -127,27 +144,35 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!postId) return notify("Pick a published post first.", "error");
+    if (byLink && !postUrl.trim()) return notify("Paste the link of the post first.", "error");
+    if (byLink && !accountId) return notify("Connect an Instagram account first, in Channels.", "error");
+    if (!byLink && !postId) return notify("Pick a published post first.", "error");
     if (allKeywords.length === 0) return notify("Add at least one trigger keyword.", "error");
     if (allKeywords.length > MAX_KEYWORDS) return notify(`Use at most ${MAX_KEYWORDS} keywords.`, "error");
     if (!message.trim()) return notify("Enter the message to send.", "error");
     if (tooLong) return notify(`The message and link together can be at most ${DM_MAX_LENGTH} characters.`, "error");
     addKeyword();
 
+    const values = {
+      keywords: allKeywords,
+      closeMatches,
+      message: message.trim(),
+      linkUrl: linkUrl.trim() || null,
+      publicReply: publicReply.trim() || null,
+    };
     startTransition(async () => {
-      const res = await saveAutomationAction({
-        postId,
-        keywords: allKeywords,
-        closeMatches,
-        message: message.trim(),
-        linkUrl: linkUrl.trim() || null,
-        publicReply: publicReply.trim() || null,
-      });
-      if (!res.ok) notify(res.error.message, "error");
-      else {
+      if (byLink) {
+        const res = await trackPostAction({ accountId, postUrl: postUrl.trim(), ...values });
+        if (!res.ok) return notify(res.error.message, "error");
+        notify("Post found. The automation is saved and switched on.", "success");
+        setPostUrl("");
+      } else {
+        const automationId = postId.startsWith("rule:") ? postId.slice(5) : null;
+        const res = await saveAutomationAction({ postId: automationId ? null : postId, automationId, ...values });
+        if (!res.ok) return notify(res.error.message, "error");
         notify(res.data.created ? "Automation saved and switched on." : "Automation updated.", "success");
-        router.refresh();
       }
+      router.refresh();
     });
   }
 
@@ -219,17 +244,71 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
 
           <form onSubmit={handleSave} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="auto-post" className="text-xs font-semibold text-foreground">
-                Published Instagram post
-              </label>
-              <select id="auto-post" value={postId} onChange={(e) => choosePost(e.target.value)} className={INPUT_CLASS}>
-                <option value="">{choices.length === 0 ? "No published Instagram posts yet" : "Choose a published post…"}</option>
-                {choices.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label.slice(0, 60)}
-                  </option>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Which post">
+                {[
+                  { link: false, text: "Published here" },
+                  { link: true, text: "Already on Instagram" },
+                ].map((o) => (
+                  <button
+                    key={o.text}
+                    type="button"
+                    aria-pressed={byLink === o.link}
+                    onClick={() => setByLink(o.link)}
+                    className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold ${
+                      byLink === o.link ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "panel !px-3 !py-1 text-muted-foreground"
+                    }`}
+                  >
+                    {o.text}
+                  </button>
                 ))}
-              </select>
+              </div>
+
+              {byLink ? (
+                <div className="space-y-2">
+                  {linkAccounts.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Connect an Instagram account in <Link href="/settings/channels" className="font-semibold text-primary underline">Channels</Link> first.
+                    </p>
+                  ) : (
+                    <>
+                      {linkAccounts.length > 1 && (
+                        <select aria-label="Instagram account" value={accountId} onChange={(e) => setAccountId(e.target.value)} className={INPUT_CLASS}>
+                          {linkAccounts.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <input
+                        id="auto-url"
+                        type="url"
+                        aria-label="Link of the post or reel"
+                        maxLength={500}
+                        value={postUrl}
+                        onChange={(e) => setPostUrl(e.target.value)}
+                        placeholder="https://www.instagram.com/reel/…"
+                        className={INPUT_CLASS}
+                      />
+                      <p className="text-[11px] text-muted-foreground">Copy the link from the post. It must be a post of the connected account.</p>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <label htmlFor="auto-post" className="block text-xs font-semibold text-foreground">
+                    Instagram post
+                  </label>
+                  <select id="auto-post" value={postId} onChange={(e) => choosePost(e.target.value)} className={INPUT_CLASS}>
+                    <option value="">{choices.length === 0 ? "No published Instagram posts yet" : "Choose a post…"}</option>
+                    {choices.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label.slice(0, 60)}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -382,9 +461,14 @@ export function AutomationsView({ brands, brandId, noAccess, posts, rules, needs
                     <p className="line-clamp-2 text-muted-foreground">{r.message}</p>
                     {r.pausedReason && <p className="text-destructive">Paused: {r.pausedReason}</p>}
                     {r.syncError && <p className="text-destructive">Last sync failed: {r.syncError}</p>}
-                    <button type="button" onClick={() => choosePost(r.postId)} className="font-semibold text-primary underline">
+                    <button type="button" onClick={() => choosePost(keyOf(r))} className="font-semibold text-primary underline">
                       Edit
                     </button>
+                    {r.postUrl && (
+                      <a href={r.postUrl} target="_blank" rel="noreferrer" className="ml-3 text-muted-foreground underline">
+                        Open the post
+                      </a>
+                    )}
                   </div>
 
                   <button

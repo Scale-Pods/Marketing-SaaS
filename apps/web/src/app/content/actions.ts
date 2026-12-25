@@ -9,6 +9,7 @@ import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import { assertBalance, assertImageModel, assertLook, estimateStudioImages } from "@/lib/api/studio-jobs";
+import { refuseIfAiPaused } from "@/lib/api/jobs";
 
 // The content engine. `view` sees the preview and price, `full` starts a batch (it spends credits).
 const FEATURE = "content_factory";
@@ -89,6 +90,7 @@ export const startContentBatchAction = withOrgAction({ feature: FEATURE, level: 
   if (p.items.length === 0) throw new AppError("VALIDATION_ERROR", "There is nothing to make for these dates. Choose calendar items or another week.", 400);
   await assertBalance(ctx, p.totalCredits);
 
+  await refuseIfAiPaused(ctx);
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("start_content_batch", {
     p_org: ctx.orgId,

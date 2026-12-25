@@ -36,7 +36,7 @@ export default async function BillingPage() {
     supabase.from("credit_balance").select("balance").eq("org_id", org.id).maybeSingle(),
     supabase.from("credit_ledger").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).limit(25),
     supabase.from("social_accounts").select("id", { count: "exact", head: true }).eq("org_id", org.id).neq("status", "disconnected"),
-    supabase.from("memberships").select("id", { count: "exact", head: true }).eq("org_id", org.id).in("status", ["active", "invited"]),
+    supabase.from("memberships").select("user_id", { count: "exact", head: true }).eq("org_id", org.id).in("status", ["active", "invited"]),
     supabase.from("plans").select("*").order("sort_order"),
     supabase.from("plan_limits").select("plan_id, key, value").in("key", ["brands", "channels", "seats", "credits_month"]),
     supabase.from("subscriptions").select("*").eq("org_id", org.id).maybeSingle(),

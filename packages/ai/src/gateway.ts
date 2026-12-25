@@ -65,6 +65,8 @@ export function mapReserveError(e: unknown): AppError {
   if (msg.includes("MEMBER_CAP_REACHED"))
     return new AppError("PLAN_LIMIT_EXCEEDED", "You have reached your monthly credit allowance set by your workspace admin.", 402);
   if (msg.includes("ORG_NOT_ACTIVE")) return new AppError("FORBIDDEN", "This workspace is not active.", 403);
+  if (msg.includes("AI_PAUSED"))
+    return new AppError("FORBIDDEN", "AI spending is paused for this workspace. An owner or admin can turn it back on in Settings. Nothing was charged.", 403);
   // Billing hold (P10): AI is paused, nothing else is. The database says why.
   if (msg.includes("BILLING_HOLD: TRIAL_ENDED"))
     return new AppError("PLAN_LIMIT_EXCEEDED", "Your trial has ended. Choose a plan in Billing to keep using AI. Your work is safe.", 402);

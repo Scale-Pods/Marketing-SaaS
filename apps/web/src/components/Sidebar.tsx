@@ -159,8 +159,9 @@ export function Sidebar({
   // Filter navigation items by user role and permissions
   const filteredGroups = NAV_GROUPS.map((group) => {
     const items = group.items.filter((item) => {
-      if (item.key === "dashboard" || item.key === "manual") return true;
-      if (item.key === "team" || item.key === "settings" || item.key === "platform" || item.key === "channels") {
+      // Everyone has their own settings (account, appearance, notifications); the workspace parts are gated on the page.
+      if (item.key === "dashboard" || item.key === "manual" || item.key === "settings") return true;
+      if (item.key === "team" || item.key === "platform" || item.key === "channels") {
         return userRole === "owner" || userRole === "admin";
       }
       const match = features.find((f) => f.feature === item.key);
@@ -240,7 +241,9 @@ export function Sidebar({
                 const active =
                   item.href === "/dashboard"
                     ? pathname === "/dashboard"
-                    : pathname.startsWith(item.href);
+                    : item.href === "/settings"
+                      ? pathname.startsWith("/settings") && !/^\/settings\/(channels|team|platform)/.test(pathname)
+                      : pathname.startsWith(item.href);
 
                 return (
                   <Link

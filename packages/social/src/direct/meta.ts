@@ -303,6 +303,13 @@ function publishError(res: GraphReply, what: string, appSecret: string): SocialE
 
 /** Pages of 50 read per post: enough for a busy post without unbounded work. */
 const COMMENT_PAGES = 4;
+/** Pages of 50 looked through for a pasted post link: the newest 500 posts. */
+const MEDIA_PAGES = 10;
+interface GraphMedia {
+  id?: string;
+  permalink?: string;
+  caption?: string;
+}
 const UNCONFIRMED = "Instagram did not confirm the message. Check the inbox before you retry, so nobody gets it twice.";
 
 interface GraphComment {
@@ -361,6 +368,23 @@ function commenting(cfg: MetaConfig, accessToken: string) {
         const username = c.from?.username ?? c.username ?? "";
         return [{ commentId: c.id, commenterId: c.from?.id ?? username, username, text: c.text ?? "", commentedAt: new Date(at).toISOString(), fromSelf: c.from?.id === ownId }];
       });
+    },
+    /** The account's own posts, newest first, until the one with this short code turns up. */
+    async find(accountId: string, shortcode: string): Promise<{ providerPostId: string; caption: string } | null> {
+      const query = signed();
+      query.set("fields", "id,permalink,caption");
+      query.set("limit", "50");
+      let url: string | undefined = `${base}/${accountId}/media?${query}`;
+      for (let page = 0; url && page < MEDIA_PAGES; page++) {
+        const res: Awaited<ReturnType<typeof metaGraphJson<{ data?: GraphMedia[]; paging?: { next?: string } }>>> = await metaGraphJson<{ data?: GraphMedia[]; paging?: { next?: string } }>(cfg.fetch, url);
+        if (!res.ok) throw publishError(res, "Instagram did not give the posts.", cfg.appSecret);
+        const hit = (res.data.data ?? []).find((m) => m.id && m.permalink?.split("?")[0]?.replace(/\/$/, "").endsWith(`/${shortcode}`));
+        if (hit) return { providerPostId: hit.id!, caption: hit.caption ?? "" };
+        // Same rule as for comments: only Meta's own next-page address is followed, since it carries the token.
+        const next = res.data.paging?.next;
+        url = next?.startsWith("https://graph.facebook.com/") ? next : undefined;
+      }
+      return null;
     },
     async privateReply(accountId: string, commentId: string, message: string): Promise<{ messageId: string }> {
       const out = await send(
@@ -659,6 +683,7 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
     },
 
     comments: ({ accessToken, providerAccountId, providerPostId }) => commenting(cfg, accessToken).list(providerPostId, providerAccountId),
+    findPost: ({ accessToken, providerAccountId, shortcode }) => commenting(cfg, accessToken).find(providerAccountId, shortcode),
     dm: ({ accessToken, providerAccountId, commentId, message }) => commenting(cfg, accessToken).privateReply(providerAccountId, commentId, message),
     reply: ({ accessToken, commentId, message }) => commenting(cfg, accessToken).publicReply(commentId, message),
 

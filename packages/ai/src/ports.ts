@@ -1,7 +1,7 @@
 /** Everything the gateway needs from the outside world, passed in so it can be tested with fakes. */
 
 export interface CreditLedger {
-  /** Throws an Error whose message contains INSUFFICIENT_CREDITS, MEMBER_CAP_REACHED or ORG_NOT_ACTIVE when refused. */
+  /** Throws an Error whose message contains INSUFFICIENT_CREDITS, MEMBER_CAP_REACHED, AI_PAUSED or ORG_NOT_ACTIVE when refused. */
   reserve(args: { orgId: string; userId: string | null; jobId: string; credits: number }): Promise<void>;
   settle(args: { orgId: string; jobId: string; actualCredits: number }): Promise<void>;
   release(args: { orgId: string; jobId: string }): Promise<void>;

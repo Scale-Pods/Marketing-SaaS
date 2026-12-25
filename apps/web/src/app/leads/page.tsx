@@ -13,7 +13,7 @@ const REPLY_WINDOW_MS = 7 * 86_400_000;
 
 type Rule = Pick<
   CommentAutomation,
-  "id" | "scheduled_post_id" | "enabled" | "paused_reason" | "sync_requested_at" | "sync_started_at" | "synced_at" | "sync_error"
+  "id" | "scheduled_post_id" | "provider_post_id" | "post_url" | "post_caption" | "enabled" | "paused_reason" | "sync_requested_at" | "sync_started_at" | "synced_at" | "sync_error"
 >;
 
 /** The line under a lead that explains its status. */
@@ -54,7 +54,7 @@ export default async function LeadsPage() {
       supabase.from("leads").select("*").eq("org_id", org.id).eq("brand_id", brand.id).order("commented_at", { ascending: false }).limit(MAX_ROWS),
       supabase
         .from("comment_automations")
-        .select("id, scheduled_post_id, enabled, paused_reason, sync_requested_at, sync_started_at, synced_at, sync_error")
+        .select("id, scheduled_post_id, provider_post_id, post_url, post_caption, enabled, paused_reason, sync_requested_at, sync_started_at, synced_at, sync_error")
         .eq("org_id", org.id)
         .eq("brand_id", brand.id),
       supabase.from("social_accounts").select("platform, provider, status").eq("org_id", org.id).eq("brand_id", brand.id),
@@ -78,6 +78,8 @@ export default async function LeadsPage() {
 
     const labels = await postLabels(supabase, org.id, found.flatMap((l) => (l.scheduled_post_id ? [l.scheduled_post_id] : [])));
     const byId = new Map(rules.map((r) => [r.id, r]));
+    // posts added by their link have no row of their own here: the automation knows what to call them
+    const pasted = new Map(rules.filter((r) => !r.scheduled_post_id).map((r) => [r.provider_post_id, r.post_caption?.split("\n")[0] || r.post_url || "Post without text"]));
     const now = Date.now();
 
     leads = found.map((l) => {
@@ -85,8 +87,8 @@ export default async function LeadsPage() {
       const status = l.dm_status === "sending" ? "pending" : l.dm_status;
       return {
         id: l.id,
-        postId: l.scheduled_post_id,
-        postTitle: (l.scheduled_post_id && labels.get(l.scheduled_post_id)) || "Post without text",
+        postId: l.scheduled_post_id ?? l.provider_post_id,
+        postTitle: (l.scheduled_post_id ? labels.get(l.scheduled_post_id) : pasted.get(l.provider_post_id)) || "Post without text",
         username: l.commenter_username,
         comment: l.comment_text,
         matchedKeyword: l.matched_keyword,

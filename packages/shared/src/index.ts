@@ -7,6 +7,7 @@ export * from "./brandContext";
 
 
 export * from "./queues";
+export * from "./instagram-link";
 export * from "./uploads";
 export * from "./publishing";
 export * from "./alerts";

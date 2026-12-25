@@ -137,6 +137,13 @@ async function main() {
     assert.ok(held.message.includes(words), `${reason} message says: ${held.message}`);
   }
 
+  // 2c. the workspace's own "pause AI spending" switch: the message says who can turn it back on
+  {
+    const paused = mapReserveError(new Error("AI_PAUSED: AI spending is paused for this workspace"));
+    assert.equal(paused.statusCode, 403);
+    assert.ok(paused.message.includes("owner or admin") && paused.message.includes("Nothing was charged"), paused.message);
+  }
+
   // 3. provider keeps failing with 500: retried, then credits are released and a clear error is raised
   {
     const { state, ledger } = makeLedger(1000);

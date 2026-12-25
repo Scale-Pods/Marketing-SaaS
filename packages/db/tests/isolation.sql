@@ -4314,6 +4314,129 @@ begin
 end;
 $$;
 
+-- Settings: pausing a workspace, renaming it, and watching a post published elsewhere ---------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a'); v_acct uuid := isolation_test.id('acct_a');
+  res record; v_n int; v_post uuid; v_due uuid; v_auto uuid; v_lead uuid; v_job uuid; v_row record; v_ok boolean; f text;
+  v_pause text := 'select public.set_workspace_pause(%L, %L, %L)';
+begin
+  update public.organizations set plan_id = 'agency', status = 'active' where id = v_a;
+  update public.social_accounts set status = 'active' where id = v_acct;
+  insert into public.memberships (org_id, user_id, role, status) values (v_a, isolation_test.id('d_user'), 'editor', 'active')
+    on conflict (org_id, user_id) do update set role = 'editor', status = 'active';
+
+  select * into res from isolation_test.try('d_user', format(v_pause, v_a, 'ai', true));
+  perform isolation_test.record('settings', 'set_workspace_pause', 'editor', 'cannot pause', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format(v_pause, v_a, 'publishing', true));
+  perform isolation_test.record('settings', 'set_workspace_pause', 'outsider', 'cannot pause another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('update public.organizations set ai_paused = true where id = %L', v_a));
+  perform isolation_test.record('settings', 'organizations', 'admin', 'cannot write the switch directly', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format(v_pause, v_a, 'everything', true));
+  perform isolation_test.record('settings', 'set_workspace_pause', 'admin', 'only the two switches exist', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array['public.track_instagram_post(uuid,uuid,uuid,text,text,text,text[],boolean,text,text,text)', 'public.credits_reserve(uuid,uuid,uuid,int,text)'] loop
+    perform isolation_test.record('settings', f, 'authenticated', 'cannot execute, the server can',
+      not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute') and has_function_privilege('service_role', f, 'execute'));
+  end loop;
+
+  -- AI spending
+  select * into res from isolation_test.try('a_admin', format(v_pause, v_a, 'ai', true));
+  select ai_paused into v_ok from public.organizations where id = v_a;
+  perform isolation_test.record('settings', 'set_workspace_pause', 'admin', 'can pause AI spending', res.state is null and v_ok, coalesce(res.msg, ''));
+  select count(*) into v_n from public.audit_log where org_id = v_a and action = 'workspace.ai_paused' and actor_id = isolation_test.id('a_admin');
+  perform isolation_test.record('settings', 'audit_log', 'admin', 'and it is written down', v_n = 1, 'rows=' || v_n);
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_a, 'grant', 500, 'settings-test');
+  insert into public.jobs (org_id, brand_id, kind, status) values (v_a, v_brand, 'ai.text', 'queued') returning id into v_job;
+  select * into res from isolation_test.try('postgres', format('select public.credits_reserve(%L, null, %L, 5)', v_a, v_job));
+  perform isolation_test.record('settings', 'credits_reserve', 'postgres', 'nothing is spent while paused', res.msg like 'AI_PAUSED%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'ai', false));
+  select * into res from isolation_test.try('postgres', format('select public.credits_reserve(%L, null, %L, 5)', v_a, v_job));
+  perform isolation_test.record('settings', 'credits_reserve', 'postgres', 'and again once resumed', res.state is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'ai', true));
+  select * into res from isolation_test.try('postgres', format('select public.credits_reserve(%L, null, %L, 5)', v_a, v_job));
+  perform isolation_test.record('settings', 'credits_reserve', 'postgres', 'work already paid for still finishes', res.state is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'ai', false));
+
+  -- Publishing (on a plan where a typed post needs no approval)
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'publishing', true));
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for)
+    values (v_a, v_brand, v_acct, 'due while paused', 'draft', null) returning id into v_due;
+  update public.scheduled_posts set status = 'scheduled', scheduled_for = now() - interval '1 minute' where id = v_due;
+  select count(*) into v_n from public.claim_due_posts(100) c where c.id = v_due;
+  select status, last_error_code into v_row from public.scheduled_posts where id = v_due;
+  perform isolation_test.record('settings', 'claim_due_posts', 'postgres', 'a post due while paused is not sent, and says why',
+    v_n = 0 and v_row.status = 'failed' and v_row.last_error_code = 'PUBLISHING_PAUSED', coalesce(v_row.status, 'missing') || ' ' || coalesce(v_row.last_error_code, ''));
+
+  update public.organizations set plan_id = 'agency' where id = v_a;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, provider_post_id, published_at)
+    values (v_a, v_brand, v_acct, 'settings post', 'published', 'settings-media-1', now()) returning id into v_post;
+  insert into public.comment_automations (org_id, scheduled_post_id, keywords, message) values (v_a, v_post, array['guide'], 'Here') returning id into v_auto;
+  v_lead := public.record_comment(v_auto, 'paused-1', 'person-1', 'ana', 'guide', 'guide', now());
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead;
+  select dm_status into v_row from public.leads where id = v_lead;
+  perform isolation_test.record('settings', 'claim_pending_leads', 'postgres', 'messages wait while paused', v_n = 0 and v_row.dm_status = 'pending', 'claimed=' || v_n);
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'publishing', false));
+  select count(*) into v_n from public.claim_pending_leads(100) c where c.lead_id = v_lead;
+  perform isolation_test.record('settings', 'claim_pending_leads', 'postgres', 'and go out once resumed', v_n = 1, 'claimed=' || v_n);
+  delete from public.scheduled_posts where id = v_due;
+
+  -- Websites
+  insert into public.blog_posts (org_id, brand_id, title, slug) values (v_a, v_brand, 'Settings blog', 'settings-blog');
+  perform public.blog_site_save(v_a, v_brand, null, 'wordpress', 'https://settings.example', 'Settings site',
+    'https://settings.example/wp-json/', 'https://settings.example/wp-admin/', 'Maya', 'maya', 'settings-test-pass');
+  insert into public.blog_publications (org_id, brand_id, post_id, site_id)
+    select b.org_id, b.brand_id, b.id, w.id from public.blog_posts b join public.blog_sites w on w.brand_id = b.brand_id and w.url = 'https://settings.example'
+     where b.org_id = v_a and b.slug = 'settings-blog'
+    returning id into v_due;
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'publishing', true));
+  select * into res from isolation_test.try('postgres', format('update public.blog_publications set sending_job = %L where id = %L', v_job, v_due));
+  perform isolation_test.record('settings', 'blog_publications', 'postgres', 'nothing new goes to a website while paused', v_due is not null and res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('update public.blog_publications set live = null where id = %L', v_due));
+  perform isolation_test.record('settings', 'blog_publications', 'postgres', 'but a post can still be taken off', res.state is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_owner', format(v_pause, v_a, 'publishing', false));
+  select * into res from isolation_test.try('postgres', format('update public.blog_publications set sending_job = %L where id = %L', v_job, v_due));
+  perform isolation_test.record('settings', 'blog_publications', 'postgres', 'and sends again once resumed', res.state is null, coalesce(res.msg, ''));
+
+  -- Renaming
+  select * into res from isolation_test.try('a_admin', format('update public.organizations set name = %L where id = %L', 'Renamed Co', v_a));
+  select count(*) into v_n from public.audit_log where org_id = v_a and action = 'workspace.renamed' and actor_id = isolation_test.id('a_admin');
+  perform isolation_test.record('settings', 'organizations', 'admin', 'can rename, and it is written down', res.rows_affected = 1 and v_n = 1, coalesce(res.msg, 'rows=' || v_n));
+  select * into res from isolation_test.try('d_user', format('update public.organizations set name = %L where id = %L', 'Nope', v_a));
+  perform isolation_test.record('settings', 'organizations', 'editor', 'cannot rename', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+
+  -- A post published elsewhere
+  select * into res from isolation_test.try('a_owner', format('insert into public.comment_automations (org_id, keywords, message) values (%L, array[''x''], ''y'')', v_a));
+  perform isolation_test.record('settings', 'comment_automations', 'owner', 'cannot add one with no post', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.track_instagram_post(%L, null, %L, ''ext-1'', ''https://www.instagram.com/p/abc/'', ''x'', array[''a''], true, ''m'', null, null)', v_b, v_acct));
+  perform isolation_test.record('settings', 'track_instagram_post', 'postgres', 'not with another workspace''s account', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  v_auto := public.track_instagram_post(v_a, isolation_test.id('a_owner'), v_acct, 'ext-1', 'https://www.instagram.com/p/abc/', 'An older reel', array['link'], true, 'Here you go', null, null);
+  select * into v_row from public.comment_automations where id = v_auto;
+  perform isolation_test.record('settings', 'track_instagram_post', 'postgres', 'is kept with its link and account',
+    v_row.scheduled_post_id is null and v_row.brand_id = v_brand and v_row.post_url like '%/abc/' and v_row.enabled, coalesce(v_row.post_url, 'missing'));
+  perform isolation_test.record('settings', 'track_instagram_post', 'postgres', 'a second time changes the same one',
+    public.track_instagram_post(v_a, null, v_acct, 'ext-1', 'https://www.instagram.com/p/abc/', 'x', array['more'], true, 'New', null, null) = v_auto);
+  v_ok := public.record_seen_comment(v_acct, 'ext-1', 'ext-c-1', 'person-2', 'bo', 'nice', now());
+  select count(*) into v_n from public.leads where org_id = v_a and provider_comment_id = 'ext-c-1' and scheduled_post_id is null;
+  perform isolation_test.record('settings', 'record_seen_comment', 'postgres', 'its comments are listed', v_ok and v_n = 1, 'rows=' || v_n);
+  update public.comment_automations set sync_requested_at = null, sync_started_at = null, sync_tried_at = null, synced_at = null where id = v_auto;
+  select count(*) into v_n from public.claim_comment_syncs(100) c where c.automation_id = v_auto;
+  perform isolation_test.record('settings', 'claim_comment_syncs', 'postgres', 'and read by itself', v_n = 1, 'claimed=' || v_n);
+  v_auto := public.track_instagram_post(v_a, null, v_acct, 'settings-media-1', 'https://www.instagram.com/p/def/', 'x', array['b'], true, 'm', null, null);
+  select * into v_row from public.comment_automations where id = v_auto;
+  perform isolation_test.record('settings', 'track_instagram_post', 'postgres', 'a post published from here is linked to it',
+    v_row.scheduled_post_id = v_post and v_row.post_url is null, coalesce(v_row.post_url, ''));
+  perform isolation_test.record('settings', 'comment_automations', 'outsider', 'another workspace sees none of it',
+    isolation_test.count_as('b_owner', format('select count(*) from public.comment_automations where org_id = %L', v_a)) = 0);
+
+  delete from public.comment_automations where org_id = v_a and provider_post_id = 'ext-1';
+  delete from public.blog_posts where org_id = v_a and slug = 'settings-blog';
+  delete from public.blog_sites where org_id = v_a and url = 'https://settings.example';
+  delete from public.scheduled_posts where id = v_post;
+end;
+$$;
+
 -- ==============================================================================
 -- REPORT
 -- ==============================================================================

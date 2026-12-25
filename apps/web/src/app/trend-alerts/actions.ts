@@ -212,6 +212,10 @@ export const runWatchNowAction = withOrgAction({ ...OPTS, input: z.object({ watc
   const { data: w } = await ctx.supabase.from("trend_watches").select("id").eq("id", i.watchId).eq("org_id", ctx.orgId).maybeSingle();
   if (!w) throw new AppError("NOT_FOUND", "That watch was not found.", 404);
 
+  const { data: org, error: orgError } = await ctx.supabase.from("organizations").select("ai_paused").eq("id", ctx.orgId).maybeSingle();
+  if (orgError) throw new AppError("INTERNAL_ERROR", "Could not start the check. Please try again.", 500);
+  if (org?.ai_paused) throw new AppError("VALIDATION_ERROR", "AI spending is paused for this workspace. An owner or admin can turn it back on in Settings.", 400);
+
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("start_watch_run", { p_watch: i.watchId, p_trigger: "manual", p_user: ctx.user.id });
   const row = data?.[0];

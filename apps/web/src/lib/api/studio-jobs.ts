@@ -5,6 +5,7 @@ import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import type { OrgContext } from "@/lib/api/with-org";
+import { refuseIfAiPaused } from "@/lib/api/jobs";
 
 let costSource: CostSource | null = null;
 
@@ -70,6 +71,7 @@ export async function startStudioJob(
 ): Promise<{ jobId: string; studioJobId: string; estimatedCredits: number }> {
   await assertBalance(ctx, estimatedCredits);
 
+  await refuseIfAiPaused(ctx);
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("start_studio_job", { p_kind: kind, p_org: ctx.orgId, p_brand: brandId, p_user: ctx.user.id, p_input: input as Json });
   if (error || !data?.[0]) {

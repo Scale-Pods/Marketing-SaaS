@@ -401,8 +401,11 @@ export type CommentAutomation = {
   org_id: string;
   brand_id: string;
   social_account_id: string;
-  scheduled_post_id: string;
+  /** null for a post that was added by its link rather than published from here. */
+  scheduled_post_id: string | null;
   provider_post_id: string;
+  post_url: string | null;
+  post_caption: string | null;
   keywords: string[];
   close_matches: boolean;
   message: string;
@@ -1083,7 +1086,8 @@ export type Database = {
   public: {
     Tables: {
       organizations: {
-        Row: Organization;
+        /** The two switches are changed only through set_workspace_pause. */
+        Row: Organization & { ai_paused: boolean; publishing_paused: boolean };
         Insert: {
           id?: string;
           name: string;
@@ -1936,6 +1940,11 @@ export type Database = {
       finish_analytics_sync: { Args: { p_account: string; p_ok: boolean; p_posts: number; p_error: string | null }; Returns: undefined };
       request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
       retry_lead: { Args: { p_lead: string }; Returns: undefined };
+      set_workspace_pause: { Args: { p_org: string; p_what: "ai" | "publishing"; p_paused: boolean }; Returns: undefined };
+      track_instagram_post: {
+        Args: { p_org: string; p_user: string; p_account: string; p_post_id: string; p_url: string; p_caption: string; p_keywords: string[]; p_close: boolean; p_message: string; p_link: string | null; p_reply: string | null };
+        Returns: string;
+      };
       request_comment_sync: { Args: { p_brand: string }; Returns: number };
       record_seen_comment: {
         Args: { p_account: string; p_provider_post_id: string; p_comment_id: string; p_commenter_id: string; p_username: string; p_text: string; p_commented_at: string };

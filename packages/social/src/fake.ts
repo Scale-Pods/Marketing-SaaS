@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isSocialErrorCode, socialError } from "./errors";
-import { SOCIAL_PLATFORMS, type AccountHealth, type CommentAnswer, type PostMetrics, type ProviderAccount, type ProviderComment, type PublishRequest, type PublishResult, type SocialPlatform, type SocialProvider } from "./types";
+import { SOCIAL_PLATFORMS, type AccountHealth, type CommentAnswer, type FoundPost, type PostMetrics, type ProviderAccount, type ProviderComment, type PublishRequest, type PublishResult, type SocialPlatform, type SocialProvider } from "./types";
 
 /**
  * A pretend provider for tests and local development. It posts nothing anywhere.
@@ -94,6 +94,14 @@ export class FakeSocialProvider implements SocialProvider {
       commentedAt: hourAgo,
       fromSelf: fromSelf as boolean,
     }));
+  }
+
+  /** Any link "exists", except one whose code starts "missing". */
+  async findPost({ providerAccountId, shortcode }: { providerAccountId: string; platform: SocialPlatform; shortcode: string }): Promise<FoundPost | null> {
+    if (providerAccountId.startsWith("expired-")) throw socialError("AUTH_EXPIRED");
+    if (providerAccountId.startsWith("down-")) throw socialError("PROVIDER_DOWN");
+    if (shortcode.startsWith("missing")) return null;
+    return { providerPostId: `fake_media_${shortcode}`, caption: `Test post ${shortcode}` };
   }
 
   async sendDm(args: CommentAnswer): Promise<{ messageId: string }> {

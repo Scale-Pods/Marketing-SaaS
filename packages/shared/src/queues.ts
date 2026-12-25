@@ -67,6 +67,13 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "comments.read": QUEUE_NAMES.MEDIA_NORMALIZE,
 };
 
+/** Kinds that spend credits: refused up front while a workspace has AI spending paused (the database refuses too). */
+export const SPENDING_JOB_KINDS: ReadonlySet<string> = new Set([
+  "ai.text", "ai.image", "ai.video", "intelligence.generate", "strategy.generate", "strategy.regenerate_section",
+  "trends.scan", "alerts.run", "studio.brief", "studio.generate", "carousel.outline", "video.storyboard",
+  "video.generate", "content.revise", "blog.draft", "analytics.insights",
+]);
+
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
 export const QUEUE_RETRY = { retryLimit: 3, retryDelay: 15, retryBackoff: true } as const;
 export const NO_RETRY = { retryLimit: 0 } as const;

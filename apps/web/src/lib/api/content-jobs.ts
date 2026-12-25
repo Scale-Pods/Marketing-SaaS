@@ -4,6 +4,7 @@ import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import type { OrgContext } from "@/lib/api/with-org";
+import { refuseIfAiPaused } from "@/lib/api/jobs";
 
 /**
  * Start a research job (intelligence report, trend scan, strategy, strategy part).
@@ -29,6 +30,7 @@ export async function startContentJob(
     throw new AppError("INSUFFICIENT_CREDITS", `This needs about ${estimated} credits and you have ${bal?.balance ?? 0}. Add credits or wait for your monthly refill.`, 402);
   }
 
+  await refuseIfAiPaused(ctx);
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("start_content_job", {
     p_kind: kind,

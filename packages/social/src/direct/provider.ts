@@ -1,5 +1,5 @@
 import { SocialError, socialError } from "../errors";
-import type { AccountHealth, AccountRef, CommentAnswer, PostMetrics, ProviderAccount, ProviderComment, PublishRequest, PublishResult, SocialPlatform, SocialProvider } from "../types";
+import type { AccountHealth, AccountRef, CommentAnswer, FoundPost, PostMetrics, ProviderAccount, ProviderComment, PublishRequest, PublishResult, SocialPlatform, SocialProvider } from "../types";
 import type { CredentialStore, PlatformAdapter } from "./types";
 import type { ProviderCredentials } from "../types";
 
@@ -131,6 +131,12 @@ export class DirectSocialProvider implements SocialProvider {
     const adapter = this.adapter(a.platform);
     if (!adapter.comments) return [];
     return this.withLogin(a, a.platform, (accessToken) => adapter.comments!({ accessToken, providerAccountId: a.providerAccountId, providerPostId: a.providerPostId }));
+  }
+
+  async findPost(a: AccountRef & { providerAccountId: string; platform: SocialPlatform; shortcode: string }): Promise<FoundPost | null> {
+    const adapter = this.adapter(a.platform);
+    if (!adapter.findPost) throw socialError("PLATFORM_REJECTED", "Looking up posts is not available on this channel yet.");
+    return this.withLogin(a, a.platform, (accessToken) => adapter.findPost!({ accessToken, providerAccountId: a.providerAccountId, shortcode: a.shortcode }));
   }
 
   async sendDm(a: CommentAnswer): Promise<{ messageId: string }> {

@@ -92,6 +92,8 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   // What this person may do here. The server and the database check again on every change.
   const level = ctx.features.find((f) => f.feature === "publishing")?.level ?? "none";
   const canManage = level === "edit" || level === "full";
+  const { data: switches, error: switchError } = await supabase.from("organizations").select("publishing_paused").eq("id", org.id).maybeSingle();
+  if (switchError) throw new Error("Publishing could not be loaded.");
 
   return (
     <AppShell
@@ -117,6 +119,12 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
           ) : undefined
         }
       />
+      {switches?.publishing_paused && (
+        <p role="alert" className="panel !bg-destructive/10 !p-3 text-xs text-destructive">
+          Publishing is paused for this workspace: nothing goes out, and posts that fall due are marked failed.{" "}
+          <Link href="/settings" className="font-semibold underline">Settings</Link>
+        </p>
+      )}
       {rows.length === POSTS && (
         <p role="note" className="panel !p-3 text-xs text-muted-foreground">Showing the latest {POSTS} posts. The calendar has the older ones, month by month.</p>
       )}

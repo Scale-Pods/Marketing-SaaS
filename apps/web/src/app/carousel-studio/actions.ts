@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import { assertBalance } from "@/lib/api/studio-jobs";
 import { deleteStudioItem } from "@/lib/api/studio-delete";
+import { refuseIfAiPaused } from "@/lib/api/jobs";
 
 // Access: `view` sees carousels, `edit` changes slides, renders and saves (rendering uses no AI and costs no credits),
 // `full` writes the outline with AI (about 1 credit).
@@ -24,6 +25,7 @@ async function loadCarousel(ctx: OrgContext, id: string): Promise<CarouselJob> {
 
 /** Create the job (and claim or create the carousel row) in one transaction, then queue it; fail it visibly if the queue is down. */
 async function startCarouselJob(ctx: OrgContext, kind: "carousel.outline" | "carousel.render", brandId: string, input: Record<string, Json | undefined>) {
+  await refuseIfAiPaused(ctx);
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("start_carousel_job", { p_kind: kind, p_org: ctx.orgId, p_brand: brandId, p_user: ctx.user.id, p_input: input as Json });
   if (error || !data?.[0]) {

@@ -1,4 +1,4 @@
-import type { AccountHealth, PostMetrics, ProviderAccount, ProviderComment, ProviderCredentials, PublishRequest, PublishResult, SocialPlatform } from "../types";
+import type { AccountHealth, FoundPost, PostMetrics, ProviderAccount, ProviderComment, ProviderCredentials, PublishRequest, PublishResult, SocialPlatform } from "../types";
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -30,6 +30,7 @@ export interface PlatformAdapter {
   check(a: { accessToken: string; providerAccountId: string }): Promise<AccountHealth>;
   metrics?(a: { accessToken: string; providerAccountId: string; providerPostId: string }): Promise<PostMetrics | null>;
   comments?(a: { accessToken: string; providerAccountId: string; providerPostId: string }): Promise<ProviderComment[]>;
+  findPost?(a: { accessToken: string; providerAccountId: string; shortcode: string }): Promise<FoundPost | null>;
   /** A private message to the person who wrote a comment. A send whose outcome is unknown must throw UNKNOWN. */
   dm?(a: { accessToken: string; providerAccountId: string; commentId: string; message: string }): Promise<{ messageId: string }>;
   /** A public reply under a comment. Same rule as `dm`. */

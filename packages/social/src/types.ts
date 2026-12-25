@@ -66,6 +66,12 @@ export interface ProviderComment {
   fromSelf: boolean;
 }
 
+/** A post on the connected account, found by the link someone pasted. */
+export interface FoundPost {
+  providerPostId: string;
+  caption: string;
+}
+
 /** A private message or public reply that answers a comment. */
 export interface CommentAnswer extends AccountRef {
   /** A provider must treat a repeat of the same key as the same message (never send twice). */
@@ -117,6 +123,8 @@ export interface SocialProvider {
   getPostMetrics(args: AccountRef & { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<PostMetrics | null>;
   /** The comments on a post. */
   listComments(args: AccountRef & { providerAccountId: string; providerPostId: string; platform: SocialPlatform }): Promise<ProviderComment[]>;
+  /** A post already on the account, by the short code in its address. null when the account has no such post. */
+  findPost(args: AccountRef & { providerAccountId: string; platform: SocialPlatform; shortcode: string }): Promise<FoundPost | null>;
   /** A private reply to the person who commented. Platforms allow this for 7 days after the comment. */
   sendDm(args: CommentAnswer): Promise<{ messageId: string }>;
   /** A public reply under the comment. */

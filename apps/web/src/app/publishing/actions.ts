@@ -275,6 +275,10 @@ async function assertPostable(ctx: OrgContext, id: string, change: { caption?: s
 async function releaseNow(ctx: OrgContext, id: string) {
   await assertPostable(ctx, id);
 
+  const { data: org, error: orgErr } = await ctx.supabase.from("organizations").select("publishing_paused").eq("id", ctx.orgId).maybeSingle();
+  if (orgErr) throw dbFailure(ctx, "check publishing switch failed", orgErr);
+  if (org?.publishing_paused) throw new AppError("VALIDATION_ERROR", "Publishing is paused for this workspace. An owner or admin can turn it back on in Settings.", 400);
+
   const { data: updated, error: upErr } = await createAdminClient()
     .from("scheduled_posts")
     .update({ status: "scheduled", scheduled_for: new Date().toISOString(), attempts: 0, last_error_code: null, last_error_message: null, locked_at: null })
