@@ -61,6 +61,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "video.motion": QUEUE_NAMES.RENDER_VIDEO,
   "content.revise": QUEUE_NAMES.AI_TEXT,
   "blog.draft": QUEUE_NAMES.AI_TEXT,
+  "analytics.insights": QUEUE_NAMES.AI_TEXT,
   // Shares the queue for uploads: neither uses AI, and a queue of its own would cost database traffic all day.
   "blog.publish": QUEUE_NAMES.MEDIA_NORMALIZE,
 };
@@ -94,6 +95,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "video.motion": 120,
   "content.revise": 15,
   "blog.draft": 40,
+  "analytics.insights": 20,
   "blog.publish": 20,
 };
 
@@ -116,4 +118,6 @@ export const ESTIMATED_CREDITS: Record<string, number> = {
   "content.revise": 1,
   /** One article with its questions and search texts. */
   "blog.draft": 1,
+  /** Advice on a brand's recent posts. */
+  "analytics.insights": 1,
 };

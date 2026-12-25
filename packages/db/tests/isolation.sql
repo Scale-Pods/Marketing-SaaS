@@ -460,6 +460,10 @@ insert into public.ticket_comments (org_id, ticket_id, body) select t.org_id, t.
 insert into public.ticket_activity (org_id, ticket_id, action) select t.org_id, t.id, 'created' from public.tickets t;
 insert into public.ticket_attachments (org_id, ticket_id, link_url, name) select t.org_id, t.id, 'https://example.com/secret', 'secret link' from public.tickets t;
 
+-- Analytics insights fixtures
+insert into public.analytics_insights (org_id, brand_id, posts_analyzed, period_from, period_to, content)
+  select isolation_test.id('org_' || x), isolation_test.id('brand_' || x), 12, now() - interval '90 days', now(), '{"summary":"secret advice"}' from unnest(array['a', 'b']) as x;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -4211,6 +4215,41 @@ begin
   perform isolation_test.record('board', 'board_create_ticket', 'a_owner', 'a suspended workspace cannot create', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
   update public.organizations set status = 'active' where id = v_a;
   delete from public.media_assets where id in (v_asset, v_asset_b, v_logo);
+end;
+$$;
+
+-- AI insights: read with analytics access only, written by the server only ----------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_brand uuid := isolation_test.id('brand_a'); v_viewer uuid := isolation_test.id('a_viewer');
+  res record; v_job uuid; v_n int; f text;
+begin
+  update public.organizations set plan_id = 'agency', status = 'active' where id = v_a;
+  insert into public.memberships (org_id, user_id, role) values (v_a, v_viewer, 'viewer') on conflict (org_id, user_id) do update set role = 'viewer', status = 'active';
+  delete from public.feature_access where org_id = v_a and user_id = v_viewer and feature = 'analytics';
+  perform isolation_test.record('insights', 'analytics_insights', 'a_viewer', 'positive control: someone who may see analytics reads them',
+    isolation_test.count_as('a_viewer', format('select count(*) from public.analytics_insights where org_id = %L', v_a)) = 1);
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_a, v_viewer, 'analytics', 'none');
+  perform isolation_test.record('insights', 'analytics_insights', 'a_viewer', 'no analytics access sees none',
+    isolation_test.count_as('a_viewer', format('select count(*) from public.analytics_insights where org_id = %L', v_a)) = 0);
+  delete from public.feature_access where org_id = v_a and user_id = v_viewer and feature = 'analytics';
+  perform isolation_test.record('insights', 'analytics_insights', 'b_owner', 'another workspace sees none',
+    isolation_test.count_as('b_owner', format('select count(*) from public.analytics_insights where org_id = %L', v_a)) = 0);
+  foreach f in array array[
+    format('insert into public.analytics_insights (org_id, brand_id, posts_analyzed, period_from, period_to, content) values (%L, %L, 1, now(), now(), ''{}'')', v_a, v_brand),
+    format('update public.analytics_insights set content = ''{}'' where org_id = %L', v_a),
+    format('delete from public.analytics_insights where org_id = %L', v_a)
+  ] loop
+    select * into res from isolation_test.try('a_owner', f);
+    perform isolation_test.record('insights', 'analytics_insights', 'a_owner', 'not even an owner writes here: ' || left(f, 20), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('postgres', format('insert into public.analytics_insights (org_id, brand_id, posts_analyzed, period_from, period_to, content) values (%L, %L, 1, now(), now(), ''{}'')', v_a, isolation_test.id('brand_b')));
+  perform isolation_test.record('insights', 'analytics_insights', 'postgres', 'the brand of another workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  insert into public.jobs (org_id, brand_id, kind, input_ref) values (v_a, v_brand, 'analytics.insights', '{}') returning id into v_job;
+  insert into public.analytics_insights (org_id, brand_id, job_id, posts_analyzed, period_from, period_to, content) values (v_a, v_brand, v_job, 10, now(), now(), '{}');
+  select * into res from isolation_test.try('postgres', format('insert into public.analytics_insights (org_id, brand_id, job_id, posts_analyzed, period_from, period_to, content) values (%L, %L, %L, 10, now(), now(), ''{}'')', v_a, v_brand, v_job));
+  perform isolation_test.record('insights', 'analytics_insights', 'postgres', 'one job leaves one result', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
+  delete from public.analytics_insights where job_id = v_job;
 end;
 $$;
 

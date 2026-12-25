@@ -1,9 +1,10 @@
-import { analyticsRange, type AnalyticsRow } from "@growth-os/shared";
+import { INSIGHTS_DAYS, analyticsRange, type AnalyticsRow, type InsightsContent } from "@growth-os/shared";
 import type { PostAnalytics } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AnalyticsView, type ChannelProblem } from "@/components/analytics/AnalyticsView";
+import type { InsightsData } from "@/components/analytics/Insights";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pa
   let testData = false;
   const problems: ChannelProblem[] = [];
   let historyDays: number | null = null;
+  const insights: InsightsData = { recent: [], latest: null, job: null };
 
   if (brand && !noAccess) {
     // Row-level security decides who sees these and how far back the plan goes.
@@ -109,6 +111,30 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pa
     }
   }
 
+  if (brand && !noAccess) {
+    // Advice and best time look at the last 90 days, whatever dates are chosen above.
+    const [recent, latest, job] = await Promise.all([
+      supabase
+        .from("post_analytics")
+        .select("platform, published_at, engagement")
+        .eq("org_id", org.id)
+        .eq("brand_id", brand.id)
+        .gte("published_at", new Date(Date.now() - INSIGHTS_DAYS * 86_400_000).toISOString())
+        .order("published_at", { ascending: false })
+        .limit(MAX_ROWS),
+      supabase.from("analytics_insights").select("content, posts_analyzed, created_at").eq("org_id", org.id).eq("brand_id", brand.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      supabase.from("jobs").select("id, status, error_message, created_at").eq("org_id", org.id).eq("brand_id", brand.id).eq("kind", "analytics.insights").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    const failed = recent.error ?? latest.error ?? job.error;
+    if (failed) throw new Error(`Could not load the insights: ${failed.message}`);
+    insights.recent = (recent.data ?? []).map((r) => ({ platform: r.platform, publishedAt: new Date(r.published_at).toISOString(), engagement: Number(r.engagement) }));
+    if (latest.data) insights.latest = { content: latest.data.content as unknown as InsightsContent, analyzed: latest.data.posts_analyzed, at: latest.data.created_at };
+    // A job that finished is in the result above. A failure is shown until a newer try.
+    if (job.data && job.data.status !== "done" && !(job.data.status === "failed" && latest.data && latest.data.created_at > job.data.created_at)) {
+      insights.job = { id: job.data.id, status: job.data.status, error: job.data.error_message };
+    }
+  }
+
   return (
     <AppShell
       currentOrg={org}
@@ -137,6 +163,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pa
         problems={problems}
         testData={testData}
         historyDays={historyDays}
+        insights={insights}
       />
     </AppShell>
   );

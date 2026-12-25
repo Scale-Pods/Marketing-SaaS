@@ -807,6 +807,20 @@ export type BlogPublication = {
   updated_at: string;
 };
 
+/** The AI's advice on a brand's recent posts. Written by the server only. */
+export type AnalyticsInsight = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  job_id: string | null;
+  posts_analyzed: number;
+  period_from: string;
+  period_to: string;
+  content: Json;
+  created_by: string | null;
+  created_at: string;
+};
+
 /** A task on the team board. Read only for people: every change goes through a board_* function. */
 export type Ticket = {
   id: string;
@@ -1817,6 +1831,7 @@ export type Database = {
         Update: Partial<ContentActivity>;
         Relationships: [];
       };
+      analytics_insights: { Row: AnalyticsInsight; Insert: never; Update: never; Relationships: [] };
       tickets: { Row: Ticket; Insert: never; Update: never; Relationships: [] };
       ticket_comments: { Row: TicketComment; Insert: never; Update: never; Relationships: [] };
       ticket_activity: { Row: TicketActivity; Insert: never; Update: never; Relationships: [] };

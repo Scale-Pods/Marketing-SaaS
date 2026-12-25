@@ -12,7 +12,6 @@ import {
   Heart,
   MessageCircle,
   RefreshCw,
-  Sparkles,
   Trophy,
 } from "lucide-react";
 import { analyticsCsv, filterByChannel, summarizeAnalytics, type AnalyticsRangeKey, type AnalyticsRow } from "@growth-os/shared";
@@ -27,6 +26,7 @@ import { useCan } from "@/components/Permissions";
 import { refreshAnalyticsAction } from "@/app/analytics/actions";
 import { PlatformBarChart, TrendLineChart } from "./AnalyticsCharts";
 import { PostDrilldownDrawer, type TopPostMetric } from "./PostDrilldownDrawer";
+import { AiInsights, BestTimes, type InsightsData } from "./Insights";
 
 export interface ChannelProblem {
   channel: string;
@@ -48,6 +48,7 @@ interface AnalyticsViewProps {
   testData: boolean;
   /** How far back the plan shows (-1 = no limit). */
   historyDays: number | null;
+  insights: InsightsData;
 }
 
 const EMPTY_MSG = "No published posts with results in these dates. Numbers appear within 12 hours of a post going out.";
@@ -70,6 +71,7 @@ export function AnalyticsView({
   problems,
   testData,
   historyDays,
+  insights,
 }: AnalyticsViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -354,19 +356,10 @@ export function AnalyticsView({
           )}
         </Card>
 
-        <Card className="space-y-4 p-5 lg:col-span-5">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold text-foreground">AI insights</h2>
-          </div>
-          <EmptyState
-            icon={<Sparkles className="h-5 w-5" />}
-            title="Not available yet"
-            hint="Advice on what works and when to post is coming. It will need at least 10 posts with results."
-            className="p-6"
-          />
-        </Card>
+        <BestTimes recent={insights.recent} channelName={channelName} />
       </div>
+
+      <AiInsights key={brandId} brandId={brandId} data={insights} />
 
       <PostDrilldownDrawer post={selectedPost} onClose={() => setSelectedPost(null)} />
     </div>

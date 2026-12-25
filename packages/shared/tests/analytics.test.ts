@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { analyticsCsv, analyticsRange, engagementOf, engagementRate, summarizeAnalytics, type AnalyticsRow } from "../src";
+import { analyticsCsv, analyticsRange, engagementOf, engagementRate, summarizeAnalytics, type AnalyticsRow, bestPostingTimes } from "../src";
 
 const row = (over: Partial<AnalyticsRow>): AnalyticsRow => ({
   id: "p1",
@@ -75,5 +75,17 @@ assert.deepEqual(analyticsRange({ range: "custom", from: "2026-10-01", to: "2026
 assert.equal(analyticsRange({ range: "custom", from: "2026-10-15", to: "2026-10-01" }, now).from, "2026-10-01T00:00:00.000Z", "swapped dates are put in order");
 assert.equal(analyticsRange({ range: "custom", from: "2026-13-45", to: "2026-10-01" }, now).range, "30d", "an impossible date falls back");
 assert.equal(analyticsRange({ range: "custom" }, now).range, "30d");
+
+// ---- best time to post: worked out from the numbers, never guessed ----
+const parts = (iso: string) => ({ day: new Date(iso).getUTCDay(), hour: new Date(iso).getUTCHours() });
+const at = (platform: string, iso: string, engagement: number) => ({ platform, publishedAt: iso, engagement });
+const posts = [
+  // two strong posts on Tuesdays around 10, one lucky single on a Friday, weak ones elsewhere
+  at("instagram", "2026-12-01T10:00:00Z", 100), at("instagram", "2026-12-08T11:00:00Z", 80), at("instagram", "2026-12-04T18:00:00Z", 500),
+  at("instagram", "2026-12-02T09:00:00Z", 10), at("instagram", "2026-12-09T09:30:00Z", 20),
+  at("linkedin", "2026-12-01T10:00:00Z", 5), at("linkedin", "2026-12-08T10:00:00Z", 5),
+];
+assert.deepEqual(bestPostingTimes(posts, parts), [{ platform: "instagram", day: 2, fromHour: 9, posts: 2, average: 90 }], "one lucky post does not make a best time; a channel with few posts is left out");
+assert.deepEqual(bestPostingTimes([], parts), []);
 
 console.log("✓ analytics tests PASSED");

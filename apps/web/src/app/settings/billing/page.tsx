@@ -20,6 +20,7 @@ const KIND_LABEL: Record<string, string> = {
   "video.generate": "Video Studio",
   "alerts.run": "Trend Alerts",
   "blog.draft": "Blog",
+  "analytics.insights": "Analytics insights",
 };
 
 function featureLabel(kind: string): string {

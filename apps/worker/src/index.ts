@@ -50,6 +50,7 @@ import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
 import { contentReviseHandler, supabaseReviseStore } from "./review/handlers";
 import { blogDraftHandler, supabaseBlogStore } from "./blog/handlers";
+import { analyticsInsightsHandler, supabaseInsightsStore } from "./insights";
 import { blogPublishHandler, supabaseBlogPublishStore } from "./blog/publish";
 import { emailSenderFromEnv } from "./notify/email";
 import { supabaseEmailStore, sweepEmails } from "./notify/send";
@@ -174,6 +175,7 @@ async function main() {
       "video.storyboard": videoStoryboardHandler({ store: videos, gateway, model, log }),
       "content.revise": contentReviseHandler({ store: supabaseReviseStore(db), gateway, model, log }),
       "blog.draft": blogDraftHandler({ store: supabaseBlogStore(db), gateway, model, log }),
+      "analytics.insights": analyticsInsightsHandler({ store: supabaseInsightsStore(db), gateway, model, log }),
     }),
     [QUEUE_NAMES.RENDER_CAROUSEL]: byKind({
       "carousel.render": carouselRenderHandler({ store: carousels, renderer: carouselRenderer(browsers, { ffmpegBin: process.env.FFMPEG_BIN }), objects, fontsDir, log }),
