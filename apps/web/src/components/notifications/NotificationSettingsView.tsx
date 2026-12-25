@@ -36,12 +36,27 @@ const NOTIFICATION_TYPES: {
   {
     type: "mentioned",
     label: "Mentioned",
-    description: "When someone mentions you in a review comment.",
+    description: "When someone mentions you in a comment.",
   },
   {
     type: "comment",
     label: "New comment",
-    description: "When someone comments on a post you sent for review.",
+    description: "When someone comments on a post you sent for review, or a task you are on.",
+  },
+  {
+    type: "ticket_assigned",
+    label: "Task for you",
+    description: "When someone gives you a task on the team board.",
+  },
+  {
+    type: "ticket_review",
+    label: "Task to check",
+    description: "When a task is waiting for you to accept it.",
+  },
+  {
+    type: "ticket_decision",
+    label: "Task accepted or sent back",
+    description: "When your task on the board is accepted or sent back.",
   },
   {
     type: "post_published",

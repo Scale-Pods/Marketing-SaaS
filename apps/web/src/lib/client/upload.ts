@@ -63,10 +63,13 @@ export async function uploadBrandFile(kind: BrandUploadKind, file: File, brandId
 export const uploadPostFile = (file: File, brandId: string) =>
   uploadChecked(file, brandId, file.type.startsWith("video/") ? "post-video" : file.type === "application/pdf" ? "pdf" : "post-image");
 
+/** Upload a picture or PDF for a task on the team board. Returns where it was stored, which is what gets attached. */
+export const uploadTicketFile = (file: File, brandId: string) => uploadChecked(file, brandId, "ticket-file", true);
+
 /** Upload a picture for a blog post. Returns the id of the checked upload. */
 export const uploadBlogImage = (file: File, brandId: string) => uploadChecked(file, brandId, "blog-image");
 
-async function uploadChecked(file: File, brandId: string, kind: UploadKind): Promise<string> {
+async function uploadChecked(file: File, brandId: string, kind: UploadKind, wantPath = false): Promise<string> {
   const rule = UPLOAD_RULES[kind];
   if (!rule.types.includes(file.type)) throw new Error(`${file.name}: that file type is not allowed.`);
   if (file.size > rule.maxBytes) throw new Error(`${file.name} is over ${Math.round(rule.maxBytes / (1024 * 1024))} MB.`);
@@ -89,5 +92,5 @@ async function uploadChecked(file: File, brandId: string, kind: UploadKind): Pro
   });
   const confJson = (await conf.json()) as { data?: { assetId: string }; error?: { message: string } };
   if (!conf.ok || !confJson.data) throw new Error(confJson.error?.message ?? "The file did not pass our checks.");
-  return confJson.data.assetId;
+  return wantPath ? preJson.data.key : confJson.data.assetId;
 }

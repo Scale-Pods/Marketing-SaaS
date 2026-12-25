@@ -452,6 +452,14 @@ from unnest(array['a', 'b']) as x;
 insert into public.blog_publications (org_id, brand_id, post_id, site_id)
   select b.org_id, b.brand_id, b.id, s.id from public.blog_posts b join public.blog_sites s on s.brand_id = b.brand_id;
 
+-- Team board fixtures (written as the database owner; people can only write through the board functions)
+insert into public.board_counters (org_id, last_number) values (isolation_test.id('org_a'), 1), (isolation_test.id('org_b'), 1);
+insert into public.tickets (org_id, number, title, position)
+  select isolation_test.id('org_' || x), 1, 'Org ' || x || ' secret task', 1000 from unnest(array['a', 'b']) as x;
+insert into public.ticket_comments (org_id, ticket_id, body) select t.org_id, t.id, 'secret comment' from public.tickets t;
+insert into public.ticket_activity (org_id, ticket_id, action) select t.org_id, t.id, 'created' from public.tickets t;
+insert into public.ticket_attachments (org_id, ticket_id, link_url, name) select t.org_id, t.id, 'https://example.com/secret', 'secret link' from public.tickets t;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -4016,6 +4024,193 @@ begin
   delete from public.blog_posts where id in (v_post, v_post2);
   delete from public.blog_sites where id in (v_site, v_site_b);
   delete from public.media_assets where id in (v_asset, v_asset2);
+end;
+$$;
+
+-- Team board: who may create, move, accept and delete tasks ------------------------------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b'); v_brand uuid := isolation_test.id('brand_a');
+  v_owner uuid := isolation_test.id('a_owner'); v_admin uuid := isolation_test.id('a_admin'); v_viewer uuid := isolation_test.id('a_viewer');
+  v_editor uuid := isolation_test.id('c_user'); v_reviewer uuid := isolation_test.id('d_user'); v_stranger uuid := isolation_test.id('b_owner');
+  v_new text := 'select public.board_create_ticket(%L, %L, '''', ''task'', ''medium'', %L, %L, %L, %L, null)';
+  v_move text := 'select public.board_move_ticket(%L, %L, null, %L)';
+  v_t uuid; v_other uuid; v_self uuid; v_bt uuid; v_c uuid; v_att uuid; v_asset uuid; v_asset_b uuid; v_logo uuid;
+  res record; v_row record; v_n int; f text;
+begin
+  -- a plan with room for the people below, and with the second-person rule
+  update public.organizations set plan_id = 'agency', status = 'active' where id in (v_a, v_b);
+  insert into public.memberships (org_id, user_id, role) values (v_a, v_editor, 'editor'), (v_a, v_reviewer, 'reviewer'), (v_a, v_viewer, 'viewer'), (v_a, v_admin, 'admin')
+    on conflict (org_id, user_id) do update set role = excluded.role, status = 'active';
+  delete from public.feature_access where org_id = v_a and feature = 'board';
+  delete from public.notification_prefs where org_id = v_a;
+  delete from public.notifications where org_id = v_a;
+
+  foreach f in array array[
+    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date)', 'public.board_update_ticket(uuid,jsonb)',
+    'public.board_move_ticket(uuid,text,double precision,text)', 'public.board_delete_ticket(uuid)', 'public.board_add_comment(uuid,text,uuid[])',
+    'public.board_add_attachment(uuid,text,text,text)', 'public.board_remove_attachment(uuid)', 'public.board_people(uuid)'
+  ] loop
+    perform isolation_test.record('board', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
+  end loop;
+  foreach f in array array[
+    format('insert into public.tickets (org_id, number, title, position) values (%L, 99, ''x'', 1)', v_a),
+    format('update public.tickets set status = ''done'' where org_id = %L', v_a),
+    format('delete from public.ticket_activity where org_id = %L', v_a),
+    format('update public.board_counters set last_number = 0 where org_id = %L', v_a)
+  ] loop
+    select * into res from isolation_test.try('a_owner', f);
+    perform isolation_test.record('board', 'direct writes', 'a_owner', 'not even an owner can write here directly: ' || left(f, 28), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+
+  -- creating
+  select * into res from isolation_test.try('c_user', format(v_new, v_a, 'Editor task', 'backlog', v_brand, v_editor, v_admin));
+  select id into v_t from public.tickets where org_id = v_a and title = 'Editor task' and reporter_id = v_editor and number = 2;
+  perform isolation_test.record('board', 'board_create_ticket', 'c_user', 'positive control: an editor raises their own task, numbered in turn', res.state is null and v_t is not null, coalesce(res.msg, 'not found'));
+  select * into res from isolation_test.try('c_user', format(v_new, v_a, 'For someone else', 'backlog', null, v_admin, null));
+  perform isolation_test.record('board', 'board_create_ticket', 'c_user', 'an editor cannot give work to someone else', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('d_user', format(v_new, v_a, 'View only', 'backlog', null, null, null));
+  perform isolation_test.record('board', 'board_create_ticket', 'd_user', 'view access cannot create', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format(v_new, v_a, 'Intruder', 'backlog', null, null, null));
+  perform isolation_test.record('board', 'board_create_ticket', 'b_owner', 'another workspace cannot create here', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array[
+    format(v_new, v_a, 'x', 'backlog', null, v_stranger, null),
+    format(v_new, v_a, 'x', 'backlog', null, null, v_stranger),
+    format(v_new, v_a, 'x', 'backlog', null, v_reviewer, null),
+    format(v_new, v_a, 'x', 'backlog', isolation_test.id('brand_b'), null, null),
+    format(v_new, v_a, 'x', 'done', null, null, null)
+  ] loop
+    select * into res from isolation_test.try('a_owner', f);
+    perform isolation_test.record('board', 'board_create_ticket', 'a_owner', 'refuses outsiders, people who cannot act, a foreign brand and "done" at once', res.state is not null, coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('a_owner', format(v_new, v_a, 'Owner gives work', 'backlog', null, v_editor, v_owner));
+  select id into v_other from public.tickets where org_id = v_a and title = 'Owner gives work';
+  perform isolation_test.record('board', 'board_create_ticket', 'a_owner', 'positive control: the person given work is told',
+    res.state is null and exists (select 1 from public.notifications where org_id = v_a and user_id = v_editor and type = 'ticket_assigned'), coalesce(res.msg, 'no notice'));
+  select * into res from isolation_test.try('a_owner', format(v_new, v_a, 'Not the editors', 'backlog', null, null, null));
+  select id into v_self from public.tickets where org_id = v_a and title = 'Not the editors';
+
+  -- reading
+  perform isolation_test.record('board', 'tickets', 'b_owner', 'another workspace sees none of them', isolation_test.count_as('b_owner', format('select count(*) from public.tickets where org_id = %L', v_a)) = 0);
+  perform isolation_test.record('board', 'tickets', 'd_user', 'view access sees the board', isolation_test.count_as('d_user', format('select count(*) from public.tickets where org_id = %L', v_a)) >= 3);
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_a, v_viewer, 'board', 'none');
+  perform isolation_test.record('board', 'tickets', 'a_viewer', 'no board access sees nothing',
+    isolation_test.count_as('a_viewer', format('select count(*) from public.tickets where org_id = %L', v_a)) = 0
+    and isolation_test.count_as('a_viewer', format('select count(*) from public.ticket_comments where org_id = %L', v_a)) = 0);
+  delete from public.feature_access where org_id = v_a and user_id = v_viewer and feature = 'board';
+
+  -- moving and accepting
+  select * into res from isolation_test.try('c_user', format(v_move, v_t, 'in_progress', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'c_user', 'positive control: the person doing it moves it',
+    res.state is null and (select status from public.tickets where id = v_t) = 'in_progress', coalesce(res.msg, ''));
+  select * into res from isolation_test.try('c_user', format(v_move, v_self, 'in_progress', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'c_user', 'an editor cannot move a task that is not theirs', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array['d_user', 'b_owner'] loop
+    select * into res from isolation_test.try(f, format(v_move, v_t, 'on_hold', null));
+    perform isolation_test.record('board', 'board_move_ticket', f, 'cannot move it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('c_user', format(v_move, v_t, 'done', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'c_user', 'the person doing it cannot mark it done', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format(v_move, v_t, 'in_review', null));
+  select status, submitted_at into v_row from public.tickets where id = v_t;
+  perform isolation_test.record('board', 'board_move_ticket', 'c_user', 'submitting stamps the time and tells the reviewer',
+    res.state is null and v_row.submitted_at is not null and exists (select 1 from public.notifications where org_id = v_a and user_id = v_admin and type = 'ticket_review'), coalesce(res.msg, v_row.status));
+  select * into res from isolation_test.try('a_admin', format(v_move, v_t, 'in_progress', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'a_admin', 'sending back needs a reason', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format(v_move, v_t, 'in_progress', 'bigger logo'));
+  perform isolation_test.record('board', 'board_move_ticket', 'a_admin', 'the reviewer sends it back with a reason',
+    res.state is null and (select rejection_note from public.tickets where id = v_t) = 'bigger logo'
+    and exists (select 1 from public.notifications where org_id = v_a and user_id = v_editor and type = 'ticket_decision'), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('c_user', format(v_move, v_t, 'in_review', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'c_user', 'submitting again clears the old reason', res.state is null and (select rejection_note from public.tickets where id = v_t) is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_admin', format(v_move, v_t, 'done', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'a_admin', 'positive control: the reviewer accepts it',
+    res.state is null and (select status = 'done' and accepted_at is not null from public.tickets where id = v_t), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('c_user', format(v_move, v_t, 'in_progress', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'c_user', 'the person doing it cannot reopen it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- where the plan asks for a second person, nobody accepts their own work
+  select * into res from isolation_test.try('a_admin', format(v_new, v_a, 'Admin self', 'in_progress', null, v_admin, v_admin));
+  select id into v_bt from public.tickets where org_id = v_a and title = 'Admin self';
+  select * into res from isolation_test.try('a_admin', format(v_move, v_bt, 'done', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'a_admin', 'not even an admin accepts their own work on this plan', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  select * into res from isolation_test.try('a_admin', format(v_move, v_bt, 'done', null));
+  perform isolation_test.record('board', 'board_move_ticket', 'a_admin', 'positive control: a plan without that rule allows it', res.state is null, coalesce(res.msg, ''));
+  update public.organizations set plan_id = 'agency' where id = v_a;
+
+  -- editing
+  select * into res from isolation_test.try('c_user', format('select public.board_update_ticket(%L, ''{"title":"New title","due_date":"2027-01-05"}'')', v_t));
+  perform isolation_test.record('board', 'board_update_ticket', 'c_user', 'positive control: edits their own task',
+    res.state is null and (select title = 'New title' and due_date = '2027-01-05' from public.tickets where id = v_t), coalesce(res.msg, ''));
+  foreach f in array array['assignee_id', 'reviewer_id', 'reporter_id'] loop
+    select * into res from isolation_test.try('c_user', format('select public.board_update_ticket(%L, jsonb_build_object(%L, %L::text))', v_t, f, v_editor));
+    perform isolation_test.record('board', 'board_update_ticket', 'c_user', 'cannot change who is on it: ' || f, res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('c_user', format('select public.board_update_ticket(%L, ''{"title":"mine now"}'')', v_self));
+  perform isolation_test.record('board', 'board_update_ticket', 'c_user', 'cannot edit a task that is not theirs', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.board_update_ticket(%L, ''{"status":"done"}'')', v_t));
+  perform isolation_test.record('board', 'board_update_ticket', 'a_owner', 'status is not changed this way', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.board_update_ticket(%L, jsonb_build_object(''reviewer_id'', %L::text))', v_t, v_stranger));
+  perform isolation_test.record('board', 'board_update_ticket', 'a_owner', 'an outsider cannot be made reviewer', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- comments
+  select * into res from isolation_test.try('c_user', format('select public.board_add_comment(%L, ''look please @viewer'', array[%L]::uuid[])', v_t, v_viewer));
+  perform isolation_test.record('board', 'board_add_comment', 'c_user', 'positive control: a comment with a mention',
+    res.state is null and exists (select 1 from public.ticket_comments where ticket_id = v_t and author_id = v_editor)
+    and exists (select 1 from public.notifications where org_id = v_a and user_id = v_viewer and type = 'mentioned'), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('c_user', format('select public.board_add_comment(%L, ''hi'', array[%L]::uuid[])', v_t, v_stranger));
+  perform isolation_test.record('board', 'board_add_comment', 'c_user', 'cannot mention someone outside the workspace', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array['d_user', 'b_owner'] loop
+    select * into res from isolation_test.try(f, format('select public.board_add_comment(%L, ''hi'', array[]::uuid[])', v_t));
+    perform isolation_test.record('board', 'board_add_comment', f, 'cannot comment', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+
+  -- files and links
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes, created_by)
+    values (v_a, v_brand, 'org/' || v_a || '/brand/' || v_brand || '/ticket-file/brief.pdf', 'ticket-file', 'application/pdf', 100, v_editor) returning id into v_asset;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes, created_by)
+    values (v_b, isolation_test.id('brand_b'), 'org/' || v_b || '/brand/b/ticket-file/theirs.pdf', 'ticket-file', 'application/pdf', 100, v_stranger) returning id into v_asset_b;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes, created_by)
+    values (v_a, v_brand, 'org/' || v_a || '/brand/' || v_brand || '/logo/logo.png', 'logo', 'image/png', 100, v_owner) returning id into v_logo;
+  select * into res from isolation_test.try('a_admin', format('select public.board_add_attachment(%L, ''The brief'', %L, null)', v_t, 'org/' || v_a || '/brand/' || v_brand || '/ticket-file/brief.pdf'));
+  select id into v_att from public.ticket_attachments where ticket_id = v_t and name = 'The brief' and content_type = 'application/pdf' and uploaded_by = v_admin;
+  perform isolation_test.record('board', 'board_add_attachment', 'a_admin', 'positive control: a checked file of this workspace', res.state is null and v_att is not null, coalesce(res.msg, 'not found'));
+  foreach f in array array[
+    format('select public.board_add_attachment(%L, ''x'', %L, null)', v_t, 'org/' || v_b || '/brand/b/ticket-file/theirs.pdf'),
+    format('select public.board_add_attachment(%L, ''x'', %L, null)', v_t, 'org/' || v_a || '/brand/' || v_brand || '/logo/logo.png'),
+    format('select public.board_add_attachment(%L, ''x'', null, ''http://example.com'')', v_t),
+    format('select public.board_add_attachment(%L, ''x'', null, ''javascript:alert(1)'')', v_t)
+  ] loop
+    select * into res from isolation_test.try('c_user', f);
+    perform isolation_test.record('board', 'board_add_attachment', 'c_user', 'refuses another workspace''s file, other kinds of file and unsafe links', res.state is not null, coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('c_user', format('select public.board_add_attachment(%L, ''Doc'', null, ''https://docs.example.com/a'')', v_t));
+  perform isolation_test.record('board', 'board_add_attachment', 'c_user', 'positive control: an https link', res.state is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('c_user', format('select public.board_remove_attachment(%L)', v_att));
+  perform isolation_test.record('board', 'board_remove_attachment', 'c_user', 'cannot remove someone else''s file', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.board_remove_attachment(%L)', v_att));
+  perform isolation_test.record('board', 'board_remove_attachment', 'a_owner', 'positive control: full access removes it', res.state is null and not exists (select 1 from public.ticket_attachments where id = v_att), coalesce(res.msg, ''));
+
+  -- people
+  perform isolation_test.record('board', 'board_people', 'c_user', 'lists this workspace''s people with what they may do',
+    isolation_test.count_as('c_user', format('select count(*) from public.board_people(%L) where user_id = %L and level = 2', v_a, v_editor)) = 1
+    and isolation_test.count_as('c_user', format('select count(*) from public.board_people(%L) where user_id = %L', v_a, v_stranger)) = 0);
+  perform isolation_test.record('board', 'board_people', 'b_owner', 'another workspace gets nobody', isolation_test.count_as('b_owner', format('select count(*) from public.board_people(%L)', v_a)) = 0);
+
+  -- deleting, and a locked workspace
+  select * into res from isolation_test.try('c_user', format('select public.board_delete_ticket(%L)', v_t));
+  perform isolation_test.record('board', 'board_delete_ticket', 'c_user', 'only full access deletes', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.board_delete_ticket(%L)', v_t));
+  perform isolation_test.record('board', 'board_delete_ticket', 'b_owner', 'another workspace cannot delete it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('select public.board_delete_ticket(%L)', v_t));
+  perform isolation_test.record('board', 'board_delete_ticket', 'a_admin', 'positive control: it goes with its comments, history and files',
+    res.state is null and not exists (select 1 from public.ticket_comments where ticket_id = v_t) and not exists (select 1 from public.ticket_attachments where ticket_id = v_t), coalesce(res.msg, ''));
+  update public.organizations set status = 'suspended' where id = v_a;
+  select * into res from isolation_test.try('a_owner', format(v_new, v_a, 'While suspended', 'backlog', null, null, null));
+  perform isolation_test.record('board', 'board_create_ticket', 'a_owner', 'a suspended workspace cannot create', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  update public.organizations set status = 'active' where id = v_a;
+  delete from public.media_assets where id in (v_asset, v_asset_b, v_logo);
 end;
 $$;
 

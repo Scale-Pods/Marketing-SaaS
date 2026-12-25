@@ -143,12 +143,12 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
   },
   {
     title: "Team",
-    description: "Collaborative project management and sprint tracking.",
+    description: "Share out the work and check it before it counts as done.",
     pages: [
       {
         name: "Board",
         route: "/board",
-        description: "Agile Kanban board for tracking marketing campaigns, assigning deliverables, and managing sprint deadlines.",
+        description: "The team's tasks in columns or as a list. Give work to someone, set a due date, comment and add files; finished work goes to the reviewer before it counts as done.",
         icon: KanbanSquare,
       },
     ],

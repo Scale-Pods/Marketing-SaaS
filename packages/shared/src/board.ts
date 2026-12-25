@@ -1,0 +1,182 @@
+import { z } from "zod";
+
+/**
+ * The team board. Who may do what is decided by the database (migration 20261225000047); this is only what the screens
+ * and server actions share.
+ */
+
+export const TICKET_STATUSES = [
+  { id: "backlog", name: "Backlog" },
+  { id: "not_started", name: "Not Started" },
+  { id: "in_progress", name: "In Progress" },
+  { id: "selected", name: "Selected" },
+  { id: "in_review", name: "In Review" },
+  { id: "on_hold", name: "On Hold" },
+  { id: "done", name: "Done" },
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number]["id"];
+export const ticketStatusName = (id: string) => TICKET_STATUSES.find((s) => s.id === id)?.name ?? id;
+
+export const TICKET_TYPES = { task: "Task", design: "Design", copy: "Copy", video: "Video", blog: "Blog", bug: "Bug" } as const;
+export type TicketType = keyof typeof TICKET_TYPES;
+
+/** Most urgent first. */
+export const TICKET_PRIORITIES = { highest: "Highest", high: "High", medium: "Medium", low: "Low", lowest: "Lowest" } as const;
+export type TicketPriority = keyof typeof TICKET_PRIORITIES;
+
+export const ticketKey = (n: number) => `T-${n}`;
+
+export interface BoardTicket {
+  id: string;
+  number: number;
+  title: string;
+  description: string;
+  type: TicketType;
+  priority: TicketPriority;
+  status: TicketStatus;
+  position: number;
+  brandId: string | null;
+  reporterId: string | null;
+  assigneeId: string | null;
+  reviewerId: string | null;
+  dueDate: string | null;
+  rejectionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A place between two cards, so that a move writes one row. */
+export function positionBetween(before: number | null, after: number | null): number {
+  if (before !== null && after !== null) return (before + after) / 2;
+  if (before !== null) return before + 1000;
+  return after !== null ? after - 1000 : 1000;
+}
+
+export function resolutionOf(t: { status: TicketStatus; rejectionNote: string | null }): "Done" | "Sent back" | "Open" {
+  if (t.status === "done") return "Done";
+  return t.rejectionNote ? "Sent back" : "Open";
+}
+
+const DAY = 86_400_000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `today` and `due` are calendar days, such as 2026-12-25. */
+export function dueInfo(due: string | null, today: string): { days: number; label: string; urgent: boolean; late: boolean } | null {
+  if (!due) return null;
+  const days = Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY);
+  const d = new Date(`${due}T00:00:00Z`);
+  const label = days === 0 ? "Today" : days === 1 ? "Tomorrow" : days < 0 ? `${-days} day${days === -1 ? "" : "s"} late` : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  return { days, label, urgent: days <= 2, late: days < 0 };
+}
+
+export interface BoardFilters {
+  search: string;
+  /** A person, "none" for nobody, or empty for everyone. */
+  assigneeId: string;
+  reporterId: string;
+  priority: TicketPriority | "";
+  type: TicketType | "";
+  dateField: "created" | "due";
+  range: "all" | "7" | "30" | "custom";
+  from: string;
+  to: string;
+}
+export const BOARD_FILTERS_EMPTY: BoardFilters = { search: "", assigneeId: "", reporterId: "", priority: "", type: "", dateField: "created", range: "all", from: "", to: "" };
+
+export function filterTickets<T extends BoardTicket>(tickets: T[], f: BoardFilters, now: Date): T[] {
+  const q = f.search.trim().toLowerCase();
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  // "Last 7 days" of creation looks back; of due dates it looks both ways, so what is late or coming up shows.
+  const back = f.range === "7" || f.range === "30" ? day(new Date(now.getTime() - Number(f.range) * DAY)) : f.range === "custom" ? f.from : "";
+  const ahead = f.range === "custom" ? f.to : f.dateField === "due" && (f.range === "7" || f.range === "30") ? day(new Date(now.getTime() + Number(f.range) * DAY)) : "";
+  return tickets.filter((t) => {
+    if (f.assigneeId && (f.assigneeId === "none" ? t.assigneeId !== null : t.assigneeId !== f.assigneeId)) return false;
+    if (f.reporterId && t.reporterId !== f.reporterId) return false;
+    if (f.priority && t.priority !== f.priority) return false;
+    if (f.type && t.type !== f.type) return false;
+    if (back || ahead) {
+      const when = f.dateField === "due" ? t.dueDate : t.createdAt.slice(0, 10);
+      if (!when || (back && when < back) || (ahead && when > ahead)) return false;
+    }
+    return !q || ticketKey(t.number).toLowerCase() === q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q);
+  });
+}
+
+export interface Mentionable {
+  userId: string;
+  name: string;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Longest names first, so "Priya Verma" is not read as "Priya".
+const mentionPattern = (people: Mentionable[]) =>
+  people.length ? new RegExp(`(?<![\\w.])(@(?:${[...people].sort((a, b) => b.name.length - a.name.length).map((p) => escapeRe(p.name)).join("|")}))(?!\\w)`, "g") : null;
+
+/** Read from the finished text, so what is sent always matches what the comment says. */
+export function extractMentions(text: string, people: Mentionable[]): string[] {
+  const pattern = mentionPattern(people);
+  if (!pattern) return [];
+  const names = new Set([...text.matchAll(pattern)].map((m) => m[1]!.slice(1)));
+  return people.filter((p) => names.has(p.name)).map((p) => p.userId);
+}
+
+export function splitMentions(text: string, people: Mentionable[]): { text: string; mention: boolean }[] {
+  const pattern = mentionPattern(people);
+  if (!pattern) return [{ text, mention: false }];
+  // With one capturing group, every second part is a mention.
+  return text.split(pattern).map((part, i) => ({ text: part, mention: i % 2 === 1 })).filter((p) => p.text);
+}
+
+export function ticketActivityText(a: { action: string; detail: Record<string, unknown> }, name: (userId: string) => string): string {
+  const d = a.detail;
+  const who = (v: unknown) => (typeof v === "string" ? name(v) : "someone");
+  switch (a.action) {
+    case "created": return "created this task";
+    case "assigned": return d.to ? `gave it to ${who(d.to)}` : `took it off ${who(d.from)}`;
+    case "moved": return `moved it from ${ticketStatusName(String(d.from))} to ${ticketStatusName(String(d.to))}`;
+    case "submitted": return "sent it to be checked";
+    case "accepted": return "accepted it";
+    case "sent_back": return `sent it back: “${String(d.note ?? "")}”`;
+    case "edited": return "changed its details";
+    default: return a.action;
+  }
+}
+
+// ---- what the server accepts ----
+const uuid = z.string().uuid();
+const person = uuid.nullable();
+const status = z.enum(TICKET_STATUSES.map((s) => s.id) as [TicketStatus, ...TicketStatus[]]);
+const words = {
+  title: z.string().trim().min(1, "Give the task a title.").max(200),
+  description: z.string().trim().max(5000),
+  type: z.enum(Object.keys(TICKET_TYPES) as [TicketType, ...TicketType[]]),
+  priority: z.enum(Object.keys(TICKET_PRIORITIES) as [TicketPriority, ...TicketPriority[]]),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "That date is not valid.").nullable(),
+  brandId: uuid.nullable(),
+};
+
+export const createTicketSchema = z
+  .object({ ...words, status: status.exclude(["done"]), assigneeId: person, reviewerId: person })
+  .strict();
+export type CreateTicketInput = z.infer<typeof createTicketSchema>;
+
+export const ticketChangesSchema = z
+  .object({ ...words, assigneeId: person, reviewerId: person, reporterId: person })
+  .partial()
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change.");
+export type TicketChanges = z.infer<typeof ticketChangesSchema>;
+
+export const moveTicketSchema = z.object({ ticketId: uuid, status, position: z.number().finite().nullable(), note: z.string().trim().max(1000).optional() }).strict();
+
+export const ticketCommentSchema = z.object({ ticketId: uuid, body: z.string().trim().min(1, "Write something first.").max(2000), mentions: z.array(uuid).max(10) }).strict();
+
+export const ticketAttachmentSchema = z
+  .object({
+    ticketId: uuid,
+    name: z.string().trim().max(200),
+    path: z.string().min(1).max(500).optional(),
+    link: z.string().trim().max(500).regex(/^https:\/\/\S+$/, "A link has to start with https://.").optional(),
+  })
+  .strict()
+  .refine((v) => Boolean(v.path) !== Boolean(v.link), "Attach a file or a link, not both.");

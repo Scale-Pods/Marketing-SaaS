@@ -1,0 +1,109 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { AppError, createTicketSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
+import type { Json } from "@growth-os/db";
+import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
+
+// Who may create, change, accept or delete is decided by the database (board_* functions), which uses the caller's own
+// identity. These actions check the input and pass its plain-words refusals on.
+const FEATURE = "board";
+const uuid = z.string().uuid();
+
+function dbFailure(ctx: OrgContext, what: string, error: { code?: string; message: string }): AppError {
+  if (error.code === "42501") return new AppError("FORBIDDEN", error.message, 403);
+  if (error.code === "22023" || error.code === "P0001") return new AppError("VALIDATION_ERROR", error.message, 400);
+  ctx.log.error(what, { error: error.message, code: error.code });
+  return new AppError("INTERNAL_ERROR", "Something went wrong. Please try again.", 500);
+}
+
+/** A task of the workspace the person is in: someone who belongs to two workspaces never changes one from the other. */
+async function assertHere(ctx: OrgContext, ticketId: string) {
+  const { data } = await ctx.supabase.from("tickets").select("id").eq("id", ticketId).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That task was not found.", 404);
+}
+
+const done = () => {
+  revalidatePath("/board");
+  return {};
+};
+
+export const createTicketAction = withOrgAction({ feature: FEATURE, level: "edit", input: createTicketSchema }, async (ctx, i) => {
+  const { data: id, error } = await ctx.supabase.rpc("board_create_ticket", {
+    p_org: ctx.orgId,
+    p_title: i.title,
+    p_description: i.description,
+    p_type: i.type,
+    p_priority: i.priority,
+    p_status: i.status,
+    p_brand: i.brandId,
+    p_assignee: i.assigneeId,
+    p_reviewer: i.reviewerId,
+    p_due: i.dueDate,
+  });
+  if (error) throw dbFailure(ctx, "create task failed", error);
+  const { data } = await ctx.supabase.from("tickets").select("number").eq("id", id).eq("org_id", ctx.orgId).single();
+  done();
+  return { number: data?.number ?? null };
+});
+
+export const updateTicketAction = withOrgAction(
+  // The schema is checked again inside: a server action's options may not hold functions of their own.
+  { feature: FEATURE, level: "edit", input: z.object({ ticketId: uuid, changes: z.record(z.unknown()) }).strict() },
+  async (ctx, i) => {
+    const changes = ticketChangesSchema.safeParse(i.changes);
+    if (!changes.success) throw new AppError("VALIDATION_ERROR", changes.error.issues[0]?.message ?? "That change is not valid.", 400);
+    await assertHere(ctx, i.ticketId);
+    const c = changes.data;
+    const columns: Record<string, Json> = {};
+    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id" } as const;
+    for (const [key, column] of Object.entries(names)) if (key in c) columns[column] = c[key as keyof typeof c] ?? null;
+    const { error } = await ctx.supabase.rpc("board_update_ticket", { p_ticket: i.ticketId, p_changes: columns });
+    if (error) throw dbFailure(ctx, "update task failed", error);
+    return done();
+  },
+);
+
+export const moveTicketAction = withOrgAction({ feature: FEATURE, level: "edit", input: moveTicketSchema }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("board_move_ticket", { p_ticket: i.ticketId, p_status: i.status, p_position: i.position, p_note: i.note ?? null });
+  if (error) throw dbFailure(ctx, "move task failed", error);
+  return done();
+});
+
+export const deleteTicketAction = withOrgAction({ feature: FEATURE, level: "full", input: z.object({ ticketId: uuid }).strict() }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("board_delete_ticket", { p_ticket: i.ticketId });
+  if (error) throw dbFailure(ctx, "delete task failed", error);
+  return done();
+});
+
+export const addTicketCommentAction = withOrgAction({ feature: FEATURE, level: "edit", input: ticketCommentSchema }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("board_add_comment", { p_ticket: i.ticketId, p_body: i.body, p_mentions: i.mentions });
+  if (error) throw dbFailure(ctx, "comment failed", error);
+  return done();
+});
+
+export const addTicketAttachmentAction = withOrgAction(
+  { feature: FEATURE, level: "edit", input: z.object({ ticketId: uuid, name: z.string().max(200), path: z.string().max(500).optional(), link: z.string().max(500).optional() }).strict() },
+  async (ctx, i) => {
+    const input = ticketAttachmentSchema.safeParse(i);
+    if (!input.success) throw new AppError("VALIDATION_ERROR", input.error.issues[0]?.message ?? "That cannot be attached.", 400);
+    const { ticketId, name, path, link } = input.data;
+    await assertHere(ctx, ticketId);
+    if (path && !path.startsWith(`org/${ctx.orgId}/`)) throw new AppError("FORBIDDEN", "That file does not belong to this workspace.", 403);
+    const { error } = await ctx.supabase.rpc("board_add_attachment", { p_ticket: ticketId, p_name: name, p_path: path ?? null, p_link: link ?? null });
+    if (error) throw dbFailure(ctx, "attach failed", error);
+    return done();
+  },
+);
+
+export const removeTicketAttachmentAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ attachmentId: uuid }).strict() }, async (ctx, i) => {
+  const { data } = await ctx.supabase.from("ticket_attachments").select("id").eq("id", i.attachmentId).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That file was not found.", 404);
+  const { error } = await ctx.supabase.rpc("board_remove_attachment", { p_attachment: i.attachmentId });
+  if (error) throw dbFailure(ctx, "remove attachment failed", error);
+  return done();
+});

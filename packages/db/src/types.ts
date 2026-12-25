@@ -292,7 +292,7 @@ export type AiUsage = {
   created_at: string;
 };
 
-export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image";
+export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image" | "ticket-file";
 export type MediaAsset = {
   id: string;
   /** The file name the person chose, for display only. */
@@ -805,6 +805,43 @@ export type BlogPublication = {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** A task on the team board. Read only for people: every change goes through a board_* function. */
+export type Ticket = {
+  id: string;
+  org_id: string;
+  brand_id: string | null;
+  number: number;
+  title: string;
+  description: string;
+  type: "task" | "design" | "copy" | "video" | "blog" | "bug";
+  priority: "highest" | "high" | "medium" | "low" | "lowest";
+  status: "backlog" | "not_started" | "in_progress" | "selected" | "in_review" | "on_hold" | "done";
+  position: number;
+  reporter_id: string | null;
+  assignee_id: string | null;
+  reviewer_id: string | null;
+  due_date: string | null;
+  submitted_at: string | null;
+  accepted_at: string | null;
+  rejection_note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type TicketComment = { id: string; org_id: string; ticket_id: string; author_id: string | null; body: string; mentions: string[]; created_at: string };
+export type TicketActivity = { id: string; org_id: string; ticket_id: string; actor_id: string | null; action: string; detail: Json; created_at: string };
+export type TicketAttachment = {
+  id: string;
+  org_id: string;
+  ticket_id: string;
+  path: string | null;
+  link_url: string | null;
+  name: string;
+  content_type: string | null;
+  size_bytes: number | null;
+  uploaded_by: string | null;
+  created_at: string;
 };
 
 export type ContentItemStatus = "draft" | "ready" | "in_review" | "approved" | "rejected" | "scheduled" | "published" | "archived";
@@ -1780,6 +1817,10 @@ export type Database = {
         Update: Partial<ContentActivity>;
         Relationships: [];
       };
+      tickets: { Row: Ticket; Insert: never; Update: never; Relationships: [] };
+      ticket_comments: { Row: TicketComment; Insert: never; Update: never; Relationships: [] };
+      ticket_activity: { Row: TicketActivity; Insert: never; Update: never; Relationships: [] };
+      ticket_attachments: { Row: TicketAttachment; Insert: never; Update: never; Relationships: [] };
       content_attachments: {
         Row: ContentAttachment;
         Insert: Partial<ContentAttachment> & { org_id: string; content_item_id: string; name: string };
@@ -1960,6 +2001,17 @@ export type Database = {
       blog_live_remove: { Args: { p_org: string; p_user: string; p_post: string; p_site: string }; Returns: boolean };
       blog_live_read: { Args: { p_key_hash: string; p_slug?: string }; Returns: Json };
       blog_live_picture: { Args: { p_site: string; p_asset: string }; Returns: string | null };
+      board_create_ticket: {
+        Args: { p_org: string; p_title: string; p_description: string; p_type: string; p_priority: string; p_status: string; p_brand: string | null; p_assignee: string | null; p_reviewer: string | null; p_due: string | null };
+        Returns: string;
+      };
+      board_update_ticket: { Args: { p_ticket: string; p_changes: Json }; Returns: undefined };
+      board_move_ticket: { Args: { p_ticket: string; p_status: string; p_position?: number | null; p_note?: string | null }; Returns: undefined };
+      board_delete_ticket: { Args: { p_ticket: string }; Returns: undefined };
+      board_add_comment: { Args: { p_ticket: string; p_body: string; p_mentions?: string[] }; Returns: string };
+      board_add_attachment: { Args: { p_ticket: string; p_name: string; p_path?: string | null; p_link?: string | null }; Returns: string };
+      board_remove_attachment: { Args: { p_attachment: string }; Returns: undefined };
+      board_people: { Args: { p_org: string }; Returns: { user_id: string; full_name: string; avatar_url: string | null; level: number }[] };
       my_role: {
         Args: { p_org: string };
         Returns: OrgRole | null;
