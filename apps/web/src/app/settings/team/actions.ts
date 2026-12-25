@@ -50,7 +50,7 @@ export const createInvitationAction = withOrgAction(
       throw new AppError("INTERNAL_ERROR", "Could not create the invitation.", 500, error.message);
     }
 
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
     return { link: `${base}/invite/${token}`, email: input.email };
   },
@@ -67,7 +67,7 @@ export const revokeInvitationAction = withOrgAction(
       .select("id");
     if (error) throw new AppError("INTERNAL_ERROR", "Could not revoke the invitation.", 500, error.message);
     if (!data?.length) throw new AppError("FORBIDDEN", "You cannot revoke that invitation.", 403);
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return { revoked: true };
   },
 );
@@ -104,7 +104,7 @@ export const changeMemberRoleAction = withOrgAction(
       );
     if (faErr) throw new AppError("INTERNAL_ERROR", "Role changed but feature access could not be updated.", 500, faErr.message);
 
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return { updated: true };
   },
 );
@@ -130,7 +130,7 @@ export const setMemberStatusAction = withOrgAction(
     }
     if (!data?.length) throw new AppError("FORBIDDEN", "You are not allowed to change that member.", 403);
     ctx.log.info("member status changed", { target: input.userId, status: input.status });
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return { status: input.status };
   },
 );
@@ -147,7 +147,7 @@ export const transferOwnershipAction = withOrgAction(
       throw new AppError("INTERNAL_ERROR", "Could not transfer ownership. Please try again.", 500);
     }
     ctx.log.info("ownership transferred", { to: input.newOwnerId });
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return { transferred: true };
   },
 );
@@ -200,7 +200,7 @@ export const removeMemberAction = withOrgAction(
       throw new AppError("FORBIDDEN", "You are not allowed to remove that member.", 403, error.message);
     }
     if (!data?.length) throw new AppError("FORBIDDEN", "You are not allowed to remove that member.", 403);
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return { removed: true };
   },
 );

@@ -74,6 +74,8 @@ export async function signup(prevState: AuthActionResult | null, formData: FormD
 
   const captcha = captchaTokenFrom(formData);
   if (captcha.error) return { error: captcha.error };
+  // Where to land once the account exists: back to an invitation, otherwise set up a workspace.
+  const redirectTo = safeRedirect(formData.get("redirectTo") as string, "/onboarding");
 
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -83,7 +85,7 @@ export async function signup(prevState: AuthActionResult | null, formData: FormD
       data: {
         full_name: fullName.trim(),
       },
-      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback`,
+      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
     },
   });
 
@@ -99,7 +101,7 @@ export async function signup(prevState: AuthActionResult | null, formData: FormD
   }
 
   revalidatePath("/", "layout");
-  redirect("/onboarding");
+  redirect(redirectTo);
 }
 
 export async function logout(): Promise<void> {

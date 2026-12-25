@@ -34,7 +34,7 @@ export const setFeatureLevelAction = withOrgAction(
       if (error && error.code !== "42501") ctx.log.error("set feature level failed", { error: error.message });
       throw new AppError("FORBIDDEN", "You are not allowed to change that person's access.", 403);
     }
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return {};
   },
 );
@@ -56,7 +56,7 @@ export const setMemberCreditCapAction = withOrgAction(
       if (error && error.code !== "42501") ctx.log.error("set credit cap failed", { error: error.message });
       throw new AppError("FORBIDDEN", "You are not allowed to change that person's credit cap.", 403);
     }
-    revalidatePath("/settings/team");
+    revalidatePath("/settings/team", "layout");
     return {};
   },
 );

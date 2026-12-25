@@ -127,7 +127,7 @@ function LoginForm() {
       <div className="mt-6 text-center text-xs text-muted-foreground">
         Don&apos;t have an account?{" "}
         <Link
-          href="/signup"
+          href={redirectTo === "/dashboard" ? "/signup" : `/signup?redirect=${encodeURIComponent(redirectTo)}`}
           className="text-primary hover:underline font-medium transition-colors"
         >
           Create an account

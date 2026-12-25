@@ -4470,6 +4470,28 @@ begin
 end;
 $$;
 
+-- Team: "last active" is marked by the person, for themselves, in this workspace only ----------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); res record; v_n int; v_at timestamptz; f text := 'public.touch_membership(uuid)';
+begin
+  update public.memberships set last_active_at = null where org_id = v_a;
+  perform isolation_test.record('team', 'touch_membership', 'anon', 'cannot execute', not has_function_privilege('anon', f, 'execute'));
+  select * into res from isolation_test.try('a_admin', format('select public.touch_membership(%L)', v_a));
+  select last_active_at into v_at from public.memberships where org_id = v_a and user_id = isolation_test.id('a_admin');
+  perform isolation_test.record('team', 'touch_membership', 'admin', 'marks themselves', res.state is null and v_at is not null, coalesce(res.msg, ''));
+  select count(*) into v_n from public.memberships where org_id = v_a and last_active_at is not null and user_id <> isolation_test.id('a_admin');
+  perform isolation_test.record('team', 'touch_membership', 'admin', 'and nobody else', v_n = 0, 'rows=' || v_n);
+  update public.memberships set last_active_at = now() - interval '5 minutes' where org_id = v_a and user_id = isolation_test.id('a_admin');
+  select * into res from isolation_test.try('a_admin', format('select public.touch_membership(%L)', v_a));
+  select last_active_at into v_at from public.memberships where org_id = v_a and user_id = isolation_test.id('a_admin');
+  perform isolation_test.record('team', 'touch_membership', 'admin', 'not rewritten within 15 minutes', v_at < now() - interval '4 minutes');
+  select * into res from isolation_test.try('b_owner', format('select public.touch_membership(%L)', v_a));
+  select count(*) into v_n from public.memberships where org_id = v_a and user_id = isolation_test.id('b_owner');
+  perform isolation_test.record('team', 'touch_membership', 'outsider', 'changes nothing in another workspace', v_n = 0, 'rows=' || v_n);
+end;
+$$;
+
 -- ==============================================================================
 -- REPORT
 -- ==============================================================================

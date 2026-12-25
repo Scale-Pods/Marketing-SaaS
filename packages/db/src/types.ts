@@ -1137,7 +1137,7 @@ export type Database = {
         Relationships: [];
       };
       memberships: {
-        Row: Membership;
+        Row: Membership & { last_active_at: string | null };
         Insert: {
           org_id: string;
           user_id: string;
@@ -1940,6 +1940,7 @@ export type Database = {
       finish_analytics_sync: { Args: { p_account: string; p_ok: boolean; p_posts: number; p_error: string | null }; Returns: undefined };
       request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
       retry_lead: { Args: { p_lead: string }; Returns: undefined };
+      touch_membership: { Args: { p_org: string }; Returns: undefined };
       set_workspace_pause: { Args: { p_org: string; p_what: "ai" | "publishing"; p_paused: boolean }; Returns: undefined };
       track_instagram_post: {
         Args: { p_org: string; p_user: string; p_account: string; p_post_id: string; p_url: string; p_caption: string; p_keywords: string[]; p_close: boolean; p_message: string; p_link: string | null; p_reply: string | null };

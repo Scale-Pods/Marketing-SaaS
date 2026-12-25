@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { Suspense, useActionState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { signup, type AuthActionResult } from "@/app/auth/actions";
@@ -34,7 +35,17 @@ function SubmitButton() {
 }
 
 export default function SignupPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignupForm />
+    </Suspense>
+  );
+}
+
+function SignupForm() {
   const [state, formAction] = useActionState<AuthActionResult, FormData>(signup, {});
+  // Set when someone came from an invitation link: they go back to it once the account exists.
+  const redirectTo = useSearchParams().get("redirect") ?? "";
 
   return (
     <AuthLayout>
@@ -64,9 +75,15 @@ export default function SignupPage() {
         )}
 
         {/* Form */}
-        <GoogleButton />
+        {redirectTo.startsWith("/invite/") && (
+          <p className="mb-6 panel !p-3 text-xs text-muted-foreground">
+            Create your account with the email address your invitation was sent to. You will come back to the invitation.
+          </p>
+        )}
+        <GoogleButton next={redirectTo || "/onboarding"} />
 
         <form action={formAction} className="space-y-4">
+          <input type="hidden" name="redirectTo" value={redirectTo} />
           <div>
             <label className="label mb-1.5 block">
               Full Name
@@ -123,7 +140,7 @@ export default function SignupPage() {
         <div className="mt-6 text-center text-xs text-muted-foreground">
           Already have an account?{" "}
           <Link
-            href="/login"
+            href={redirectTo ? `/login?redirect=${encodeURIComponent(redirectTo)}` : "/login"}
             className="text-primary hover:underline font-medium transition-colors"
           >
             Sign in
