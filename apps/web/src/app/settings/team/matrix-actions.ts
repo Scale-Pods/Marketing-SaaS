@@ -9,7 +9,7 @@ import { withOrgAction } from "@/lib/api/with-org";
 // can_modify_membership): an admin cannot touch an owner or another admin, and nobody can edit themselves.
 const FEATURES = [
   "brand", "intelligence", "competitors", "trends", "trend_alerts", "strategy", "content_factory",
-  "studio", "carousel_studio", "video_studio", "review", "board", "calendar", "publishing",
+  "studio", "carousel_studio", "video_studio", "review", "board", "calendar", "publishing", "blog",
   "analytics", "leads", "team",
 ] as const;
 

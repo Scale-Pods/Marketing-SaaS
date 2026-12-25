@@ -26,7 +26,7 @@ The internal Growth OS is a complete marketing loop for one business: **research
 | Notifications (in-app, email) | Yes | P08 | Queue-driven, per-member email prefs |
 | Calendar and Publishing | Yes | P05 | Via the social provider adapter |
 | Edit live post | Where the provider allows it | P05 | LinkedIn and YouTube only today |
-| Blog (publish to scalepods.co) | **No** | — | Internal use only |
+| Blog (for the customer's own website) | **Yes** (changed 2026-12-25, ADR 0004) | — | Built in steps; the internal version only served scalepods.co |
 | Analytics and AI insights | Yes | P09 | Fed back into scheduling and copy |
 | Instagram comment-to-DM, follow gate, lead list | Yes | P09 | Provider support must be confirmed in the P05 test |
 | Billing, plans, credits, usage | Yes | P10 | |

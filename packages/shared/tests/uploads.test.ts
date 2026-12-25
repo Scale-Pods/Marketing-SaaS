@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { validateUploadRequest, buildObjectKey, parseObjectKey, sniffContentType, AppError, UPLOAD_RULES } from "../src";
+import { validateUploadRequest, buildObjectKey, parseObjectKey, sniffContentType, AppError, UPLOAD_KINDS, UPLOAD_RULES } from "../src";
 
 const MB = 1024 * 1024;
 const code = (fn: () => unknown) => {
@@ -47,6 +47,10 @@ assert.match(buildObjectKey({ orgId: org, brandId: null, kind: "pdf", contentTyp
 
 // parsing a key back (used by confirm): only keys under the caller's own org are accepted
 assert.deepEqual(parseObjectKey(key), { orgId: org, brandId: brand, kind: "post-image" });
+// every kind that can be uploaded can also be confirmed
+for (const kind of UPLOAD_KINDS) {
+  assert.equal(parseObjectKey(buildObjectKey({ orgId: org, brandId: brand, kind, contentType: UPLOAD_RULES[kind].types[0]! }))?.kind, kind, kind);
+}
 assert.equal(parseObjectKey("org/not-a-uuid/brand/x/post-image/a.png"), null);
 assert.equal(parseObjectKey(`org/${org}/brand/${brand}/post-image/../../../etc/passwd`), null);
 assert.equal(parseObjectKey(`org/${org}/brand/${brand}/evil-kind/${crypto.randomUUID()}.png`), null);

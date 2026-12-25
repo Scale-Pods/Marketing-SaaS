@@ -62,7 +62,7 @@ Grouped by the phase that first needs them. You do not need to do these up front
 ### Questions I would like answered
 
 1. Do you want customers to sign up with **Google** as well as email? (Default: yes.)
-2. Should the SaaS include the **Blog module** (publishing to a customer's own website) in v1? (Default: **no**; it only fits ScalePods' own site. Customers connect WordPress/Webflow later.)
+2. Should the SaaS include the **Blog module** (publishing to a customer's own website) in v1? (Default: **no**; it only fits ScalePods' own site. Customers connect WordPress/Webflow later.) **Changed 2026-12-25: yes, for any website. See ADR 0004.**
 3. Should **Trend Alerts** ship in v1? (Default: yes, but with low per-plan limits because it costs money to run.)
 4. Is **Video Studio (AI clips)** in the Starter plan? (Default: motion graphics only; AI clips from Pro.)
 5. Do you want **client approval links** (non-members approving a post) in v1? (Default: later, with Agency.)

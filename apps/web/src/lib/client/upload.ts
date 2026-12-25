@@ -4,7 +4,7 @@
  * The server repeats every check, so the early checks here are only for friendly messages.
  */
 
-import { UPLOAD_RULES } from "@growth-os/shared";
+import { UPLOAD_RULES, type UploadKind } from "@growth-os/shared";
 
 export type BrandUploadKind = "logo" | "brand-cover" | "brand-asset" | "reference-image";
 
@@ -60,8 +60,13 @@ export async function uploadBrandFile(kind: BrandUploadKind, file: File, brandId
 }
 
 /** Upload a picture, video or PDF that will be part of a post. Returns the id of the checked upload. */
-export async function uploadPostFile(file: File, brandId: string): Promise<string> {
-  const kind = file.type.startsWith("video/") ? "post-video" : file.type === "application/pdf" ? "pdf" : "post-image";
+export const uploadPostFile = (file: File, brandId: string) =>
+  uploadChecked(file, brandId, file.type.startsWith("video/") ? "post-video" : file.type === "application/pdf" ? "pdf" : "post-image");
+
+/** Upload a picture for a blog post. Returns the id of the checked upload. */
+export const uploadBlogImage = (file: File, brandId: string) => uploadChecked(file, brandId, "blog-image");
+
+async function uploadChecked(file: File, brandId: string, kind: UploadKind): Promise<string> {
   const rule = UPLOAD_RULES[kind];
   if (!rule.types.includes(file.type)) throw new Error(`${file.name}: that file type is not allowed.`);
   if (file.size > rule.maxBytes) throw new Error(`${file.name} is over ${Math.round(rule.maxBytes / (1024 * 1024))} MB.`);

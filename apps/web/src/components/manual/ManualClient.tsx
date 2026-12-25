@@ -136,7 +136,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       {
         name: "Blog",
         route: "/blog",
-        description: "SEO-optimized long-form article editor with schema markup generation and direct headless CMS publishing.",
+        description: "Write long articles with headings, pictures, cards and questions, see them in your brand's design, and send them for approval.",
         icon: Newspaper,
       },
     ],

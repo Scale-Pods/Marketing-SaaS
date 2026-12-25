@@ -21,7 +21,7 @@ const ROLE_LEVEL: Record<string, "full" | "edit" | "view"> = {
 
 const TEAM_FEATURES = [
   "brand", "intelligence", "competitors", "trends", "trend_alerts", "strategy", "content_factory",
-  "studio", "carousel_studio", "video_studio", "review", "board", "calendar", "publishing",
+  "studio", "carousel_studio", "video_studio", "review", "board", "calendar", "publishing", "blog",
   "analytics", "leads", "team",
 ];
 

@@ -442,6 +442,11 @@ begin
 end;
 $$;
 
+-- Blog fixtures
+insert into public.blog_posts (org_id, brand_id, title, slug) values
+  (isolation_test.id('org_a'), isolation_test.id('brand_a'), 'Org A secret blog', 'org-a-secret'),
+  (isolation_test.id('org_b'), isolation_test.id('brand_b'), 'Org B secret blog', 'org-b-secret');
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -3665,6 +3670,118 @@ begin
   perform isolation_test.record('review_queue', 'replace_content_media', 'a_owner', 'a published post cannot be changed', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
   perform isolation_test.record('review_queue', 'replace_content_media', 'anon', 'cannot execute signed out',
     not has_function_privilege('anon', 'public.replace_content_media(uuid, uuid[])', 'execute'));
+end;
+$$;
+
+-- Blog: who may write, who may approve, and that an approval is for what was read ------------------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_brand uuid := isolation_test.id('brand_a');
+  v_editor uuid := isolation_test.id('c_user'); v_reviewer uuid := isolation_test.id('d_user'); v_admin uuid := isolation_test.id('a_admin');
+  v_ins text := 'insert into public.blog_posts (org_id, brand_id, title, slug, body) values (%L, %L, %L, %L, ''[{"type":"divider"}]'')';
+  v_post uuid; v_post2 uuid; v_asset_b uuid;
+  res record; v_n int; v_ver int; v_status text; v_who uuid;
+begin
+  update public.organizations set plan_id = 'trial', status = 'active' where id = v_a;
+  insert into public.memberships (org_id, user_id, role) values (v_a, v_editor, 'editor'), (v_a, v_reviewer, 'reviewer')
+    on conflict (org_id, user_id) do update set role = excluded.role, status = 'active';
+  delete from public.feature_access where org_id = v_a and user_id in (v_editor, v_reviewer) and feature in ('blog', 'review');
+  -- an earlier section switched this person's notices off
+  delete from public.notification_prefs where org_id = v_a and user_id = v_reviewer;
+
+  -- writing
+  select * into res from isolation_test.try('c_user', format(v_ins, v_a, v_brand, 'Editor post', 'editor-post'));
+  select id into v_post from public.blog_posts where org_id = v_a and slug = 'editor-post' and status = 'draft' and created_by = v_editor and edited_by = v_editor;
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'positive control: an editor can write a post', res.state is null and v_post is not null, coalesce(res.msg, 'not found'));
+  select * into res from isolation_test.try('d_user', format(v_ins, v_a, v_brand, 'Reviewer post', 'reviewer-post'));
+  perform isolation_test.record('blog', 'blog_posts', 'd_user', 'someone with view access cannot write', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format(v_ins, v_a, isolation_test.id('brand_b'), 'Wrong brand', 'wrong-brand'));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'the brand of another workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select id into v_asset_b from public.media_assets where org_id = isolation_test.id('org_b') limit 1;
+  select * into res from isolation_test.try('c_user', format('update public.blog_posts set cover_asset_id = %L where id = %L', v_asset_b, v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'a picture of another workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format(v_ins, v_a, v_brand, 'Same address', 'editor-post'));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'two posts of a brand cannot share an address', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
+
+  -- nobody can set the outcome by hand
+  select * into res from isolation_test.try('c_user', format('update public.blog_posts set status = ''approved'' where id = %L', v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'an editor cannot mark a post approved', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('update public.blog_posts set status = ''approved'', decided_by = %L where id = %L', v_admin, v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'a_owner', 'not even an owner can write the outcome directly', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('update public.blog_posts set status = ''approved'', decided_by = %L where id = %L', v_admin, v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'postgres', 'server code cannot approve a draft nobody sent', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- approving
+  select * into res from isolation_test.try('a_admin', format('select public.decide_blog_post(%L, 1, ''approve'')', v_post));
+  perform isolation_test.record('blog', 'decide_blog_post', 'a_admin', 'a draft cannot be approved before it is sent', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('d_user', format('select public.submit_blog_post(%L)', v_post));
+  perform isolation_test.record('blog', 'submit_blog_post', 'd_user', 'someone with view access cannot send it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.submit_blog_post(%L)', v_post));
+  perform isolation_test.record('blog', 'submit_blog_post', 'b_owner', 'another workspace cannot send it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.submit_blog_post(%L, ''please check'')', v_post));
+  select status into v_status from public.blog_posts where id = v_post;
+  perform isolation_test.record('blog', 'submit_blog_post', 'c_user', 'positive control: the writer sends it', res.state is null and v_status = 'in_review', coalesce(res.msg, v_status));
+  select count(*) into v_n from public.notifications where link = '/blog/' || v_post and type = 'assigned_for_review' and user_id = v_reviewer;
+  perform isolation_test.record('blog', 'notifications', 'postgres', 'the approver is told', v_n = 1, 'rows=' || v_n);
+  select count(*) into v_n from public.notifications where link = '/blog/' || v_post and user_id in (v_editor, isolation_test.id('a_viewer'), isolation_test.id('b_owner'));
+  perform isolation_test.record('blog', 'notifications', 'postgres', 'and nobody who cannot approve', v_n = 0, 'rows=' || v_n);
+  select * into res from isolation_test.try('c_user', format('select public.decide_blog_post(%L, 1, ''approve'')', v_post));
+  perform isolation_test.record('blog', 'decide_blog_post', 'c_user', 'an editor cannot approve', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.decide_blog_post(%L, 1, ''approve'')', v_post));
+  perform isolation_test.record('blog', 'decide_blog_post', 'b_owner', 'another workspace cannot approve', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('d_user', format('select public.decide_blog_post(%L, 7, ''approve'')', v_post));
+  perform isolation_test.record('blog', 'decide_blog_post', 'd_user', 'a version that was not read cannot be approved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('d_user', format('select public.decide_blog_post(%L, 1, ''send_back'')', v_post));
+  perform isolation_test.record('blog', 'decide_blog_post', 'd_user', 'sending back needs a reason', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('d_user', format('select public.decide_blog_post(%L, 1, ''approve'')', v_post));
+  select status, decided_by into v_status, v_who from public.blog_posts where id = v_post;
+  perform isolation_test.record('blog', 'decide_blog_post', 'd_user', 'positive control: a reviewer approves', res.state is null and v_status = 'approved' and v_who = v_reviewer, coalesce(res.msg, v_status));
+  select count(*) into v_n from public.audit_log where org_id = v_a and action = 'blog.approved' and target_id = v_post::text and actor_id = v_reviewer;
+  perform isolation_test.record('blog', 'audit_log', 'postgres', 'the approval is on record', v_n = 1, 'rows=' || v_n);
+
+  -- changing an approved post
+  select * into res from isolation_test.try('c_user', format('update public.blog_posts set excerpt = ''changed later'' where id = %L', v_post));
+  select status, version, decided_by into v_status, v_ver, v_who from public.blog_posts where id = v_post;
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'changing an approved post makes it a draft again', res.state is null and v_status = 'draft' and v_ver = 2 and v_who is null, coalesce(res.msg, v_status || ' v' || v_ver));
+
+  -- the second person: whoever wrote or last changed it cannot approve
+  perform isolation_test.try('a_admin', format(v_ins, v_a, v_brand, 'Admin post', 'admin-post'));
+  select id into v_post2 from public.blog_posts where org_id = v_a and slug = 'admin-post';
+  perform isolation_test.try('a_admin', format('select public.submit_blog_post(%L)', v_post2));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_blog_post(%L, 1, ''approve'')', v_post2));
+  perform isolation_test.record('blog', 'decide_blog_post', 'a_admin', 'the writer cannot approve their own post', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.try('a_admin', format('update public.blog_posts set excerpt = ''admin words'' where id = %L', v_post));
+  perform isolation_test.try('c_user', format('select public.submit_blog_post(%L)', v_post));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_blog_post(%L, 3, ''approve'')', v_post));
+  perform isolation_test.record('blog', 'decide_blog_post', 'a_admin', 'the last person to change it cannot approve it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_blog_post(%L, 3, ''send_back'', ''shorter please'')', v_post));
+  select status into v_status from public.blog_posts where id = v_post;
+  perform isolation_test.record('blog', 'decide_blog_post', 'a_admin', 'but may send it back', res.state is null and v_status = 'sent_back', coalesce(res.msg, v_status));
+  update public.organizations set plan_id = 'starter' where id = v_a;
+  select * into res from isolation_test.try('a_admin', format('select public.decide_blog_post(%L, 1, ''approve'')', v_post2));
+  perform isolation_test.record('blog', 'decide_blog_post', 'a_admin', 'without the two-person rule the writer may approve after sending', res.state is null, coalesce(res.msg, ''));
+  update public.organizations set plan_id = 'trial' where id = v_a;
+
+  -- taking it back, and deleting
+  perform isolation_test.try('c_user', format('select public.submit_blog_post(%L)', v_post));
+  select * into res from isolation_test.try('b_owner', format('select public.withdraw_blog_post(%L)', v_post));
+  perform isolation_test.record('blog', 'withdraw_blog_post', 'b_owner', 'another workspace cannot take it back', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('delete from public.blog_posts where id = %L', v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'a writer cannot delete a post that is waiting for approval', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('c_user', format('select public.withdraw_blog_post(%L)', v_post));
+  select status into v_status from public.blog_posts where id = v_post;
+  perform isolation_test.record('blog', 'withdraw_blog_post', 'c_user', 'positive control: the writer takes it back', res.state is null and v_status = 'draft', coalesce(res.msg, v_status));
+  select * into res from isolation_test.try('c_user', format('delete from public.blog_posts where id = %L', v_post2));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'a writer cannot delete a post by someone else', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('c_user', format('delete from public.blog_posts where id = %L', v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'positive control: a writer deletes their own draft', res.rows_affected = 1, coalesce(res.msg, 'rows=' || res.rows_affected));
+
+  -- a set level beats the role
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_a, v_editor, 'blog', 'view');
+  select * into res from isolation_test.try('c_user', format(v_ins, v_a, v_brand, 'Blocked', 'blocked'));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'an editor set to view for the blog cannot write', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  v_n := isolation_test.count_as('c_user', format('select level from public.my_feature_levels(%L) where feature = ''blog''', v_a));
+  perform isolation_test.record('blog', 'my_feature_levels', 'c_user', 'the blog is listed with its level', v_n = 1, 'level=' || v_n);
 end;
 $$;
 

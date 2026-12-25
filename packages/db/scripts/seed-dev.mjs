@@ -16,7 +16,7 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)/.test(url)) throw new Error("This see
 const db = createClient(url, key, { auth: { persistSession: false } });
 const FEATURES = [
   "brand", "intelligence", "competitors", "trends", "trend_alerts", "strategy", "content_factory", "studio",
-  "carousel_studio", "video_studio", "review", "board", "calendar", "publishing", "analytics", "leads", "team",
+  "carousel_studio", "video_studio", "review", "board", "calendar", "publishing", "blog", "analytics", "leads", "team",
 ];
 const DEV_EMAIL = "dev@scalepods-test.dev";
 const OWNER_EMAIL = "seed-owner@scalepods-test.dev";

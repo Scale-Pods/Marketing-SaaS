@@ -29,6 +29,7 @@ const FEATURE_FOR_KIND: Record<UploadKind, string> = {
   "brand-cover": "brand",
   "brand-asset": "brand",
   "post-image": "studio",
+  "blog-image": "blog",
   "reference-image": "studio",
   "post-video": "studio",
   pdf: "studio",

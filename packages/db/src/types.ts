@@ -292,7 +292,7 @@ export type AiUsage = {
   created_at: string;
 };
 
-export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset";
+export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image";
 export type MediaAsset = {
   id: string;
   /** The file name the person chose, for display only. */
@@ -725,6 +725,41 @@ export type ContentBatch = {
   estimated_credits: number;
   created_by: string | null;
   created_at: string;
+};
+
+export type BlogPostStatus = "draft" | "in_review" | "approved" | "sent_back";
+export type BlogPost = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  title: string;
+  slug: string;
+  category: string;
+  author_name: string;
+  excerpt: string;
+  meta_title: string;
+  meta_description: string;
+  cover_asset_id: string | null;
+  cover_alt: string;
+  /** Plain blocks (packages/shared/src/blog.ts), never HTML. */
+  body: Json;
+  faqs: Json;
+  cta: Json;
+  template: "classic" | "magazine" | "minimal" | "bold";
+  theme: "light" | "dark";
+  status: BlogPostStatus;
+  /** Goes up with every change to the writing; an approval names the version that was read. */
+  version: number;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  submit_note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  created_by: string | null;
+  edited_by: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type ContentItemStatus = "draft" | "ready" | "in_review" | "approved" | "rejected" | "scheduled" | "published" | "archived";
@@ -1581,6 +1616,12 @@ export type Database = {
         Update: Partial<ContentBatch>;
         Relationships: [];
       };
+      blog_posts: {
+        Row: BlogPost;
+        Insert: Partial<BlogPost> & { org_id: string; brand_id: string; title: string; slug: string };
+        Update: Partial<BlogPost>;
+        Relationships: [];
+      };
       content_items: {
         Row: ContentItem;
         Insert: Partial<ContentItem> & { org_id: string; brand_id: string; type: ContentItem["type"] };
@@ -1855,6 +1896,9 @@ export type Database = {
         };
         Returns: string;
       };
+      submit_blog_post: { Args: { p_post: string; p_note?: string | null }; Returns: undefined };
+      withdraw_blog_post: { Args: { p_post: string }; Returns: undefined };
+      decide_blog_post: { Args: { p_post: string; p_version: number; p_decision: string; p_note?: string | null }; Returns: undefined };
       my_role: {
         Args: { p_org: string };
         Returns: OrgRole | null;

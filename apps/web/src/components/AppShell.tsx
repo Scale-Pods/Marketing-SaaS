@@ -66,7 +66,7 @@ export function AppShell({
           onMobileOpen={() => setMobileOpen(true)}
         />
 
-        <main className="flex-1 max-w-[1680px] w-full mx-auto p-4 md:p-8 space-y-8 relative overflow-x-hidden">
+        <main className="flex-1 max-w-[1680px] w-full mx-auto p-4 md:p-8 space-y-8 relative overflow-x-clip">
           {children}
         </main>
       </div>

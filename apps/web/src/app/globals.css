@@ -687,3 +687,31 @@ body::after {
     animation: none;
   }
 }
+
+/* The writing area of the blog editor. The finished design is in the preview; this only has to be clear to write in. */
+.blog-prose {
+  min-height: 360px;
+  padding: 1.25rem 1.5rem 3rem;
+  outline: none;
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.blog-prose p { margin: 0 0 1rem; }
+.blog-prose h2 { margin: 1.75rem 0 0.75rem; font-size: 1.5rem; font-weight: 700; line-height: 1.3; }
+.blog-prose h3 { margin: 1.5rem 0 0.5rem; font-size: 1.15rem; font-weight: 700; }
+.blog-prose ul { margin: 0 0 1rem; padding-left: 1.5rem; list-style: disc; }
+.blog-prose ol { margin: 0 0 1rem; padding-left: 1.5rem; list-style: decimal; }
+.blog-prose li p { margin: 0 0 0.35rem; }
+.blog-prose blockquote { margin: 1.25rem 0; padding-left: 1rem; border-left: 3px solid var(--accent-green); font-style: italic; }
+.blog-prose hr { margin: 1.75rem 0; border: 0; border-top: 1px solid var(--border-subtle); }
+.blog-prose a { color: var(--accent-blue); text-decoration: underline; }
+.blog-prose .ProseMirror-selectednode > * { outline: 2px solid var(--accent-green); }
+.blog-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--text-quaternary);
+  pointer-events: none;
+}
