@@ -1,33 +1,14 @@
 import { z } from "zod";
 import { AppError } from "./errors";
+import { WebsiteError, httpsUrl, readJson, type SitePost, type SiteWriter } from "./website";
 import { UnreachableError, safeRequest, type SafeFetch, type SafeRequest, type SafeResponse } from "./net-guard";
-import { wpPlain, wpText } from "./blog-blocks-wp";
+import { blogToWordPress, wpPlain, wpText, type WpPicture } from "./blog-blocks-wp";
 
 /**
  * Talking to a customer's WordPress through its own REST interface, signed in with an "application password": a separate
  * password the customer makes for us and can take back at any time. Server code only; import as
  * "@growth-os/shared/src/wordpress". Answers come from someone else's server, so each one is checked before it is used.
  */
-
-/** What went wrong, for the caller to act on. The message is written for the customer. */
-export type WpProblem =
-  | "login" // connect it again
-  | "down" // trying later may help
-  | "gone" // the thing itself is no longer there
-  | "refused";
-export class WordPressError extends AppError {
-  constructor(
-    public readonly problem: WpProblem,
-    message: string,
-    /** For the log: the website's own code and status, never its text or our password. */
-    detail?: string,
-    /** The one it clashes with, when something by that name is already there. */
-    readonly existingId?: number,
-  ) {
-    super("PROVIDER_ERROR", message, 502, detail);
-    this.name = "WordPressError";
-  }
-}
 
 export interface WpSite {
   name: string;
@@ -44,24 +25,6 @@ export interface WpLogin {
 const APP_NAME = "Growth OS";
 /** Marks our passwords in the customer's WordPress. Fixed for good: changing it makes us look like another app. */
 const APP_ID = "5b0c7f0e-3c5b-4a9e-9b53-6f1d7a2c8e41";
-
-const https = (v: unknown): string | null => {
-  if (typeof v !== "string") return null;
-  try {
-    const u = new URL(v);
-    return u.protocol === "https:" && !u.username && !u.password ? u.href : null;
-  } catch {
-    return null;
-  }
-};
-
-function json(res: SafeResponse): unknown {
-  try {
-    return JSON.parse(res.body.replace(/^\uFEFF/, ""));
-  } catch {
-    return null;
-  }
-}
 
 /** An address inside the interface. Websites without readable addresses carry the path in ?rest_route= instead. */
 export function wpRoute(apiUrl: string, path: string, query: Record<string, string> = {}): string {
@@ -97,7 +60,7 @@ async function follow(fetch: SafeFetch, address: string): Promise<{ url: string;
     if (!to) return { url, res };
     url = new URL(to, url).href;
   }
-  throw new WordPressError("refused", "The website keeps sending us to another address. Type the address you see in the browser.");
+  throw new WebsiteError("refused", "The website keeps sending us to another address. Type the address you see in the browser.");
 }
 
 /** Find a website's WordPress interface from the address someone typed, and check that we can sign in to it. */
@@ -107,29 +70,29 @@ export async function findWordPress(typed: string, fetch: SafeFetch = safeReques
   try {
     page = await follow(fetch, address);
   } catch (e) {
-    if (e instanceof UnreachableError) throw new WordPressError("down", UNREACHABLE, e.message);
+    if (e instanceof UnreachableError) throw new WebsiteError("down", UNREACHABLE, e.message);
     throw e;
   }
 
-  const announced = https(/<([^>]+)>;\s*rel="https:\/\/api\.w\.org\/"/.exec(page.res.headers.link ?? "")?.[1]);
+  const announced = httpsUrl(/<([^>]+)>;\s*rel="https:\/\/api\.w\.org\/"/.exec(page.res.headers.link ?? "")?.[1]);
   const tries = [...new Set([announced, wpRoute(page.url.split(/[?#]/)[0]!, "wp-json/"), wpRoute(address, "wp-json/")].filter((x): x is string => x !== null))];
   for (const apiUrl of tries) {
     const res = await fetch(apiUrl, { headers: { accept: "application/json" }, maxBytes: 5_000_000 }).catch((e: unknown) => {
       if (e instanceof UnreachableError) return null;
       throw e;
     });
-    const root = res?.status === 200 ? (json(res) as { name?: unknown; url?: unknown; home?: unknown; namespaces?: unknown; authentication?: Record<string, unknown> } | null) : null;
+    const root = res?.status === 200 ? (readJson(res.body) as { name?: unknown; url?: unknown; home?: unknown; namespaces?: unknown; authentication?: Record<string, unknown> } | null) : null;
     if (!root || !Array.isArray(root.namespaces) || !root.namespaces.includes("wp/v2")) continue;
-    const home = https(root.home) ?? https(root.url);
-    const core = https(root.url) ?? home;
-    if (!home || !core) throw new WordPressError("refused", "This WordPress uses an address without https. Switch the website to https first, then connect it.");
+    const home = httpsUrl(root.home) ?? httpsUrl(root.url);
+    const core = httpsUrl(root.url) ?? home;
+    if (!home || !core) throw new WebsiteError("refused", "This WordPress uses an address without https. Switch the website to https first, then connect it.");
     if (!root.authentication?.["application-passwords"]) {
-      throw new WordPressError("refused", "Application passwords are switched off on this WordPress, often by a security plugin. Switch them on there, then try again.");
+      throw new WebsiteError("refused", "Application passwords are switched off on this WordPress, often by a security plugin. Switch them on there, then try again.");
     }
     const name = typeof root.name === "string" ? decode(root.name).trim().slice(0, 200) : "";
     return { name: name || new URL(home).hostname, url: home.replace(/\/+$/, ""), apiUrl, adminUrl: `${core.replace(/\/+$/, "")}/wp-admin/` };
   }
-  throw new WordPressError("refused", "We could not find WordPress at that address. If the website does use it, its hosting or a security plugin may be blocking other apps.", `status ${page.res.status}`);
+  throw new WebsiteError("refused", "We could not find WordPress at that address. If the website does use it, its hosting or a security plugin may be blocking other apps.", `status ${page.res.status}`);
 }
 
 /** The page in the customer's WordPress that makes a password for us. It shows the password there, to copy: never in an address. */
@@ -139,20 +102,20 @@ export const authorizeUrl = (site: Pick<WpSite, "adminUrl">) => `${site.adminUrl
 const NO_LOGIN =
   "WordPress did not accept the login. Check the username and paste the application password again. If both are right, the website's hosting may be removing them: ask it to allow the “Authorization” header.";
 
-function problemOf(res: SafeResponse): WordPressError {
-  const answer = json(res) as { code?: unknown; data?: { term_id?: unknown } } | null;
+function problemOf(res: SafeResponse): WebsiteError {
+  const answer = readJson(res.body) as { code?: unknown; data?: { term_id?: unknown } } | null;
   const code = typeof answer?.code === "string" ? answer.code.slice(0, 80) : "";
   const detail = `status ${res.status}${code ? ` ${code}` : ""}`;
-  if (res.status === 429 || res.status >= 500 || res.status === 408) return new WordPressError("down", "The website did not answer properly. It may be busy or being updated.", detail);
-  if (code === "term_exists" && typeof answer?.data?.term_id === "number") return new WordPressError("refused", "That category is already there.", detail, answer.data.term_id);
+  if (res.status === 429 || res.status >= 500 || res.status === 408) return new WebsiteError("down", "The website did not answer properly. It may be busy or being updated.", detail);
+  if (code === "term_exists" && typeof answer?.data?.term_id === "number") return new WebsiteError("refused", "That category is already there.", detail, answer.data.term_id);
   // "rest_cannot_..." with 401 means the same: a user without the right would get 403.
-  if (res.status === 401) return new WordPressError("login", NO_LOGIN, detail);
-  if (res.status === 404 || res.status === 410) return new WordPressError("gone", "That is no longer on the website.", detail);
-  if (res.status === 413) return new WordPressError("refused", "The website does not accept a picture this large. Use a smaller one, or ask the hosting to raise the upload limit.", detail);
+  if (res.status === 401) return new WebsiteError("login", NO_LOGIN, detail);
+  if (res.status === 404 || res.status === 410) return new WebsiteError("gone", "That is no longer on the website.", detail);
+  if (res.status === 413) return new WebsiteError("refused", "The website does not accept a picture this large. Use a smaller one, or ask the hosting to raise the upload limit.", detail);
   if (res.status === 403) {
-    return new WordPressError("refused", code ? "This WordPress user is not allowed to do that. Connect with an Author, Editor or Administrator." : "The website's hosting or a security plugin blocked us.", detail);
+    return new WebsiteError("refused", code ? "This WordPress user is not allowed to do that. Connect with an Author, Editor or Administrator." : "The website's hosting or a security plugin blocked us.", detail);
   }
-  return new WordPressError("refused", "WordPress did not accept the post.", detail);
+  return new WebsiteError("refused", "WordPress did not accept the post.", detail);
 }
 
 export type WpClient = ReturnType<typeof wordPressClient>;
@@ -193,14 +156,14 @@ export function wordPressClient(login: WpLogin, fetch: SafeFetch = safeRequest) 
         ...(send ? { body: JSON.stringify(send) } : {}),
       });
     } catch (e) {
-      if (e instanceof UnreachableError) throw new WordPressError("down", "The website could not be reached.", e.message);
+      if (e instanceof UnreachableError) throw new WebsiteError("down", "The website could not be reached.", e.message);
       throw e;
     }
     // A redirect would send the text somewhere we did not check. It means the address changed since it was connected.
-    if (res.status >= 300 && res.status < 400) throw new WordPressError("login", "The website's address has changed. Connect it again.", `status ${res.status}`);
+    if (res.status >= 300 && res.status < 400) throw new WebsiteError("login", "The website's address has changed. Connect it again.", `status ${res.status}`);
     if (res.status < 200 || res.status >= 300) throw problemOf(res);
-    const parsed = shape.safeParse(json(res));
-    if (!parsed.success) throw new WordPressError("down", "The website sent an answer we could not read.", `status ${res.status}`);
+    const parsed = shape.safeParse(readJson(res.body));
+    if (!parsed.success) throw new WebsiteError("down", "The website sent an answer we could not read.", `status ${res.status}`);
     return parsed.data;
   }
 
@@ -209,7 +172,7 @@ export function wordPressClient(login: WpLogin, fetch: SafeFetch = safeRequest) 
     async whoAmI(): Promise<{ name: string }> {
       const me = await call(userShape, "wp/v2/users/me", { query: { context: "edit" } });
       if (!["edit_posts", "publish_posts", "upload_files"].every((c) => me.capabilities[c])) {
-        throw new WordPressError("refused", "This WordPress user cannot publish posts. Use an Author, Editor or Administrator.");
+        throw new WebsiteError("refused", "This WordPress user cannot publish posts. Use an Author, Editor or Administrator.");
       }
       return { name: decode(me.name).slice(0, 200) };
     },
@@ -232,8 +195,8 @@ export function wordPressClient(login: WpLogin, fetch: SafeFetch = safeRequest) 
         // the website makes its smaller sizes before it answers
         timeoutMs: 90_000,
       });
-      const url = https(p.source_url);
-      if (!url) throw new WordPressError("refused", "The website gave a picture an address without https.");
+      const url = httpsUrl(p.source_url);
+      if (!url) throw new WebsiteError("refused", "The website gave a picture an address without https.");
       if (file.alt.trim()) await call(z.unknown(), `wp/v2/media/${p.id}`, { method: "POST", json: { alt_text: file.alt.trim() } });
       return { id: p.id, url };
     },
@@ -247,7 +210,7 @@ export function wordPressClient(login: WpLogin, fetch: SafeFetch = safeRequest) 
       try {
         return (await call(categoryShape, "wp/v2/categories", { method: "POST", json: { name: wpPlain(name.trim()) } })).id;
       } catch (e) {
-        if (e instanceof WordPressError && e.problem === "refused") return e.existingId ?? null;
+        if (e instanceof WebsiteError && e.problem === "refused") return e.existingId ?? null;
         throw e;
       }
     },
@@ -277,15 +240,38 @@ export function wordPressClient(login: WpLogin, fetch: SafeFetch = safeRequest) 
           ...(p.live ? { status: "publish" } : {}),
         },
       });
-      if (p.live && res.status !== "publish") throw new WordPressError("refused", "WordPress saved the post but did not make it public. Check it in WordPress.", `state ${res.status.slice(0, 40)}`);
-      if (res.status === "trash") throw new WordPressError("gone", "That post is in the website's bin.");
-      return { url: https(res.link), live: res.status === "publish" };
+      if (p.live && res.status !== "publish") throw new WebsiteError("refused", "WordPress saved the post but did not make it public. Check it in WordPress.", `state ${res.status.slice(0, 40)}`);
+      if (res.status === "trash") throw new WebsiteError("gone", "That post is in the website's bin.");
+      return { url: httpsUrl(res.link), live: res.status === "publish" };
     },
 
     /** Takes our password back on the website itself. */
     async forgetUs(): Promise<void> {
       const own = await call(z.object({ uuid: z.string().uuid() }), "wp/v2/users/me/application-passwords/introspect");
       await call(z.unknown(), `wp/v2/users/me/application-passwords/${own.uuid}`, { method: "DELETE" });
+    },
+  };
+}
+
+/** WordPress in the shape every connected website has. */
+export function wordPressWriter(login: WpLogin, wp: WpClient = wordPressClient(login)): SiteWriter {
+  return {
+    async picturesStillThere(ids) {
+      return wp.picturesStillThere(ids.filter((x): x is number => typeof x === "number"));
+    },
+    addPicture: (file) => wp.addPicture(file),
+    start: (mark, post) => wp.startPost(mark, post.content.title),
+    async write(id, { content: c, slug, picture }: SitePost, live) {
+      const own = (assetId: string) => picture(assetId) as WpPicture | null;
+      return wp.writePost(id, {
+        title: c.title,
+        slug,
+        excerpt: c.excerpt,
+        content: blogToWordPress(c, own),
+        coverId: c.coverAssetId ? (own(c.coverAssetId)?.id ?? null) : null,
+        categoryId: c.category.trim() ? await wp.category(c.category) : null,
+        live,
+      });
     },
   };
 }

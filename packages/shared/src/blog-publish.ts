@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const SITE_KINDS = { wordpress: "WordPress", webflow: "Webflow" } as const;
+export type SiteKind = keyof typeof SITE_KINDS;
+
 /** What a "blog.publish" job is asked to do. The database checks all of it again when the post is sent. */
 export const blogPublishSchema = z
   .object({

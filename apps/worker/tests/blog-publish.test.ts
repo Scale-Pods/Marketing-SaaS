@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { AppError, EMPTY_CTA, type BlogContent } from "@growth-os/shared";
-import { WordPressError, type WpClient, type WpPostFields } from "@growth-os/shared/src/wordpress";
-import { blogPublishHandler, type BlogPublishStore, type ClaimedPublication } from "../src/blog/publish";
+import { WebsiteError, type PictureId, type SitePost, type SiteWriter } from "@growth-os/shared/src/website";
+import sharp from "sharp";
+import { blogPublishHandler, writerFor, type BlogPublishStore, type ClaimedPublication } from "../src/blog/publish";
 import { RetryableJobError, type HandlerContext } from "../src/runner";
 
 const log = { info() {}, warn() {}, error() {} };
@@ -15,9 +16,9 @@ const content: BlogContent = {
 /** A website and our records of it, with a switch to break one step. */
 function setup(over: Partial<ClaimedPublication> = {}) {
   const steps: string[] = [];
-  const saved: { remoteId: string | null; media: Record<string, number> } = { remoteId: over.remoteId ?? null, media: over.media ?? {} };
-  const onSite = new Map<string, WpPostFields | null>(saved.remoteId ? [[saved.remoteId, null]] : []);
-  const library = new Map(Object.values(saved.media).map((n) => [n, `https://s.example/${n}.png`]));
+  const saved: { remoteId: string | null; media: Record<string, PictureId> } = { remoteId: over.remoteId ?? null, media: over.media ?? {} };
+  const onSite = new Map<string, SitePost | null>(saved.remoteId ? [[saved.remoteId, null]] : []);
+  const library = new Map<PictureId, string>(Object.values(saved.media).map((n) => [n, `https://s.example/${n}.png`]));
   let next = 100;
   let fail: { step: string; error: Error } | null = null;
   const step = (name: string) => {
@@ -28,32 +29,29 @@ function setup(over: Partial<ClaimedPublication> = {}) {
     }
     steps.push(name);
   };
-  const wp: WpClient = {
-    whoAmI: async () => ({ name: "x" }),
-    forgetUs: async () => {},
+  const website: SiteWriter = {
     picturesStillThere: async (ids) => new Map(ids.filter((n) => library.has(n)).map((n) => [n, library.get(n)!])),
     async addPicture(f) {
       step(`picture:${f.name}:${f.alt}`);
       library.set(++next, `https://s.example/${next}.png`);
       return { id: next, url: library.get(next)! };
     },
-    category: async () => 7,
-    async startPost(mark) {
+    async start(mark) {
       step(`start:${mark}`);
       onSite.set(String(++next), null);
       return String(next);
     },
-    async writePost(remote, fields) {
-      if (!onSite.has(remote)) throw new WordPressError("gone", "gone");
+    async write(remote, post, live) {
+      if (!onSite.has(remote)) throw new WebsiteError("gone", "gone");
       step(`write:${remote}`);
-      onSite.set(remote, fields);
-      return { url: "https://s.example/launch/", live: fields.live };
+      onSite.set(remote, post);
+      return { url: "https://s.example/launch/", live };
     },
   };
   const store: BlogPublishStore = {
     async claim(_job, version) {
       step(`claim:${version}`);
-      return { id: "pub", orgId: ORG, siteId: SITE, slug: "launch", content, apiUrl: "https://s.example/wp-json/", ...over, remoteId: saved.remoteId, media: { ...saved.media } };
+      return { id: "pub", orgId: ORG, siteId: SITE, slug: "launch", content, date: "2026-12-25T00:00:00.000Z", site: { kind: "wordpress", url: "https://s.example", apiUrl: "https://s.example/wp-json/", settings: {} }, ...over, remoteId: saved.remoteId, media: { ...saved.media } };
     },
     login: async () => ({ login: "maya", secret: "s" }),
     async picture(org, asset) {
@@ -72,13 +70,13 @@ function setup(over: Partial<ClaimedPublication> = {}) {
     },
   };
   const run = (live = true) =>
-    blogPublishHandler({ store, log, client: () => wp })({
+    blogPublishHandler({ store, log, writer: () => website })({
       job: { id: JOB, org_id: ORG, brand_id: null, kind: "blog.publish", status: "running", input_ref: { postId: POST, siteId: SITE, version: 3, live }, created_by: null },
       heartbeat: async () => {},
     } as HandlerContext);
-  return { run, steps, saved, onSite, library, store, breakAt: (s: string, error: Error) => (fail = { step: s, error }) };
+  return { run, website, steps, saved, onSite, library, store, breakAt: (s: string, error: Error) => (fail = { step: s, error }) };
 }
-const down = () => new WordPressError("down", "The website could not be reached.");
+const down = () => new WebsiteError("down", "The website could not be reached.");
 
 async function main() {
   // pictures first, then a hidden draft we remember, then the text, and "published" only at the end
@@ -89,9 +87,9 @@ async function main() {
     assert.deepEqual(res.output, { publicationId: "pub", url: "https://s.example/launch/", live: true });
     assert.equal(res.costCredits, undefined, "it is free");
     const post = t.onSite.get("103")!;
-    assert.equal(post.coverId, 101);
-    assert.equal(post.categoryId, 7);
-    assert.ok(post.content.includes("https://s.example/102.png"));
+    assert.deepEqual([post.slug, post.date, post.content.title], ["launch", "2026-12-25T00:00:00.000Z", "Launch"]);
+    assert.deepEqual(post.picture(PIC), { id: 102, url: "https://s.example/102.png" });
+    assert.equal(post.picture("other"), null);
   }
 
   // sending it again changes the same post and does not send the pictures twice
@@ -133,7 +131,7 @@ async function main() {
   // a login that stopped working is not tried again, and the website is marked
   {
     const t = setup();
-    t.breakAt("start:growth-os-pub", new WordPressError("login", "WordPress did not accept the login."));
+    t.breakAt("start:growth-os-pub", new WebsiteError("login", "WordPress did not accept the login."));
     await assert.rejects(t.run(), (e) => e instanceof AppError && !(e instanceof RetryableJobError) && /connect it again in Channels/.test(e.message));
     assert.ok(t.steps.includes(`reconnect:${SITE}`));
   }
@@ -154,6 +152,30 @@ async function main() {
     noPicture.store.picture = async () => null;
     await assert.rejects(noPicture.run(), /pictures could not be read/);
     assert.equal(noPicture.onSite.size, 0);
+  }
+  // a picture over the website's limit goes there as a smaller JPEG
+  {
+    const t = setup();
+    const noise = await sharp({ create: { width: 700, height: 700, channels: 3, background: "#fff", noise: { type: "gaussian", mean: 128, sigma: 60 } } }).png().toBuffer();
+    const sent: { name: string; type: string; size: number }[] = [];
+    Object.assign(t.website, { maxPictureBytes: Math.round(noise.length / 2) });
+    const add = t.website.addPicture;
+    t.website.addPicture = (f) => (sent.push({ name: f.name, type: f.type, size: f.bytes.length }), add(f));
+    t.store.picture = async () => ({ type: "image/png", bytes: noise });
+    await t.run();
+    assert.ok(sent.every((s) => s.name.endsWith(".jpg") && s.type === "image/jpeg" && s.size <= noise.length / 2), JSON.stringify(sent));
+    Object.assign(t.website, { maxPictureBytes: 100 });
+    t.library.clear();
+    await assert.rejects(t.run(), /too large for that website/);
+  }
+
+  // each kind of website gets its own way of writing; settings that cannot be read stop it
+  {
+    const site = { url: "https://s.example", apiUrl: "https://s.example/wp-json/", settings: {} };
+    assert.equal(writerFor({ ...site, kind: "wordpress" }, { login: "a", secret: "b" }).maxPictureBytes, undefined);
+    assert.throws(() => writerFor({ ...site, kind: "webflow" }, { login: "", secret: "b" }), /settings of that website/);
+    const settings = { siteId: "a".repeat(24), collectionId: "b".repeat(24), collectionSlug: "blog", collectionName: "Blog", fields: { body: "post-body" } };
+    assert.equal(writerFor({ ...site, kind: "webflow", settings }, { login: "", secret: "b" }).maxPictureBytes, 4 * 1024 * 1024);
   }
   console.info("✓ blog publish tests passed");
 }

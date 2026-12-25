@@ -3821,7 +3821,7 @@ begin
     perform isolation_test.record('blog', 'blog_sites', 'a_owner', 'not even an owner can write here directly: ' || left(f, 30), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
   end loop;
   foreach f in array array[
-    'public.blog_site_save(uuid,uuid,uuid,text,text,text,text,text,text,text,text)', 'public.blog_site_login(uuid)', 'public.blog_site_disconnect(uuid,uuid)',
+    'public.blog_site_save(uuid,uuid,uuid,text,text,text,text,text,text,text,text,jsonb)', 'public.blog_site_login(uuid)', 'public.blog_site_disconnect(uuid,uuid)',
     'public.claim_blog_publication(uuid)', 'public.complete_blog_publication(uuid,uuid,text,text,int)'
   ] loop
     perform isolation_test.record('blog', split_part(f, '(', 1), 'authenticated', 'cannot execute, the server can',
@@ -3842,6 +3842,17 @@ begin
   v_other := public.blog_site_save(v_a, v_brand, v_admin, 'wordpress', 'https://a.example', 'Site a', 'https://a.example/wp-json/', 'https://a.example/wp-admin/', 'Maya', 'maya', 'fixture-site-a2');
   select * into v_row from public.blog_site_login(v_site);
   perform isolation_test.record('blog', 'blog_site_save', 'postgres', 'connecting the same website again uses the same row', v_other = v_site and v_row.secret = 'fixture-site-a2');
+
+  -- Webflow: known by its id, so a new domain does not make a second website
+  v_other := public.blog_site_save(v_a, v_brand, v_admin, 'webflow', 'https://w.webflow.io', 'W', 'https://api.webflow.com/v2/', 'https://webflow.com/design/w', '', '', 'fixture-webflow', '{"siteId":"s1","collectionId":"c1"}');
+  v_pub := public.blog_site_save(v_a, v_brand, v_admin, 'webflow', 'https://w.example', 'W', 'https://api.webflow.com/v2/', 'https://webflow.com/design/w', '', '', 'fixture-webflow', '{"siteId":"s1","collectionId":"c2"}');
+  perform isolation_test.record('blog', 'blog_site_save', 'postgres', 'a Webflow site with a new address keeps its row', v_other = v_pub
+    and exists (select 1 from public.blog_sites where id = v_other and url = 'https://w.example' and settings ->> 'collectionId' = 'c2'));
+  select * into res from isolation_test.try('postgres', format('select public.blog_site_save(%L, %L, null, ''webflow'', ''https://v.example'', ''V'', ''https://api.webflow.com/v2/'', ''https://webflow.com/'', '''', '''', ''s'')', v_a, v_brand));
+  perform isolation_test.record('blog', 'blog_site_save', 'postgres', 'a Webflow site without its collection is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.blog_site_save(%L, %L, null, ''wordpress'', ''https://v.example'', ''V'', ''https://v.example/'', ''https://v.example/'', '''', '''', ''s'')', v_a, v_brand));
+  perform isolation_test.record('blog', 'blog_site_save', 'postgres', 'WordPress still needs a login name', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  delete from public.blog_sites where id = v_other;
 
   -- sending
   update public.organizations set status = 'active' where id = v_a;

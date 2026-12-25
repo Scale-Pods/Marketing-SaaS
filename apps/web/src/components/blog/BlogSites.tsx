@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, ExternalLink, Globe, Plus, RotateCw, Trash2 } from "lucide-react";
+import { SITE_KINDS, type SiteKind } from "@growth-os/shared";
 import type { BlogSite } from "@growth-os/db";
 import { connectSiteAction, disconnectSiteAction, findSiteAction } from "@/app/blog/site-actions";
 import { Badge } from "@/components/ui/Badge";
@@ -11,8 +12,9 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { BrandChoice, ConnectWebflow } from "./ConnectWebflow";
 
-type Site = Pick<BlogSite, "id" | "brand_id" | "name" | "url" | "account_name" | "status">;
+type Site = Pick<BlogSite, "id" | "brand_id" | "kind" | "name" | "url" | "account_name" | "status">;
 interface BlogSitesProps {
   sites: Site[];
   brands: { id: string; name: string }[];
@@ -25,13 +27,14 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [connecting, setConnecting] = useState<{ brandId: string; address: string } | null>(null);
+  const [connecting, setConnecting] = useState<{ kind: SiteKind; brandId: string; address: string } | null>(null);
   const [leaving, setLeaving] = useState<Site | null>(null);
   const section = useRef<HTMLElement>(null);
   // The page arrives in pieces, so the browser has looked for "#websites" before it was there.
   useEffect(() => {
     if (window.location.hash === "#websites") section.current?.scrollIntoView();
   }, []);
+  const Connect = connecting?.kind === "webflow" ? ConnectWebflow : ConnectWordPress;
   const shown = sites.filter((s) => s.status !== "disconnected");
 
   const disconnect = (site: Site) =>
@@ -39,7 +42,8 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
       const res = await disconnectSiteAction({ siteId: site.id });
       setLeaving(null);
       if (!res.ok) return notify(res.error.message, "error");
-      notify(res.data.revoked ? "Disconnected. The password was removed from WordPress too." : "Disconnected. You can also remove the “Growth OS” password in WordPress, under Users, Profile.", "success");
+      const rest = site.kind === "webflow" ? "You can also delete the token in Webflow, in the site settings under Apps & integrations." : "You can also remove the “Growth OS” password in WordPress, under Users, Profile.";
+      notify(res.data.revoked ? "Disconnected. The password was removed from WordPress too." : `Disconnected. ${rest}`, "success");
       router.refresh();
     });
 
@@ -51,14 +55,18 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
           <p className="text-xs text-muted-foreground">Approved blog posts can be published here with one click.</p>
         </div>
         {canManage && brands.length > 0 && (
-          <Button type="button" onClick={() => setConnecting({ brandId: activeBrandId ?? brands[0]!.id, address: "" })} className="min-h-[40px] !px-3.5 text-xs">
-            <Plus className="h-4 w-4" />Connect WordPress
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {(["wordpress", "webflow"] as const).map((kind) => (
+              <Button key={kind} type="button" onClick={() => setConnecting({ kind, brandId: activeBrandId ?? brands[0]!.id, address: "" })} className="min-h-[40px] !px-3.5 text-xs">
+                <Plus className="h-4 w-4" />Connect {SITE_KINDS[kind]}
+              </Button>
+            ))}
+          </div>
         )}
       </div>
 
       {shown.length === 0 ? (
-        <EmptyState icon={<Globe className="h-6 w-6" />} title="No website connected yet" hint={canManage ? "Connect a WordPress website to publish blog posts there." : "An owner or admin can connect a WordPress website."} />
+        <EmptyState icon={<Globe className="h-6 w-6" />} title="No website connected yet" hint={canManage ? "Connect your WordPress or Webflow website to publish blog posts there." : "An owner or admin can connect a WordPress or Webflow website."} />
       ) : (
         <ul className="divide-y divide-border/40">
           {shown.map((s) => (
@@ -67,15 +75,15 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
                 <p className="truncate text-sm font-semibold text-foreground">{s.name}</p>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                   <a href={s.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">{s.url.replace("https://", "")}</a>
-                  {" · WordPress"}
-                  {s.account_name && ` · posts as ${s.account_name}`}
+                  {` · ${SITE_KINDS[s.kind]}`}
+                  {s.account_name && ` · ${s.kind === "webflow" ? "posts go to" : "posts as"} ${s.account_name}`}
                   {brands.length > 1 && ` · ${brands.find((b) => b.id === s.brand_id)?.name ?? "another brand"}`}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2.5">
                 <Badge tone={s.status === "active" ? "green" : "orange"}>{s.status === "active" ? "Connected" : "Needs reconnect"}</Badge>
                 {canManage && s.status === "needs_reconnect" && (
-                  <Button type="button" onClick={() => setConnecting({ brandId: s.brand_id, address: s.url })} className="min-h-[36px] !px-3 text-xs"><RotateCw className="h-3.5 w-3.5" />Reconnect</Button>
+                  <Button type="button" onClick={() => setConnecting({ kind: s.kind, brandId: s.brand_id, address: s.url })} className="min-h-[36px] !px-3 text-xs"><RotateCw className="h-3.5 w-3.5" />Reconnect</Button>
                 )}
                 {canManage && (
                   <button type="button" onClick={() => setLeaving(s)} aria-label={`Disconnect ${s.name}`} className="rounded-lg p-2 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
@@ -87,7 +95,7 @@ export function BlogSites({ sites, brands, activeBrandId, canManage }: BlogSites
       )}
 
       {connecting && (
-        <ConnectWordPress
+        <Connect
           start={connecting}
           brands={brands}
           onClose={() => setConnecting(null)}
@@ -147,14 +155,7 @@ function ConnectWordPress({ start, brands, onClose, onDone }: { start: { brandId
             find();
           }}
         >
-          {brands.length > 1 && (
-            <label className="block space-y-1.5">
-              <span className="label">Brand</span>
-              <select className="input !text-sm" value={brandId} onChange={(e) => setBrandId(e.target.value)}>
-                {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </label>
-          )}
+          <BrandChoice brands={brands} value={brandId} onChange={setBrandId} />
           <label className="block space-y-1.5">
             <span className="label">Website address</span>
             <input className="input !text-sm" inputMode="url" autoCapitalize="none" maxLength={500} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="example.com" />

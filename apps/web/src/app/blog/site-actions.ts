@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, blogPublishSchema } from "@growth-os/shared";
+import { AppError, blogPublishSchema, guessWebflowMapping, webflowId, webflowMappingProblem, webflowMappingSchema, webflowOwnFields, webflowSettingsSchema, type SiteKind } from "@growth-os/shared";
+import { WEBFLOW_API, webflowClient } from "@growth-os/shared/src/webflow";
 import { authorizeUrl, findWordPress, wordPressClient } from "@growth-os/shared/src/wordpress";
+import type { Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { audit } from "@/lib/api/audit";
 import { createJob } from "@/lib/api/jobs";
@@ -31,6 +33,37 @@ async function assertBrand(ctx: OrgContext, brandId: string) {
   if (!data) throw new AppError("NOT_FOUND", "That brand was not found.", 404);
 }
 
+async function saveSite(
+  ctx: OrgContext,
+  brandId: string,
+  kind: SiteKind,
+  site: { url: string; name: string; apiUrl: string; adminUrl: string },
+  account: { accountName: string; login: string; secret: string },
+  settings: Json = {},
+) {
+  const { data: siteId, error } = await createAdminClient().rpc("blog_site_save", {
+    p_org: ctx.orgId,
+    p_brand: brandId,
+    p_user: ctx.user.id,
+    p_kind: kind,
+    p_url: site.url,
+    p_name: site.name,
+    p_api_url: site.apiUrl,
+    p_admin_url: site.adminUrl,
+    p_account_name: account.accountName,
+    p_login: account.login,
+    p_secret: account.secret,
+    p_settings: settings,
+  });
+  if (error || !siteId) {
+    ctx.log.error("could not save website", { error: error?.message });
+    throw new AppError("INTERNAL_ERROR", "The website could not be saved. Please try again.", 500);
+  }
+  await audit({ userId: ctx.user.id, orgId: ctx.orgId }, "blog_site.connected", { type: "blog_site", id: siteId }, { kind, website: site.url });
+  revalidatePath("/settings/channels");
+}
+
+// ---- WordPress ----
 /** Step one: is there a WordPress at this address, and where does its owner make a password for us? */
 export const findSiteAction = withOrgAction({ feature: "blog", level: "full", input: z.object({ address }).strict() }, async (ctx, i) => {
   assertManager(ctx);
@@ -46,38 +79,64 @@ export const connectSiteAction = withOrgAction(
     await assertBrand(ctx, i.brandId);
     const site = await findWordPress(i.address);
     const me = await wordPressClient({ apiUrl: site.apiUrl, login: i.login, secret: i.password }).whoAmI();
-    const { data: siteId, error } = await createAdminClient().rpc("blog_site_save", {
-      p_org: ctx.orgId,
-      p_brand: i.brandId,
-      p_user: ctx.user.id,
-      p_kind: "wordpress",
-      p_url: site.url,
-      p_name: site.name,
-      p_api_url: site.apiUrl,
-      p_admin_url: site.adminUrl,
-      p_account_name: me.name,
-      p_login: i.login,
-      p_secret: i.password,
-    });
-    if (error || !siteId) {
-      ctx.log.error("could not save website", { error: error?.message });
-      throw new AppError("INTERNAL_ERROR", "The website could not be saved. Please try again.", 500);
-    }
-    await audit({ userId: ctx.user.id, orgId: ctx.orgId }, "blog_site.connected", { type: "blog_site", id: siteId }, { kind: "wordpress", website: site.url });
-    revalidatePath("/settings/channels");
+    await saveSite(ctx, i.brandId, "wordpress", site, { accountName: me.name, login: i.login, secret: i.password });
     return { name: site.name };
   },
 );
 
+// ---- Webflow ----
+const key = z.string().trim().min(1).max(300);
+const webflowFieldsInput = z.object({ key, collectionId: webflowId }).strict();
+const connectWebflowInput = z.object({ brandId: uuid, key, collectionId: webflowId, fields: webflowMappingSchema }).strict();
+const BLOG_LIKE = /blog|post|article|news|insight/i;
+
+function openWebflow(token: string) {
+  if (!/^[A-Za-z0-9._-]{20,}$/.test(token)) throw new AppError("VALIDATION_ERROR", "That does not look like a token from Webflow. Copy the whole token and paste it again.", 400);
+  return webflowClient(token);
+}
+
+/** Step one: which site does this key open, and which of its lists could hold blog posts? */
+export const webflowSiteAction = withOrgAction({ feature: "blog", level: "full", input: z.object({ key }).strict() }, async (ctx, i) => {
+  assertManager(ctx);
+  const webflow = openWebflow(i.key);
+  const site = await webflow.site();
+  const collections = await webflow.collections(site.id);
+  if (collections.length === 0) throw new AppError("VALIDATION_ERROR", "This Webflow site has no CMS collection yet. Add one for blog posts in Webflow first.", 400);
+  return { name: site.name, url: site.url, collections: collections.map((c) => ({ id: c.id, name: c.name })), suggested: collections.find((c) => BLOG_LIKE.test(c.name) || BLOG_LIKE.test(c.slug))?.id ?? null };
+});
+
+/** Step two: the fields of that list, with a proposal for what goes where. */
+export const webflowFieldsAction = withOrgAction({ feature: "blog", level: "full", input: webflowFieldsInput }, async (ctx, i) => {
+  assertManager(ctx);
+  const fields = webflowOwnFields(await openWebflow(i.key).fields(i.collectionId)).map(({ slug, name, type, required }) => ({ slug, name, type, required }));
+  return { fields, mapping: guessWebflowMapping(fields) };
+});
+
+/** Step three: everything is looked up and checked again here, then kept. */
+export const connectWebflowAction = withOrgAction({ feature: "blog", level: "full", input: connectWebflowInput }, async (ctx, i) => {
+  assertManager(ctx);
+  await assertBrand(ctx, i.brandId);
+  const webflow = openWebflow(i.key);
+  const site = await webflow.site();
+  const collection = (await webflow.collections(site.id)).find((c) => c.id === i.collectionId);
+  if (!collection) throw new AppError("NOT_FOUND", "That collection is not in this Webflow site.", 404);
+  const problem = webflowMappingProblem(await webflow.fields(collection.id), i.fields);
+  if (problem) throw new AppError("VALIDATION_ERROR", problem, 400);
+  const settings = webflowSettingsSchema.parse({ siteId: site.id, collectionId: collection.id, collectionSlug: collection.slug, collectionName: collection.name.slice(0, 200), fields: i.fields });
+  await saveSite(ctx, i.brandId, "webflow", { ...site, apiUrl: WEBFLOW_API }, { accountName: collection.name.slice(0, 200), login: "", secret: i.key }, settings as Json);
+  return { name: site.name };
+});
+
 export const disconnectSiteAction = withOrgAction({ feature: "blog", level: "full", input: z.object({ siteId: uuid }).strict() }, async (ctx, i) => {
   assertManager(ctx);
-  const { data: site } = await ctx.supabase.from("blog_sites").select("id, url, api_url").eq("id", i.siteId).eq("org_id", ctx.orgId).maybeSingle();
+  const { data: site } = await ctx.supabase.from("blog_sites").select("id, kind, url, api_url").eq("id", i.siteId).eq("org_id", ctx.orgId).maybeSingle();
   if (!site) throw new AppError("NOT_FOUND", "That website was not found in this workspace.", 404);
   const admin = createAdminClient();
 
   // Best effort: the website may be down or the password already gone. Our own copy is deleted either way.
+  // A Webflow key can only be deleted in Webflow itself.
   let revoked = false;
-  const { data: login } = await admin.rpc("blog_site_login", { p_site: site.id });
+  const { data: login } = site.kind === "wordpress" ? await admin.rpc("blog_site_login", { p_site: site.id }) : { data: null };
   if (login?.[0]) {
     try {
       await wordPressClient({ apiUrl: site.api_url, ...login[0] }).forgetUs();

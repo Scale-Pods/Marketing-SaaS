@@ -14,7 +14,7 @@ export default async function ChannelsPage() {
 
   const [{ data: accountsData }, { data: sites, error: sitesError }] = await Promise.all([
     supabase.from("social_accounts").select("*").eq("org_id", org.id).order("created_at", { ascending: true }),
-    supabase.from("blog_sites").select("id, brand_id, name, url, account_name, status").eq("org_id", org.id).order("created_at", { ascending: true }),
+    supabase.from("blog_sites").select("id, brand_id, kind, name, url, account_name, status").eq("org_id", org.id).order("created_at", { ascending: true }),
   ]);
   if (sitesError) throw new Error("The connected websites could not be loaded.");
 

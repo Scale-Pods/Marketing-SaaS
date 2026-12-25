@@ -31,3 +31,7 @@ The build plan left the Blog out of the first version, because the internal tool
 - Everything that talks to an address typed by a customer goes through `packages/shared/src/net-guard.ts`. It refuses private addresses at the moment of connecting.
 - The database decides what may leave (`claim_blog_publication`): an approved post, in the approved version, to a website of the same brand, one job at a time.
 - WordPress itself has no place for the search title and description (SEO plugins add their own), so those are not sent.
+- Webflow (step 4): connected with a site token the customer makes and pastes in. The customer chooses the collection and which field gets which part of a post (`packages/shared/src/webflow-fields.ts` proposes it from the names); this is stored in `blog_sites.settings`. A token that opens several sites is refused.
+- Every kind of website fills in the same shape (`SiteWriter` in `packages/shared/src/website.ts`), so the order of sending, retries and the approval rules exist once. The next kind (Shopify, a custom website) needs only that.
+- An unfinished Webflow draft carries our mark as its web address, which Webflow can look up exactly. Webflow's rich text knows no boxes, dividing lines or opening lists: those become headings with text.
+- `packages/shared/tests/fake-webflow.ts` keeps to Webflow's published rules for free tests. Its requests were compared with the official specification (github.com/webflow/openapi-spec).

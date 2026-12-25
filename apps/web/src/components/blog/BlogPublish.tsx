@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ExternalLink, Send } from "lucide-react";
+import { SITE_KINDS, type SiteKind } from "@growth-os/shared";
 import { JobProgress } from "@/components/JobProgress";
 import { publishBlogAction } from "@/app/blog/site-actions";
 import { Button } from "@/components/ui/Button";
@@ -15,6 +16,7 @@ import { useJob } from "@/lib/use-job";
 /** A connected website and what is there of this post. */
 export interface PostSite {
   id: string;
+  kind: SiteKind;
   name: string;
   url: string;
   needsReconnect: boolean;
@@ -43,6 +45,7 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
   const { job, finished } = useJob(jobId);
   const site = sites.find((s) => s.id === siteId) ?? null;
   const there = site?.published ?? null;
+  const system = site ? SITE_KINDS[site.kind] : "";
   const result = job?.status === "done" ? (job.output_ref as { url: string | null; live: boolean } | null) : null;
 
   // The page behind this window lists where the post is.
@@ -71,7 +74,7 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
   const goLive = isPublic || live;
   const choices = [
     { live: true, name: "Publish now", hint: "Everyone can read it right away" },
-    { live: false, name: there ? "Update the draft" : "Send as a draft", hint: "Look at it in WordPress first, and publish it there yourself" },
+    { live: false, name: there ? "Update the draft" : "Send as a draft", hint: `Look at it in ${system} first, and publish it there yourself` },
   ];
 
   return (
@@ -79,18 +82,18 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
       {!site ? (
         <EmptyState
           title="No website is connected to this brand"
-          hint={canConnect ? "Connect a WordPress website once, then publish with one click." : "Ask an owner or admin to connect a WordPress website in Channels."}
+          hint={canConnect ? "Connect your WordPress or Webflow website once, then publish with one click." : "Ask an owner or admin to connect your WordPress or Webflow website in Channels."}
           action={canConnect ? <Link href="/settings/channels#websites" className={`btn-primary inline-flex items-center rounded-xl px-4 ${button}`}>Connect a website</Link> : undefined}
         />
       ) : jobId ? (
         <div className="space-y-4">
           <JobProgress jobId={jobId} label={site.name} onRetry={() => setJobId(null)} />
-          {result && <p className="text-sm text-foreground">{result.live ? "Your post is on the website." : "It is a draft in WordPress. Check it there and publish it when you are ready."}</p>}
+          {result && <p className="text-sm text-foreground">{result.live ? "Your post is on the website." : `It is a draft in ${system}. Check it there and publish it when you are ready.`}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             {result && there && (
               <>
                 {result.live && result.url && <a href={result.url} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />See it</a>}
-                <a href={there.editUrl} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />Open in WordPress</a>
+                <a href={there.editUrl} target="_blank" rel="noopener noreferrer" className={link}><ExternalLink className="h-4 w-4" />Open in {system}</a>
               </>
             )}
             <Button type="button" onClick={onClose} className={button}>{finished ? "Done" : "Close"}</Button>
@@ -128,14 +131,14 @@ export function BlogPublish({ open, postId, version, sites, canConnect, onClose 
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
-                The post takes the look of your website: its fonts, colours and layout. {there && <strong className="text-foreground">Changes made to this post in WordPress are replaced.</strong>}
+                The post takes the look of your website: its fonts, colours and layout. {there && <strong className="text-foreground">Changes made to this post in {system} are replaced.</strong>}
               </p>
             </>
           )}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" disabled={isPending} onClick={onClose} className={button}>Cancel</Button>
-            <Button type="button" loading={isPending} disabled={site.needsReconnect} onClick={publish} className={button}><Send className="h-4 w-4" />{isPublic ? "Update the post" : live ? "Publish now" : "Send to WordPress"}</Button>
+            <Button type="button" loading={isPending} disabled={site.needsReconnect} onClick={publish} className={button}><Send className="h-4 w-4" />{isPublic ? "Update the post" : live ? "Publish now" : `Send to ${system}`}</Button>
           </div>
         </div>
       )}

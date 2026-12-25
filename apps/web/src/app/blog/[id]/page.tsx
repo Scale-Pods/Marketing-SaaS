@@ -35,7 +35,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ id: s
       supabase.rpc("my_review_access", { p_org: org.id }),
       supabase.rpc("can_self_approve", { p_org: org.id }),
       people.length ? supabase.from("profiles").select("id, full_name, email").in("id", people) : Promise.resolve({ data: [] as { id: string; full_name: string | null; email: string | null }[] }),
-      supabase.from("blog_sites").select("id, name, url, admin_url, status").eq("org_id", org.id).eq("brand_id", row.brand_id).neq("status", "disconnected").order("created_at"),
+      supabase.from("blog_sites").select("id, kind, name, url, admin_url, status").eq("org_id", org.id).eq("brand_id", row.brand_id).neq("status", "disconnected").order("created_at"),
       supabase.from("blog_publications").select("site_id, remote_id, remote_url, remote_status, version").eq("org_id", org.id).eq("post_id", row.id).not("version", "is", null),
     ]);
     // Without these the page would offer to publish something that is already there.
@@ -44,10 +44,11 @@ export default async function BlogPostPage({ params }: { params: Promise<{ id: s
       const p = (publicationsRes.data ?? []).find((x) => x.site_id === s.id);
       return {
         id: s.id,
+        kind: s.kind,
         name: s.name,
         url: s.url,
         needsReconnect: s.status === "needs_reconnect",
-        published: p?.version && p.remote_status ? { version: p.version, status: p.remote_status, url: p.remote_url, editUrl: `${s.admin_url}post.php?post=${encodeURIComponent(p.remote_id ?? "")}&action=edit` } : null,
+        published: p?.version && p.remote_status ? { version: p.version, status: p.remote_status, url: p.remote_url, editUrl: s.kind === "wordpress" ? `${s.admin_url}post.php?post=${encodeURIComponent(p.remote_id ?? "")}&action=edit` : s.admin_url } : null,
       };
     });
     const nameOf = (uid: string | null) => {

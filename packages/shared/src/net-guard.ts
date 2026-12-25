@@ -37,7 +37,7 @@ export function isPrivateAddress(ip: string): boolean {
 }
 
 export interface SafeRequest {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   headers?: Record<string, string>;
   body?: Buffer | string;
   timeoutMs?: number;

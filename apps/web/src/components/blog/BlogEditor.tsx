@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Circle, Download, Eye, Globe, ImagePlus, Loader2, Plus, Send, Trash2, Undo2, X } from "lucide-react";
-import { BLOG_TEMPLATES, UPLOAD_RULES, blogChecks, blogWordCount, readingMinutes, slugify, type BlogBrand, type BlogContent, type BlogFaq } from "@growth-os/shared";
+import { BLOG_TEMPLATES, SITE_KINDS, UPLOAD_RULES, blogChecks, blogWordCount, readingMinutes, slugify, type BlogBrand, type BlogContent, type BlogFaq } from "@growth-os/shared";
 import type { BlogPostStatus } from "@growth-os/db";
 import { blogImageUrlsAction, decideBlogAction, saveBlogAction, submitBlogAction, withdrawBlogAction } from "@/app/blog/actions";
 import { uploadBlogImage } from "@/lib/client/upload";
@@ -250,7 +250,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
       {sites.some((s) => s.published) && (
         <ul aria-label="On your websites" className="panel space-y-1.5 !p-4 text-sm text-foreground">
           {sites.map(
-            ({ id, name, published: p }) =>
+            ({ id, kind, name, published: p }) =>
               p && (
                 <li key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Globe aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -259,7 +259,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
                     {saved && p.version < saved.version && <span className="text-[var(--accent-orange)]"> · an older version{status === "approved" ? ": publish it again to update it" : ""}</span>}
                   </span>
                   {p.status === "live" && p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">See it</a>}
-                  <a href={p.editUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">Open in WordPress</a>
+                  <a href={p.editUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">Open in {SITE_KINDS[kind]}</a>
                 </li>
               ),
           )}

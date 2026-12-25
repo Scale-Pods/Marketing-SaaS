@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AppError, blogBodySchema, blogCtaSchema, blogFaqsSchema, blogPublishSchema, EMPTY_CTA, type BlogContent } from "@growth-os/shared";
-import { blogToWordPress, type WpPicture } from "@growth-os/shared/src/blog-blocks-wp";
-import { WordPressError, wordPressClient, type WpClient } from "@growth-os/shared/src/wordpress";
+import sharp from "sharp";
+import { AppError, blogBodySchema, blogCtaSchema, blogFaqsSchema, blogPublishSchema, webflowSettingsSchema, EMPTY_CTA, type BlogContent, type SiteKind } from "@growth-os/shared";
+import { webflowWriter } from "@growth-os/shared/src/webflow";
+import { WebsiteError, type PictureId, type SitePicture, type SitePost, type SiteWriter } from "@growth-os/shared/src/website";
+import { wordPressWriter } from "@growth-os/shared/src/wordpress";
 import { RetryableJobError, type Handler, type Logger } from "../runner";
 import type { ObjectStore } from "../r2";
 
@@ -11,11 +13,19 @@ export interface ClaimedPublication {
   siteId: string;
   slug: string;
   content: BlogContent;
-  apiUrl: string;
+  /** ISO time this post was first sent there. */
+  date: string;
+  site: ConnectedSite;
   /** The post's id on the website, when it is already there. */
   remoteId: string | null;
   /** Upload id -> the id of that picture in the website's library. */
-  media: Record<string, number>;
+  media: Record<string, PictureId>;
+}
+export interface ConnectedSite {
+  kind: SiteKind;
+  url: string;
+  apiUrl: string;
+  settings: unknown;
 }
 interface PictureFile {
   type: string;
@@ -29,7 +39,7 @@ export interface BlogPublishStore {
   /** Null when the picture is not in this workspace. */
   picture(orgId: string, assetId: string): Promise<PictureFile | null>;
   /** Written right after the website confirmed each step, so a retry goes on from there. */
-  remember(jobId: string, publicationId: string, patch: { remoteId?: string | null; media?: Record<string, number> }): Promise<void>;
+  remember(jobId: string, publicationId: string, patch: { remoteId?: string | null; media?: Record<string, PictureId> }): Promise<void>;
   complete(jobId: string, publicationId: string, r: { url: string | null; live: boolean; version: number }): Promise<void>;
   needsReconnect(siteId: string): Promise<void>;
 }
@@ -39,11 +49,28 @@ const NAMES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg",
 interface BlogPublishDeps {
   store: BlogPublishStore;
   log: Logger;
-  client?: (login: { apiUrl: string; login: string; secret: string }) => WpClient;
+  writer?: (site: ConnectedSite, login: { login: string; secret: string }) => SiteWriter;
+}
+
+export function writerFor(site: ConnectedSite, login: { login: string; secret: string }): SiteWriter {
+  if (site.kind === "wordpress") return wordPressWriter({ apiUrl: site.apiUrl, ...login });
+  const settings = webflowSettingsSchema.safeParse(site.settings);
+  if (!settings.success) throw new AppError("VALIDATION_ERROR", "The settings of that website could not be read. Connect it again in Channels.", 400);
+  return webflowWriter(login.secret, site.url, settings.data);
+}
+
+/** Some websites limit how large a picture may be. A JPEG of the same picture is much smaller; the original stays as it is. */
+async function fit(file: PictureFile, limit: number | undefined): Promise<PictureFile> {
+  if (!limit || file.bytes.length <= limit) return file;
+  for (const quality of [88, 75, 60]) {
+    const bytes = await sharp(file.bytes).rotate().flatten({ background: "#ffffff" }).jpeg({ quality, mozjpeg: true }).toBuffer();
+    if (bytes.length <= limit) return { type: "image/jpeg", bytes };
+  }
+  throw new AppError("VALIDATION_ERROR", "One of the pictures is too large for that website. Use a smaller one.", 400);
 }
 
 /**
- * blog.publish: sends an approved post to a connected WordPress website. Free: no AI is involved.
+ * blog.publish: sends an approved post to a connected website. Free: no AI is involved.
  * Order matters: pictures, then an empty hidden draft whose id is stored, then the text, and only then "published" here.
  */
 export function blogPublishHandler(d: BlogPublishDeps): Handler {
@@ -55,15 +82,15 @@ export function blogPublishHandler(d: BlogPublishDeps): Handler {
     const ids = { org_id: job.org_id, job_id: job.id, publication_id: pub.id, site_id: pub.siteId };
     const login = await d.store.login(pub.siteId);
     if (!login) throw new AppError("PROVIDER_ERROR", "That website has to be connected again first. An owner or admin can do it in Channels.", 502);
-    const wp = (d.client ?? wordPressClient)({ apiUrl: pub.apiUrl, ...login });
+    const website = (d.writer ?? writerFor)(pub.site, login);
 
     try {
       const { content } = pub;
       await heartbeat({ percent: 10, label: "Sending the pictures" });
       const used = [...new Set([content.coverAssetId, ...content.body.map((b) => (b.type === "image" ? b.assetId : null))])].filter((x): x is string => x !== null);
-      const there = await wp.picturesStillThere(used.flatMap((a) => (pub.media[a] ? [pub.media[a]!] : [])));
+      const there = await website.picturesStillThere(used.flatMap((a) => (pub.media[a] ? [pub.media[a]!] : [])));
       const media = { ...pub.media };
-      const pictures = new Map<string, WpPicture>();
+      const pictures = new Map<string, SitePicture>();
       let n = 0;
       for (const assetId of used) {
         n++;
@@ -73,13 +100,13 @@ export function blogPublishHandler(d: BlogPublishDeps): Handler {
           pictures.set(assetId, { id: known, url });
           continue;
         }
-        const file = await d.store.picture(job.org_id, assetId);
-        const ext = file && NAMES[file.type];
+        const stored = await d.store.picture(job.org_id, assetId);
         // A post with a hole in it is worse than no post.
-        if (!file || !ext) throw new AppError("NOT_FOUND", "One of the pictures could not be read, so nothing was published. Open the post and check its pictures.", 404);
+        if (!stored || !NAMES[stored.type]) throw new AppError("NOT_FOUND", "One of the pictures could not be read, so nothing was published. Open the post and check its pictures.", 404);
+        const file = await fit(stored, website.maxPictureBytes);
         const inText = content.body.find((b) => b.type === "image" && b.assetId === assetId);
         const alt = assetId === content.coverAssetId ? content.coverAlt : inText?.type === "image" ? inText.alt : "";
-        const sent = await wp.addPicture({ name: `${pub.slug}-${n}.${ext}`, type: file.type, bytes: file.bytes, alt });
+        const sent = await website.addPicture({ name: `${pub.slug.slice(0, 60)}-${n}.${NAMES[file.type]}`, type: file.type, bytes: file.bytes, alt });
         media[assetId] = sent.id;
         pictures.set(assetId, sent);
         await d.store.remember(job.id, pub.id, { media });
@@ -87,34 +114,26 @@ export function blogPublishHandler(d: BlogPublishDeps): Handler {
       }
 
       await heartbeat({ percent: 75, label: "Writing the post" });
-      const fields = {
-        title: content.title,
-        slug: pub.slug,
-        excerpt: content.excerpt,
-        content: blogToWordPress(content, (a) => pictures.get(a) ?? null),
-        coverId: content.coverAssetId ? (pictures.get(content.coverAssetId)?.id ?? null) : null,
-        categoryId: content.category.trim() ? await wp.category(content.category) : null,
-        live,
-      };
+      const post: SitePost = { content, slug: pub.slug, date: pub.date, picture: (a) => pictures.get(a) ?? null };
       const start = async () => {
-        const id = await wp.startPost(`growth-os-${pub.id}`, content.title);
+        const id = await website.start(`growth-os-${pub.id}`, post);
         await d.store.remember(job.id, pub.id, { remoteId: id });
         return id;
       };
       let result: { url: string | null; live: boolean };
       try {
-        result = await wp.writePost(pub.remoteId ?? (await start()), fields);
+        result = await website.write(pub.remoteId ?? (await start()), post, live);
       } catch (e) {
         // Someone deleted it on the website: put it there again.
-        if (!pub.remoteId || !(e instanceof WordPressError) || e.problem !== "gone") throw e;
+        if (!pub.remoteId || !(e instanceof WebsiteError) || e.problem !== "gone") throw e;
         d.log.info("post was deleted on the website, adding it again", ids);
-        result = await wp.writePost(await start(), fields);
+        result = await website.write(await start(), post, live);
       }
       await d.store.complete(job.id, pub.id, { ...result, version });
       d.log.info("blog post published", { ...ids, live: result.live });
       return { output: { publicationId: pub.id, url: result.url, live: result.live } };
     } catch (e) {
-      if (!(e instanceof WordPressError)) throw e;
+      if (!(e instanceof WebsiteError)) throw e;
       d.log.warn("website refused the blog post", { ...ids, problem: e.problem, detail: e.details });
       if (e.problem === "login") {
         await d.store.needsReconnect(pub.siteId);
@@ -138,9 +157,9 @@ export function supabaseBlogPublishStore(db: SupabaseClient, objects: ObjectStor
       must(claimed.error, "claim blog publication");
       const { publication_id, post_id, site_id } = (claimed.data as { publication_id: string; post_id: string; site_id: string }[])[0]!;
       const [pub, post, site] = await Promise.all([
-        db.from("blog_publications").select("org_id, remote_id, media").eq("id", publication_id).single(),
+        db.from("blog_publications").select("org_id, remote_id, media, created_at").eq("id", publication_id).single(),
         db.from("blog_posts").select("*").eq("id", post_id).single(),
-        db.from("blog_sites").select("api_url").eq("id", site_id).single(),
+        db.from("blog_sites").select("kind, url, api_url, settings").eq("id", site_id).single(),
       ]);
       must(pub.error ?? post.error ?? site.error, "load blog publication");
       const row = post.data as Record<string, unknown> & { title: string; slug: string };
@@ -158,9 +177,10 @@ export function supabaseBlogPublishStore(db: SupabaseClient, objects: ObjectStor
         orgId: pub.data!.org_id as string,
         siteId: site_id,
         slug: row.slug,
-        apiUrl: site.data!.api_url as string,
+        date: new Date(pub.data!.created_at as string).toISOString(),
+        site: { kind: site.data!.kind as SiteKind, url: site.data!.url as string, apiUrl: site.data!.api_url as string, settings: site.data!.settings },
         remoteId: (pub.data!.remote_id as string | null) ?? null,
-        media: (pub.data!.media ?? {}) as Record<string, number>,
+        media: (pub.data!.media ?? {}) as Record<string, PictureId>,
         content: {
           title: row.title,
           category: text("category"),

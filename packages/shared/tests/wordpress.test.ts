@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { EMPTY_CTA, type BlogContent } from "../src/blog";
 import { blogToWordPress } from "../src/blog-blocks-wp";
 import { UnreachableError, safeRequest, type SafeFetch, type SafeRequest } from "../src/net-guard";
-import { WordPressError, authorizeUrl, findWordPress, siteAddress, wordPressClient, wpRoute } from "../src/wordpress";
+import { WebsiteError } from "../src/website";
+import { authorizeUrl, findWordPress, siteAddress, wordPressClient, wordPressWriter, wpRoute } from "../src/wordpress";
 
 type Reply = { status?: number; headers?: Record<string, string>; json?: unknown; body?: string };
 function website(routes: (method: string, url: URL, init: SafeRequest) => Reply | "down") {
@@ -20,7 +21,7 @@ const problem = async (p: Promise<unknown>) => {
   try {
     await p;
   } catch (e) {
-    if (e instanceof WordPressError) return e.problem;
+    if (e instanceof WebsiteError) return e.problem;
     throw e;
   }
   return "none";
@@ -148,6 +149,32 @@ async function main() {
   const opened = [...html.matchAll(/<!-- wp:([a-z-]+)/g)].map((m) => m[1]).sort();
   const closed = [...html.matchAll(/<!-- \/wp:([a-z-]+)/g)].map((m) => m[1]).sort();
   assert.deepEqual(opened, closed);
+
+  // ---- in the shape every website shares: nothing is lost on the way ----
+  {
+    const sent: { path: string; body: Record<string, unknown> }[] = [];
+    const s = website((m, u, init) => {
+      if (m === "POST") sent.push({ path: u.pathname, body: JSON.parse(String(init.body)) });
+      if (u.pathname.endsWith("/categories")) return { json: [{ id: 4, name: "Tips" }] };
+      if (m === "GET") return { json: [] };
+      return { json: { id: 70, link: "https://shop.example/launch/", status: sent.at(-1)!.body.status ?? "draft" } };
+    });
+    const writer = wordPressWriter(LOGIN, wordPressClient(LOGIN, s.fetch));
+    const post = {
+      content: { ...base, title: "Launch", category: "tips", excerpt: "Short", coverAssetId: "c", body: [{ type: "image" as const, assetId: "p", alt: "", caption: "" }] },
+      slug: "launch",
+      date: "2026-12-25T00:00:00.000Z",
+      picture: (a: string) => (a === "c" ? { id: 11, url: "https://shop.example/c.png" } : { id: 12, url: "https://shop.example/p.png" }),
+    };
+    const id = await writer.start("growth-os-9", post);
+    assert.deepEqual(await writer.write(id, post, true), { url: "https://shop.example/launch/", live: true });
+    assert.deepEqual(sent.map((x) => x.path), ["/wp-json/wp/v2/posts", "/wp-json/wp/v2/posts/70"]);
+    assert.deepEqual(sent[0]!.body, { status: "draft", title: "Launch", content: "<!-- growth-os-9 -->" });
+    const { content, ...rest } = sent[1]!.body;
+    assert.deepEqual(rest, { title: "Launch", slug: "launch", excerpt: "Short", featured_media: 11, categories: [4], status: "publish" });
+    assert.ok(String(content).includes('"id":12') && String(content).includes("https://shop.example/p.png"));
+    assert.equal((await writer.picturesStillThere(["abc"])).size, 0);
+  }
 
   console.info("✓ wordpress tests passed");
 }

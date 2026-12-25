@@ -769,13 +769,15 @@ export type BlogSite = {
   id: string;
   org_id: string;
   brand_id: string;
-  kind: "wordpress";
+  kind: "wordpress" | "webflow";
   name: string;
   url: string;
   api_url: string;
   admin_url: string;
   account_name: string;
   status: "active" | "needs_reconnect" | "disconnected";
+  /** Where posts go on that website. For Webflow: site, collection and fields (packages/shared/src/webflow-fields.ts). */
+  settings: Json;
   connected_by: string | null;
   created_at: string;
   updated_at: string;
@@ -1942,7 +1944,7 @@ export type Database = {
       decide_blog_post: { Args: { p_post: string; p_version: number; p_decision: string; p_note?: string | null }; Returns: undefined };
       /** Service role only. */
       blog_site_save: {
-        Args: { p_org: string; p_brand: string; p_user: string; p_kind: string; p_url: string; p_name: string; p_api_url: string; p_admin_url: string; p_account_name: string; p_login: string; p_secret: string };
+        Args: { p_org: string; p_brand: string; p_user: string; p_kind: string; p_url: string; p_name: string; p_api_url: string; p_admin_url: string; p_account_name: string; p_login: string; p_secret: string; p_settings?: Json };
         Returns: string;
       };
       blog_site_login: { Args: { p_site: string }; Returns: { login: string; secret: string }[] };
