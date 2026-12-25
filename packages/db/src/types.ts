@@ -750,6 +750,8 @@ export type BlogPost = {
   status: BlogPostStatus;
   /** Goes up with every change to the writing; an approval names the version that was read. */
   version: number;
+  /** The job that wrote the first draft, when the AI did. */
+  draft_job_id: string | null;
   submitted_by: string | null;
   submitted_at: string | null;
   submit_note: string | null;

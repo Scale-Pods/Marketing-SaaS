@@ -3703,6 +3703,10 @@ begin
   select * into res from isolation_test.try('c_user', format(v_ins, v_a, v_brand, 'Same address', 'editor-post'));
   perform isolation_test.record('blog', 'blog_posts', 'c_user', 'two posts of a brand cannot share an address', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
 
+  -- nobody can claim that a job wrote their post, or attach someone else's job
+  select * into res from isolation_test.try('c_user', format('update public.blog_posts set draft_job_id = (select id from public.jobs limit 1) where id = %L', v_post));
+  perform isolation_test.record('blog', 'blog_posts', 'c_user', 'the link to a drafting job cannot be set by hand', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
   -- nobody can set the outcome by hand
   select * into res from isolation_test.try('c_user', format('update public.blog_posts set status = ''approved'' where id = %L', v_post));
   perform isolation_test.record('blog', 'blog_posts', 'c_user', 'an editor cannot mark a post approved', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));

@@ -68,6 +68,20 @@ function must(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}: ${error.message}`);
 }
 
+/** A trend or a planned post in words, read inside one workspace and brand. Null when it is gone. */
+export async function describeSource(db: SupabaseClient, orgId: string, brandId: string, ref: { signal_id?: string; strategy_id?: string; calendar_index?: number }): Promise<string | null> {
+  if (ref.signal_id) {
+    const { data } = await db.from("trend_signals").select("source, topic, relevance_reason").eq("id", ref.signal_id).eq("org_id", orgId).eq("brand_id", brandId).maybeSingle();
+    return data ? `Trend from ${data.source}: ${data.topic}${data.relevance_reason ? `\nWhy it matters: ${data.relevance_reason}` : ""}` : null;
+  }
+  if (ref.strategy_id) {
+    const { data } = await db.from("strategies").select("content_calendar").eq("id", ref.strategy_id).eq("org_id", orgId).eq("brand_id", brandId).maybeSingle();
+    const item = (data?.content_calendar as { title?: string; hook?: string; pillar?: string }[] | undefined)?.[ref.calendar_index ?? 0];
+    return item ? `Planned post: ${item.title ?? ""}${item.hook ? `\nHook idea: ${item.hook}` : ""}${item.pillar ? `\nContent pillar: ${item.pillar}` : ""}` : null;
+  }
+  return null;
+}
+
 export function supabaseStudioStore(db: SupabaseClient): StudioStore {
   const research = supabaseResearchStore(db);
   return {
@@ -87,18 +101,7 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
       must(error, "load workspace look");
       return data ? { id: data.style_key, label: data.label, direction: data.direction, avoid: data.avoid, renders_text: data.renders_text } : null;
     },
-    async sourceText(s) {
-      if (s.source_kind === "trend" && s.source_ref.signal_id) {
-        const { data } = await db.from("trend_signals").select("source, topic, relevance_reason").eq("id", s.source_ref.signal_id).eq("org_id", s.org_id).maybeSingle();
-        return data ? `Trend from ${data.source}: ${data.topic}${data.relevance_reason ? `\nWhy it matters: ${data.relevance_reason}` : ""}` : null;
-      }
-      if (s.source_kind === "strategy" && s.source_ref.strategy_id) {
-        const { data } = await db.from("strategies").select("content_calendar").eq("id", s.source_ref.strategy_id).eq("org_id", s.org_id).maybeSingle();
-        const item = (data?.content_calendar as { title?: string; hook?: string; pillar?: string; content_type?: string }[] | undefined)?.[s.source_ref.calendar_index ?? 0];
-        return item ? `Planned post: ${item.title ?? ""}${item.hook ? `\nHook idea: ${item.hook}` : ""}${item.pillar ? `\nContent pillar: ${item.pillar}` : ""}` : null;
-      }
-      return null;
-    },
+    sourceText: (s) => describeSource(db, s.org_id, s.brand_id, s.source_ref),
     async saveBrief(id, orgId, b) {
       const { error } = await db
         .from("studio_jobs")

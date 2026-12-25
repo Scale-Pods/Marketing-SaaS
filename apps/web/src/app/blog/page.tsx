@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
-import { blogWordCount } from "@growth-os/shared";
+import { Plus, Sparkles } from "lucide-react";
+import { blogBriefSchema, blogWordCount } from "@growth-os/shared";
 import type { BlogPost } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
 import { blogImageUrls, toBlogContent } from "@/lib/server-only/blog";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { BlogList } from "@/components/blog/BlogList";
+import { BlogWriting } from "@/components/blog/BlogWriting";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +17,16 @@ export default async function BlogPage() {
   const ctx = await getAppContext();
   const { supabase, org, brand } = ctx;
   let query = supabase.from("blog_posts").select("*").eq("org_id", org.id);
-  if (brand) query = query.eq("brand_id", brand.id);
-  const { data, error } = await query.order("updated_at", { ascending: false }).limit(LIMIT);
+  // The newest AI drafts. One that is ready is a post in the list below; the rest are shown above it.
+  let jobsQuery = supabase.from("jobs").select("id, status, input_ref").eq("org_id", org.id).eq("kind", "blog.draft").gte("created_at", new Date(Date.now() - 86_400_000).toISOString());
+  if (brand) {
+    query = query.eq("brand_id", brand.id);
+    jobsQuery = jobsQuery.eq("brand_id", brand.id);
+  }
+  const [{ data, error }, jobsRes] = await Promise.all([
+    query.order("updated_at", { ascending: false }).limit(LIMIT),
+    jobsQuery.order("created_at", { ascending: false }).limit(5),
+  ]);
   // An empty list would read as "nothing written yet".
   if (error) throw new Error("The blog could not be loaded.");
   const rows = (data ?? []) as BlogPost[];
@@ -25,6 +34,14 @@ export default async function BlogPage() {
 
   const level = ctx.features.find((f) => f.feature === "blog")?.level ?? "none";
   const canEdit = level === "edit" || level === "full";
+  const canDraft = level === "full"; // spends credits
+  // A failure is shown until another draft is started, so it cannot go unnoticed or pile up.
+  const writing = (jobsRes.data ?? [])
+    .filter((j, i) => j.status === "queued" || j.status === "running" || (i === 0 && j.status === "failed"))
+    .map((j) => {
+      const brief = blogBriefSchema.safeParse(j.input_ref);
+      return { id: j.id, failed: j.status === "failed", topic: brief.success ? brief.data.topic : "New post" };
+    });
 
   return (
     <AppShell
@@ -43,14 +60,25 @@ export default async function BlogPage() {
         subtitle="Write an article once, see it in your brand's design, and get it approved."
         actions={
           canEdit ? (
-            <Link href="/blog/new" className="btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs">
-              <Plus className="h-4 w-4" />
-              New post
-            </Link>
+            <>
+              <Link href="/blog/new" className={`${canDraft ? "btn-ghost" : "btn-primary"} inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs`}>
+                <Plus className="h-4 w-4" />
+                New post
+              </Link>
+              {canDraft && (
+                <Link href="/blog/draft" className="btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs">
+                  <Sparkles className="h-4 w-4" />
+                  Draft with AI
+                </Link>
+              )}
+            </>
           ) : undefined
         }
       />
       {rows.length === LIMIT && <p role="note" className="panel !p-3 text-xs text-muted-foreground">Showing the {LIMIT} posts changed most recently.</p>}
+      {writing.map((w) => (
+        <BlogWriting key={w.id} jobId={w.id} topic={w.topic} failed={w.failed} />
+      ))}
       <BlogList
         canEdit={canEdit}
         posts={rows.map((r) => ({

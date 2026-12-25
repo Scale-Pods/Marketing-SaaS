@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, blogBodySchema, blogCtaSchema, blogFaqsSchema, safeLink } from "@growth-os/shared";
+import { AppError, ESTIMATED_CREDITS, blogBodySchema, blogBriefSchema, blogCtaSchema, blogFaqsSchema, safeLink } from "@growth-os/shared";
 import type { Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
+import { createJob } from "@/lib/api/jobs";
+import { assertBalance } from "@/lib/api/studio-jobs";
 import { blogImageUrls } from "@/lib/server-only/blog";
 
 const uuid = z.string().uuid();
@@ -122,4 +124,25 @@ export const deleteBlogAction = withOrgAction({ ...EDIT, input: z.object({ id: u
 /** Fresh links for pictures in the editor and the preview: the ones a page was opened with expire after ten minutes. */
 export const blogImageUrlsAction = withOrgAction({ ...VIEW, write: false, input: z.object({ ids: z.array(uuid).max(200) }).strict() }, async (ctx, i) =>
   blogImageUrls(ctx.supabase, ctx.orgId, i.ids),
+);
+
+/** Write a first draft with AI from the form's answers. Spends credits, so it needs Full access, like the studios. */
+export const startBlogDraftAction = withOrgAction(
+  { feature: "blog", level: "full", input: z.object({ brandId: uuid, brief: blogBriefSchema }).strict() },
+  async (ctx, { brandId, brief }) => {
+    // Everything named in the form must belong to this workspace and brand.
+    const { data: brand } = await ctx.supabase.from("brands").select("id").eq("id", brandId).eq("org_id", ctx.orgId).maybeSingle();
+    if (!brand) throw new AppError("NOT_FOUND", "That brand was not found.", 404);
+    if (brief.source.kind === "trend") {
+      const { data } = await ctx.supabase.from("trend_signals").select("id").eq("id", brief.source.signalId).eq("org_id", ctx.orgId).eq("brand_id", brandId).maybeSingle();
+      if (!data) throw new AppError("NOT_FOUND", "That trend was not found for this brand.", 404);
+    } else if (brief.source.kind === "strategy") {
+      const { data } = await ctx.supabase.from("strategies").select("content_calendar").eq("id", brief.source.strategyId).eq("org_id", ctx.orgId).eq("brand_id", brandId).maybeSingle();
+      if (!data?.content_calendar?.[brief.source.index]) throw new AppError("NOT_FOUND", "That planned post was not found for this brand.", 404);
+    }
+    await assertBalance(ctx, ESTIMATED_CREDITS["blog.draft"] ?? 1);
+    const { jobId } = await createJob(ctx, { kind: "blog.draft", brandId, input: brief as Json });
+    revalidatePath("/blog");
+    return { jobId };
+  },
 );

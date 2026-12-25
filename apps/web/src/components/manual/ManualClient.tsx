@@ -136,7 +136,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       {
         name: "Blog",
         route: "/blog",
-        description: "Write long articles with headings, pictures, cards and questions, see them in your brand's design, and send them for approval.",
+        description: "Get a first draft from a short form, or write your own: articles with headings, pictures, cards and questions, see them in your brand's design, and send them for approval.",
         icon: Newspaper,
       },
     ],
