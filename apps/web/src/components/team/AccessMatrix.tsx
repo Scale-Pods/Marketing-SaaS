@@ -201,7 +201,7 @@ export function AccessMatrix({
           </div>
 
           {/* Feature rows */}
-          {features.map((f) => (
+          {features.filter((f) => f.feature !== "content_factory").map((f) => (
             <div
               key={f.feature}
               className="panel grid items-center gap-3 !px-4 !py-2.5 text-xs transition-colors hover:bg-fill-secondary"

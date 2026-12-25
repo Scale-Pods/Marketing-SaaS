@@ -44,6 +44,9 @@ const manualInput = z
     hashtags: z.array(z.string().max(100)).max(30).default([]),
     assetIds: z.array(uuid).max(10).default([]),
     next: z.enum(["save", "review", "approve"]),
+    /** Set when a creative is imported for one platform, or handed to one reviewer. */
+    platform: z.enum(["instagram", "linkedin", "facebook", "x", "youtube"]).optional(),
+    reviewerId: uuid.optional(),
   })
   .strict();
 
@@ -146,7 +149,7 @@ export const createManualContentAction = withOrgAction({ ...OPTS, input: manualI
     p_brand: i.brandId,
     p_body: i.body,
     p_hashtags: i.hashtags,
-    p_platform: null,
+    p_platform: i.platform ?? null,
     p_assets: i.assetIds,
   });
   if (error) throw dbFailure(ctx, "create manual content failed", error);
@@ -157,7 +160,7 @@ export const createManualContentAction = withOrgAction({ ...OPTS, input: manualI
 
   let problem: string | null = null;
   if (i.next !== "save") {
-    const sent = await ctx.supabase.rpc("submit_for_review", { p_item: itemId, p_reviewer: null, p_note: null });
+    const sent = await ctx.supabase.rpc("submit_for_review", { p_item: itemId, p_reviewer: i.reviewerId ?? null, p_note: null });
     if (sent.error) problem = dbFailure(ctx, "submit for review failed", sent.error).message;
     else if (i.next === "approve") {
       const decided = await ctx.supabase.rpc("decide_reviews", { p_items: [itemId], p_decision: "approve", p_note: null });

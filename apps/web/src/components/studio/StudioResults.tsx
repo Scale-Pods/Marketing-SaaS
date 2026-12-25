@@ -57,7 +57,7 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
     });
   }
 
-  /** Saves the chosen result to the content library, and (optionally) sends that item to Creative Review. */
+  /** Saves the chosen result to Creative Review, and (optionally) asks someone to review it. */
   function keep(review: boolean) {
     startTransition(async () => {
       const saved = await saveStudioToContentAction({ studioJobId: studioJob.id, variant: carousel ? 0 : picked });
@@ -70,14 +70,14 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
       if (review) {
         const res = await submitForReviewAction({ itemId });
         if (!res.ok) {
-          notify(`Saved to your content library, but it was not sent for review: ${res.error.message}`, "error");
+          notify(`Saved to Creative Review, but it was not sent for review: ${res.error.message}`, "error");
           onSaved();
           return;
         }
         setSent(true);
         notify("Sent to Creative Review", "success");
       } else {
-        notify("Saved to your content library", "success");
+        notify("Saved to Creative Review", "success");
       }
       onSaved();
     });
@@ -165,15 +165,15 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         {contentId ? (
-          <Link href={sent ? "/review" : "/content"} className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
-            <BookmarkCheck className="h-4 w-4" /> {sent ? "Open Creative Review" : "Saved. Open the content library"} <ArrowRight className="h-3.5 w-3.5" />
+          <Link href="/review" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+            <BookmarkCheck className="h-4 w-4" /> {sent ? "Open Creative Review" : "Saved. Open Creative Review"} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         ) : (
-          <span className="text-xs text-muted-foreground">{complete ? "Send it for review, or just keep it in your content library." : "Every slide needs a picture before this can be kept."}</span>
+          <span className="text-xs text-muted-foreground">{complete ? "Send it for review, or just save it in Creative Review." : "Every slide needs a picture before this can be kept."}</span>
         )}
         <div className="flex gap-2">
           <Button variant="ghost" onClick={() => keep(false)} disabled={isPending || !complete} className="min-h-[40px]">
-            Save to content
+            Save
           </Button>
           <Button onClick={() => keep(true)} loading={isPending} disabled={!complete || sent} className="min-h-[40px]">
             {sent ? "Sent" : "Send to Review"} <ArrowRight className="ml-1.5 h-4 w-4" />

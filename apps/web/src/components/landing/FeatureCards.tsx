@@ -25,7 +25,7 @@ const FEATURES: FeatureCardProps[] = [
     ],
   },
   {
-    title: "Omni-Channel Content Factory",
+    title: "Omni-Channel Content Studios",
     tag: "Multi-Modal Creation",
     description: "Generate ready-to-publish assets tailored to each social network: LinkedIn slide decks, short-form video scripts, and SEO blog articles.",
     icon: Clapperboard,

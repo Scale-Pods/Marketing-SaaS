@@ -140,7 +140,7 @@ export const saveCarouselToContentAction = withOrgAction({ feature: FEATURE, lev
   const { data, error } = await ctx.supabase.rpc("save_carousel_to_content", { p_carousel: i.carouselJobId });
   if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
   revalidatePath("/carousel-studio");
-  revalidatePath("/content");
+  revalidatePath("/review");
   return { contentItemId: data };
 });
 

@@ -13,7 +13,6 @@ import {
   Wand2,
   Clapperboard,
   Film,
-  Factory,
   CheckSquare,
   CalendarDays,
   Send,
@@ -73,7 +72,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { key: "studio", label: "AI Studio", href: "/studio", icon: Wand2 },
       { key: "carousel_studio", label: "Carousel Studio", href: "/carousel-studio", icon: Clapperboard },
       { key: "video_studio", label: "Video Studio", href: "/video-studio", icon: Film },
-      { key: "content", label: "Content Factory", href: "/content", icon: Factory },
+      // Content Factory is hidden (2026-12-25): /content redirects to Creative Review (next.config). Its code is kept.
       { key: "review", label: "Creative Review", href: "/review", icon: CheckSquare },
     ],
   },

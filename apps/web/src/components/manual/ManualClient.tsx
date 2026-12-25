@@ -16,7 +16,6 @@ import {
   Wand2,
   Clapperboard,
   Film,
-  Factory,
   CheckSquare,
   CalendarDays,
   Send,
@@ -111,15 +110,9 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
         icon: Film,
       },
       {
-        name: "Content Factory",
-        route: "/content",
-        description: "High-volume batch creation pipeline to generate dozens of channel-specific assets from single core concepts.",
-        icon: Factory,
-      },
-      {
         name: "Creative Review",
         route: "/review",
-        description: "Quality assurance workflow: automated brand voice compliance scoring, team commenting, and final sign-offs.",
+        description: "One queue for every saved post: preview it, replace its picture, comment, approve it or send it back.",
         icon: CheckSquare,
       },
     ],
@@ -209,7 +202,7 @@ const LIFECYCLE_STEPS = [
     badge: "Draft",
     badgeTone: "bg-fill-tertiary text-muted-foreground",
     description:
-      "A post starts as an idea, prompt, or trending topic. You generate or write copy in AI Studio or Content Factory. At this stage, it is private and editable.",
+      "A post starts as an idea, prompt, or trending topic. You generate or write copy in AI Studio, Carousel Studio or Video Studio. At this stage, it is private and editable.",
   },
   {
     step: "02",
@@ -218,7 +211,7 @@ const LIFECYCLE_STEPS = [
     badge: "In Review",
     badgeTone: "bg-secondary/15 text-secondary",
     description:
-      "When the draft is ready, it enters Creative Review. Growth OS automatically scores it against your brand voice guidelines, and teammates can leave feedback or request revisions.",
+      "When the draft is ready, it enters Creative Review. Teammates can leave feedback, ask for changes, or have the AI revise the text.",
   },
   {
     step: "03",

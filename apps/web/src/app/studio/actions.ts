@@ -177,7 +177,7 @@ export const saveStudioToContentAction = withOrgAction(
     const { data, error } = await ctx.supabase.rpc("save_studio_to_content", { p_studio: i.studioJobId, p_variant: i.variant });
     if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
     revalidatePath("/studio");
-    revalidatePath("/content");
+    revalidatePath("/review");
     return { contentItemId: data };
   },
 );

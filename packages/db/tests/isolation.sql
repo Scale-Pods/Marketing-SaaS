@@ -3574,6 +3574,94 @@ begin
 end;
 $$;
 
+-- C21. The review queue: approve a ready post directly, and replace its creative -----------------------------
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a');
+  v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a');
+  v_admin uuid := isolation_test.id('a_admin');
+  v_editor uuid := isolation_test.id('c_user');
+  v_reviewer uuid := isolation_test.id('d_user');
+  v_path text := 'org/' || isolation_test.id('org_a')::text || '/c21/';
+  res record; v_n int; v_status text; v_type text;
+  i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid; v_new uuid; v_new2 uuid; v_asset_b uuid; v_logo uuid;
+begin
+  -- approving straight from the queue ------------------------------------------------------------------------
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by)
+    values (v_a, v_brand, 'image', 'ready', 'Q1', 'by the editor', v_editor) returning id into i1;
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_a, i1, 0, 'image', v_path || 'old.jpg');
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by)
+    values (v_a, v_brand, 'caption', 'ready', 'Q2', 'by the admin', v_admin) returning id into i2;
+
+  select * into res from isolation_test.try('c_user', format('select public.decide_review(%L, ''approve'')', i2));
+  perform isolation_test.record('review_queue', 'decide_review', 'c_user', 'an editor cannot approve a ready post', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_viewer', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('review_queue', 'decide_review', 'a_viewer', 'a viewer cannot approve a ready post', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('review_queue', 'decide_review', 'b_owner', 'another workspace cannot approve our ready post', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', format('select public.decide_review(%L, ''approve'')', i2));
+  select status into v_status from public.content_items where id = i2;
+  select count(*) into v_n from public.review_requests where content_item_id = i2;
+  perform isolation_test.record('review_queue', 'decide_review', 'a_admin', 'the writer still cannot approve their own ready post', res.state is not null and v_status = 'ready' and v_n = 0, coalesce(res.msg, 'ACCEPTED') || ' status=' || v_status || ' requests=' || v_n);
+
+  select * into res from isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i1));
+  select status into v_status from public.content_items where id = i1;
+  select count(*) into v_n from public.review_requests where content_item_id = i1 and status = 'approved' and decided_by = v_reviewer and submitted_by = v_editor;
+  perform isolation_test.record('review_queue', 'decide_review', 'd_user', 'a reviewer approves a ready post directly, and it is on record', res.state is null and v_status = 'approved' and v_n = 1, coalesce(res.msg, 'status=' || v_status || ' records=' || v_n));
+
+  insert into public.content_items (org_id, brand_id, type, status, body, created_by) values (v_a, v_brand, 'caption', 'draft', 'unfinished', v_editor) returning id into i3;
+  select * into res from isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i3));
+  perform isolation_test.record('review_queue', 'decide_review', 'd_user', 'a draft cannot be approved without being sent', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  insert into public.content_items (org_id, brand_id, type, status, body, created_by) values (v_a, v_brand, 'caption', 'rejected', 'sent back', v_editor) returning id into i4;
+  select * into res from isolation_test.try('d_user', format('select public.decide_review(%L, ''approve'')', i4));
+  perform isolation_test.record('review_queue', 'decide_review', 'd_user', 'a sent-back post cannot be approved until it is sent again', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  perform isolation_test.try('d_user', format('select * from public.decide_reviews(array[%L]::uuid[], ''send_back'', ''wrong photo'')', i2));
+  select status into v_status from public.content_items where id = i2;
+  perform isolation_test.record('review_queue', 'decide_reviews', 'd_user', 'a reviewer sends a ready post back with a note', v_status = 'rejected', 'status=' || v_status);
+
+  -- replacing the creative -----------------------------------------------------------------------------------
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes)
+    values (v_a, v_brand, v_path || 'new.jpg', 'post-image', 'image/jpeg', 10) returning id into v_new;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes)
+    values (v_a, v_brand, v_path || 'new.mp4', 'post-video', 'video/mp4', 10) returning id into v_new2;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes)
+    values (v_a, v_brand, v_path || 'logo.png', 'logo', 'image/png', 10) returning id into v_logo;
+  insert into public.media_assets (org_id, brand_id, path, kind, content_type, size_bytes)
+    values (v_b, isolation_test.id('brand_b'), 'org/' || v_b || '/c21/b.jpg', 'post-image', 'image/jpeg', 10) returning id into v_asset_b;
+
+  select * into res from isolation_test.try('a_viewer', format('select public.replace_content_media(%L, array[%L]::uuid[])', i1, v_new));
+  perform isolation_test.record('review_queue', 'replace_content_media', 'a_viewer', 'a viewer cannot replace a creative', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.replace_content_media(%L, array[%L]::uuid[])', i1, v_asset_b));
+  perform isolation_test.record('review_queue', 'replace_content_media', 'b_owner', 'another workspace cannot replace our creative', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.replace_content_media(%L, array[%L]::uuid[])', i1, v_asset_b));
+  select count(*) into v_n from public.content_item_media where content_item_id = i1 and path = v_path || 'old.jpg';
+  perform isolation_test.record('review_queue', 'replace_content_media', 'c_user', 'another workspace''s file is refused and nothing changes', res.state is not null and v_n = 1, coalesce(res.msg, 'ACCEPTED') || ' old=' || v_n);
+  select * into res from isolation_test.try('c_user', format('select public.replace_content_media(%L, array[%L]::uuid[])', i1, v_logo));
+  perform isolation_test.record('review_queue', 'replace_content_media', 'c_user', 'a logo is not a creative', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('c_user', format('select public.replace_content_media(%L, ''{}''::uuid[])', i1));
+  perform isolation_test.record('review_queue', 'replace_content_media', 'c_user', 'an empty replacement is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('c_user', format('select public.replace_content_media(%L, array[%L]::uuid[])', i1, v_new));
+  select status, type into v_status, v_type from public.content_items where id = i1 and approved_at is null and edited_by = v_editor;
+  select count(*) into v_n from public.content_item_media where content_item_id = i1 and path = v_path || 'new.jpg' and position = 0;
+  perform isolation_test.record('review_queue', 'replace_content_media', 'c_user', 'replacing an approved creative takes the approval away', res.state is null and v_status = 'ready' and v_type = 'image' and v_n = 1, coalesce(res.msg, 'status=' || coalesce(v_status, '-') || ' rows=' || v_n));
+
+  select * into res from isolation_test.try('c_user', format('select public.replace_content_media(%L, array[%L]::uuid[])', i2, v_new2));
+  select status, type into v_status, v_type from public.content_items where id = i2;
+  perform isolation_test.record('review_queue', 'replace_content_media', 'c_user', 'a sent-back post goes back to ready, with its new type', res.state is null and v_status = 'ready' and v_type = 'video', coalesce(res.msg, 'status=' || v_status || ' type=' || v_type));
+  select count(*) into v_n from public.content_activity where content_item_id = i2 and kind = 'reopened' and actor_id = v_editor;
+  perform isolation_test.record('review_queue', 'content_activity', 'postgres', 'and the history says who replaced it', v_n = 1, 'entries=' || v_n);
+
+  insert into public.content_items (org_id, brand_id, type, status, body, created_by) values (v_a, v_brand, 'caption', 'published', 'already out', v_editor) returning id into i5;
+  select * into res from isolation_test.try('a_owner', format('select public.replace_content_media(%L, array[%L]::uuid[])', i5, v_new));
+  perform isolation_test.record('review_queue', 'replace_content_media', 'a_owner', 'a published post cannot be changed', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('review_queue', 'replace_content_media', 'anon', 'cannot execute signed out',
+    not has_function_privilege('anon', 'public.replace_content_media(uuid, uuid[])', 'execute'));
+end;
+$$;
+
 -- ==============================================================================
 -- REPORT
 -- ==============================================================================

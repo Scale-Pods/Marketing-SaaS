@@ -1,9 +1,8 @@
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { AppShell } from "@/components/AppShell";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { ReviewView } from "@/components/review/ReviewView";
-import type { ReviewAttachment, ReviewCommentItem, ReviewContentItem } from "@/components/review/ReviewPreviewModal";
+import type { ReviewAttachment, ReviewCommentItem, ReviewContentItem } from "@/components/review/types";
 import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, ContentItemMedia } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +17,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     .from("content_items")
     .select("*, post_caption")
     .eq("org_id", org.id)
+    .neq("status", "archived")
     .order("created_at", { ascending: false })
-    .limit(100);
+    .limit(200);
 
   const rawItems = (itemsData ?? []) as ContentItem[];
 
@@ -50,11 +50,6 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     }
   }
 
-  const items: ReviewContentItem[] = rawItems.map((item) => ({
-    ...item,
-    media: mediaByItem.get(item.id) ?? [],
-  }));
-
   // Attachments (files and links) and the requests waiting on this person.
   const [attachRes, pendingRes] = await Promise.all([
     itemIds.length
@@ -71,22 +66,32 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const signedUrls = await signMediaPaths(org.id, pathsToSign);
 
   // What this person may do (decided by the database), who can be asked to review, and the talk around each item.
-  const [accessRes, selfRes, reviewersRes, commentsRes, activityRes] = await Promise.all([
+  const [accessRes, selfRes, reviewersRes, commentsRes, activityRes, uploadRes, writeRes] = await Promise.all([
     supabase.rpc("my_review_access", { p_org: org.id }),
     supabase.rpc("can_self_approve", { p_org: org.id }),
     supabase.rpc("reviewer_options", { p_org: org.id }),
     itemIds.length ? supabase.from("content_comments").select("*").eq("org_id", org.id).in("content_item_id", itemIds).order("created_at", { ascending: true }).limit(500) : Promise.resolve({ data: [] as ContentComment[] }),
     itemIds.length ? supabase.from("content_activity").select("*").eq("org_id", org.id).in("content_item_id", itemIds).neq("kind", "comment").order("created_at", { ascending: true }).limit(500) : Promise.resolve({ data: [] as ContentActivity[] }),
+    // Uploading needs Edit on Studio and writing posts needs Edit on Publishing: the same checks the server makes.
+    supabase.rpc("my_feature_level", { p_org: org.id, p_feature: "studio" }),
+    supabase.rpc("my_feature_level", { p_org: org.id, p_feature: "publishing" }),
   ]);
   const approvalRequired = accessRes.data?.[0]?.maker_checker ?? false;
   const selfApprove = selfRes.data === true;
   // `makerChecker` here means "someone else has to approve my work": not true while I am the only approver.
-  const access = { level: accessRes.data?.[0]?.level ?? 0, makerChecker: approvalRequired && !selfApprove, approvalRequired, selfApprove };
+  const access = {
+    level: accessRes.data?.[0]?.level ?? 0,
+    makerChecker: approvalRequired && !selfApprove,
+    approvalRequired,
+    selfApprove,
+    canUpload: (uploadRes.data ?? 0) >= 2,
+    canWrite: (writeRes.data ?? 0) >= 2,
+  };
   const reviewers = (reviewersRes.data ?? []).map((r) => ({ userId: r.user_id, name: r.full_name?.trim() || "Teammate", role: r.role }));
 
   const comments = (commentsRes.data ?? []) as ContentComment[];
   const activity = (activityRes.data ?? []) as ContentActivity[];
-  const personIds = [...new Set([...comments.map((c) => c.author_id), ...activity.map((a) => a.actor_id), ...attachments.map((a) => a.uploaded_by)].filter((x): x is string => Boolean(x)))];
+  const personIds = [...new Set([...comments.map((c) => c.author_id), ...activity.map((a) => a.actor_id), ...attachments.map((a) => a.uploaded_by), ...rawItems.flatMap((i) => [i.reviewer_id, i.submitted_by])].filter((x): x is string => Boolean(x)))];
   const names = new Map<string, string>();
   if (personIds.length) {
     const { data: people } = await supabase.from("profiles").select("id, full_name, email").in("id", personIds);
@@ -110,6 +115,17 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     push(a.content_item_id, { id: a.id, author: who, kind: a.kind, body: a.note ? `${EVENT_TEXT[a.kind]}: ${a.note}` : EVENT_TEXT[a.kind], createdAt: a.created_at });
   }
   for (const list of Object.values(commentsByItem)) list.sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+
+  // Activity is oldest first, so the last note wins.
+  const sentBackNotes = new Map<string, string>();
+  for (const a of activity) if (a.kind === "sent_back" && a.note) sentBackNotes.set(a.content_item_id, a.note);
+  const items: ReviewContentItem[] = rawItems.map((item) => ({
+    ...item,
+    media: mediaByItem.get(item.id) ?? [],
+    sentBackNote: sentBackNotes.get(item.id) ?? null,
+    reviewerName: (item.reviewer_id && names.get(item.reviewer_id)) || null,
+    sentByName: (item.submitted_by && names.get(item.submitted_by)) || null,
+  }));
 
   const attachmentsByItem: Record<string, ReviewAttachment[]> = {};
   for (const a of attachments) {
@@ -139,11 +155,6 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       userRole={ctx.role}
       features={ctx.features}
     >
-      <PageHeader
-        title="Creative"
-        serifWord="review"
-        subtitle="Preview mockups, swipe carousels, leave reviewer notes, and approve posts before publishing."
-      />
       <ReviewView
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}

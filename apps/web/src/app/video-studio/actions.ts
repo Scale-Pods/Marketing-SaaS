@@ -271,7 +271,7 @@ export const saveVideoToContentAction = withOrgAction({ feature: FEATURE, level:
   const { data, error } = await ctx.supabase.rpc("save_video_to_content", { p_video: i.videoJobId });
   if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
   revalidatePath("/video-studio");
-  revalidatePath("/content");
+  revalidatePath("/review");
   return { contentItemId: data };
 });
 

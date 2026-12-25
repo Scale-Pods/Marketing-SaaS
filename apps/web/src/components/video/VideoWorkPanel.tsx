@@ -136,7 +136,7 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
 
   const [sent, setSent] = useState(false);
 
-  /** Saves the video to the content library, and (optionally) sends that item to Creative Review. */
+  /** Saves the video to Creative Review, and (optionally) asks someone to review it. */
   function keep(review: boolean) {
     startTransition(async () => {
       const saved = await saveVideoToContentAction({ videoJobId: video.id });
@@ -144,10 +144,10 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
         notify(saved.error.message, "error");
         return;
       }
-      if (!review) notify("Saved to your content library", "success");
+      if (!review) notify("Saved to Creative Review", "success");
       else {
         const res = await submitForReviewAction({ itemId: saved.data.contentItemId as string });
-        if (!res.ok) notify(`Saved to your content library, but it was not sent for review: ${res.error.message}`, "error");
+        if (!res.ok) notify(`Saved to Creative Review, but it was not sent for review: ${res.error.message}`, "error");
         else {
           setSent(true);
           notify("Sent to Creative Review", "success");
@@ -176,14 +176,14 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
             </a>
           )}
           {video.content_item_id ? (
-            <Link href={sent ? "/review" : "/content"} className="btn-ghost inline-flex min-h-[40px] items-center">
+            <Link href="/review" className="btn-ghost inline-flex min-h-[40px] items-center">
               <Check className="mr-1.5 h-4 w-4" />
               {sent ? "Open Creative Review" : "Saved to content"}
             </Link>
           ) : (
             <Button type="button" variant="ghost" disabled={access === "view" || pending} onClick={() => keep(false)} className="min-h-[40px]">
               <BookmarkCheck className="mr-1.5 h-4 w-4" />
-              Save to content
+              Save
             </Button>
           )}
           <Button type="button" loading={pending} disabled={access === "view" || sent} onClick={() => keep(true)} className="min-h-[40px]">

@@ -44,7 +44,7 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
     });
   }
 
-  /** Saves the carousel to the content library, and (optionally) sends that item to Creative Review. */
+  /** Saves the carousel to Creative Review, and (optionally) asks someone to review it. */
   function keep(review: boolean) {
     startTransition(async () => {
       const saved = await saveCarouselToContentAction({ carouselJobId: carousel.id });
@@ -54,10 +54,10 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
       }
       const itemId = saved.data.contentItemId as string;
       setContentId(itemId);
-      if (!review) notify("Saved to your content library", "success");
+      if (!review) notify("Saved to Creative Review", "success");
       else {
         const res = await submitForReviewAction({ itemId });
-        if (!res.ok) notify(`Saved to your content library, but it was not sent for review: ${res.error.message}`, "error");
+        if (!res.ok) notify(`Saved to Creative Review, but it was not sent for review: ${res.error.message}`, "error");
         else {
           setSent(true);
           notify("Sent to Creative Review", "success");
@@ -117,15 +117,15 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
         {contentId ? (
-          <Link href={sent ? "/review" : "/content"} className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
-            <BookmarkCheck className="h-4 w-4" /> {sent ? "Open Creative Review" : "Saved. Open the content library"} <ArrowRight className="h-3.5 w-3.5" />
+          <Link href="/review" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+            <BookmarkCheck className="h-4 w-4" /> {sent ? "Open Creative Review" : "Saved. Open Creative Review"} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         ) : (
-          <span className="text-xs text-muted-foreground">Send it for review, or just keep it in your content library.</span>
+          <span className="text-xs text-muted-foreground">Send it for review, or just save it in Creative Review.</span>
         )}
         <div className="flex gap-2">
           <Button variant="ghost" onClick={() => keep(false)} disabled={isPending || slides.length === 0} className="min-h-[40px]">
-            Save to content
+            Save
           </Button>
           <Button onClick={() => keep(true)} loading={isPending} disabled={slides.length === 0 || sent} className="min-h-[40px]">
             {sent ? "Sent" : "Send to Review"} <ArrowRight className="ml-1.5 h-4 w-4" />

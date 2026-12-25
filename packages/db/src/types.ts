@@ -1754,6 +1754,7 @@ export type Database = {
         Args: { p_brand: string; p_body: string; p_hashtags?: string[]; p_platform?: string | null; p_assets?: string[] };
         Returns: string;
       };
+      replace_content_media: { Args: { p_item: string; p_assets: string[] }; Returns: undefined };
       add_comment: { Args: { p_item: string; p_body: string; p_parent?: string | null; p_mentions?: string[] }; Returns: string };
       reviewer_options: { Args: { p_org: string }; Returns: { user_id: string; full_name: string | null; role: string }[] };
       add_attachment: { Args: { p_item: string; p_name: string; p_path?: string | null; p_link?: string | null }; Returns: string };

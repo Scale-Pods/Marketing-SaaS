@@ -21,6 +21,8 @@ interface ModalProps {
   title: string;
   size?: ModalSize;
   children: React.ReactNode;
+  /** No padding and no title bar: the content draws its own layout. The title still names the window for screen readers. */
+  bare?: boolean;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
@@ -29,7 +31,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, [ta
 const openStack: symbol[] = [];
 
 /** Accessible modal: Esc and backdrop close it, focus is trapped inside and restored on close. */
-export function Modal({ open, onClose, title, size = "md", children }: ModalProps) {
+export function Modal({ open, onClose, title, size = "md", children, bare = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   // Rendered straight onto <body>: a fixed overlay inside any ancestor with backdrop-filter (every
   // card) would be sized to that ancestor instead of the screen.
@@ -89,21 +91,24 @@ export function Modal({ open, onClose, title, size = "md", children }: ModalProp
         aria-modal="true"
         aria-label={title}
         className={clsx(
-          "modal-panel relative w-full p-6",
-          size !== "video" && "max-h-[90vh] overflow-y-auto",
+          "modal-panel relative w-full",
+          bare ? "overflow-hidden" : "p-6",
+          !bare && size !== "video" && "max-h-[90vh] overflow-y-auto",
           SIZES[size]
         )}
       >
-        <div className="flex items-center justify-between mb-4 shrink-0">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
-          <button
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <X className="h-[18px] w-[18px]" />
-          </button>
-        </div>
+        {!bare && (
+          <div className="flex items-center justify-between mb-4 shrink-0">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
+            <button
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <X className="h-[18px] w-[18px]" />
+            </button>
+          </div>
+        )}
         {children}
       </div>
     </div>,

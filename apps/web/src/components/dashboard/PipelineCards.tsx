@@ -5,7 +5,7 @@ import {
   BarChart3,
   Building2,
   BrainCircuit,
-  Factory,
+  CheckSquare,
   Send,
   Target,
   TrendingUp,
@@ -17,7 +17,7 @@ const PIPELINE = [
   { href: "/intelligence", label: "Intelligence", icon: BrainCircuit, desc: "AI business analysis", feature: "intelligence" },
   { href: "/trends", label: "Trends", icon: TrendingUp, desc: "Market signal scan", feature: "trends" },
   { href: "/strategy", label: "Strategy", icon: Target, desc: "Plan and approve", feature: "strategy" },
-  { href: "/content", label: "Content Factory", icon: Factory, desc: "Copy, image and brand", feature: "content" },
+  { href: "/review", label: "Creative Review", icon: CheckSquare, desc: "Check and approve", feature: "review" },
   { href: "/publishing", label: "Publishing", icon: Send, desc: "Schedule and publish", feature: "publishing" },
   { href: "/analytics", label: "Analytics", icon: BarChart3, desc: "Insights and learning loop", feature: "analytics" },
 ] as const;

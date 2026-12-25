@@ -36,7 +36,7 @@ export function DeleteStudioItem({ what, saved, run, onDeleted }: { what: "video
         <div className="space-y-4 text-sm">
           <p className="text-muted-foreground">
             {saved
-              ? `It leaves this studio. The copy you saved to your content library stays, with its files.`
+              ? `It leaves this studio. The copy you saved to Creative Review stays, with its files.`
               : `The ${what} and its files are removed for good. This cannot be undone.`}
           </p>
           <div className="flex justify-end gap-2">

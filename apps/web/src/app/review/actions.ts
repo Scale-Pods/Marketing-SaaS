@@ -115,6 +115,21 @@ export const removeAttachmentAction = withOrgAction(
   },
 );
 
+/**
+ * Swap the picture, video or PDF of a post for files that were just uploaded and checked. The database confirms they
+ * belong to this workspace, and takes the approval away from a post that had one.
+ */
+export const replaceMediaAction = withOrgAction(
+  { feature: FEATURE, level: "view", input: z.object({ itemId: uuid, assetIds: z.array(uuid).min(1).max(10) }).strict() },
+  async (ctx, i) => {
+    const { error } = await ctx.supabase.rpc("replace_content_media", { p_item: i.itemId, p_assets: i.assetIds });
+    if (error) throw dbFailure(ctx, "replace media failed", error);
+    revalidatePath("/review");
+    revalidatePath("/publishing");
+    return {};
+  },
+);
+
 /** People who may approve in this workspace (for the reviewer picker). */
 export const reviewerOptionsAction = withOrgAction({ feature: FEATURE, level: "view" }, async (ctx) => {
   const { data, error } = await ctx.supabase.rpc("reviewer_options", { p_org: ctx.orgId });

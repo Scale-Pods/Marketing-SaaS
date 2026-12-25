@@ -4,6 +4,8 @@
  * The server repeats every check, so the early checks here are only for friendly messages.
  */
 
+import { UPLOAD_RULES } from "@growth-os/shared";
+
 export type BrandUploadKind = "logo" | "brand-cover" | "brand-asset" | "reference-image";
 
 const RULES: Record<BrandUploadKind, { maxBytes: number; types: string[]; label: string }> = {
@@ -55,4 +57,32 @@ export async function uploadBrandFile(kind: BrandUploadKind, file: File, brandId
   if (!conf.ok || !confJson.data) throw new Error(confJson.error?.message ?? "The file did not pass our checks.");
 
   return { assetId: confJson.data.assetId, key: confJson.data.key, url: mediaUrl(confJson.data.key) };
+}
+
+/** Upload a picture, video or PDF that will be part of a post. Returns the id of the checked upload. */
+export async function uploadPostFile(file: File, brandId: string): Promise<string> {
+  const kind = file.type.startsWith("video/") ? "post-video" : file.type === "application/pdf" ? "pdf" : "post-image";
+  const rule = UPLOAD_RULES[kind];
+  if (!rule.types.includes(file.type)) throw new Error(`${file.name}: that file type is not allowed.`);
+  if (file.size > rule.maxBytes) throw new Error(`${file.name} is over ${Math.round(rule.maxBytes / (1024 * 1024))} MB.`);
+
+  const pre = await fetch("/api/uploads/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, contentType: file.type, size: file.size, brandId }),
+  });
+  const preJson = (await pre.json()) as { data?: { key: string; url: string; headers: Record<string, string> }; error?: { message: string } };
+  if (!pre.ok || !preJson.data) throw new Error(preJson.error?.message ?? "Could not start the upload.");
+
+  const put = await fetch(preJson.data.url, { method: "PUT", headers: preJson.data.headers, body: file });
+  if (!put.ok) throw new Error("The upload did not finish. Please try again.");
+
+  const conf = await fetch("/api/uploads/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key: preJson.data.key, fileName: file.name }),
+  });
+  const confJson = (await conf.json()) as { data?: { assetId: string }; error?: { message: string } };
+  if (!conf.ok || !confJson.data) throw new Error(confJson.error?.message ?? "The file did not pass our checks.");
+  return confJson.data.assetId;
 }

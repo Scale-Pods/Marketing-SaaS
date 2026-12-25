@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ["@growth-os/shared", "@growth-os/db", "@growth-os/ui", "@growth-os/billing"],
+  async redirects() {
+    // Content Factory is hidden (2026-12-25). Remove this to bring the screen back.
+    return [{ source: "/content", destination: "/review", permanent: false }];
+  },
   async headers() {
     return [
       {
