@@ -11,7 +11,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
-import { renderCarouselAction, startCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { deleteCarouselAction, renderCarouselAction, startCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { DeleteStudioItem } from "@/components/studio/DeleteStudioItem";
 import { CarouselHistory, CAROUSEL_STATUS } from "./CarouselHistory";
 import { CarouselRenderPanel } from "./CarouselRenderPanel";
 import { CarouselSetupForm } from "./CarouselSetupForm";
@@ -24,9 +25,11 @@ interface CarouselViewProps {
   signalsByBrand: Record<string, TrendSignal[]>;
   strategiesByBrand: Record<string, Strategy[]>;
   signedUrls: Record<string, string>;
+  /** Owners and admins only. */
+  canDelete: boolean;
 }
 
-export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand, strategiesByBrand, signedUrls }: CarouselViewProps) {
+export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand, strategiesByBrand, signedUrls, canDelete }: CarouselViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -138,6 +141,18 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
                     <Button variant="ghost" onClick={() => setEditing(true)} className="min-h-[36px]">
                       <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit slides
                     </Button>
+                  )}
+                  {canDelete && !busy && (
+                    <DeleteStudioItem
+                      key={current.id}
+                      what="carousel"
+                      saved={Boolean(current.content_item_id)}
+                      run={() => deleteCarouselAction({ carouselJobId: current.id })}
+                      onDeleted={() => {
+                        select(null);
+                        router.refresh();
+                      }}
+                    />
                   )}
                 </div>
               </div>

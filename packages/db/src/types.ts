@@ -672,6 +672,7 @@ export type VideoShot = {
   on_screen_text: string;
   status: "pending" | "generating" | "done" | "failed";
   clip_path?: string | null;
+  previous_clip_path?: string | null;
   cost_usd?: number | null;
   error?: string | null;
   started_at?: string | null;
@@ -698,7 +699,7 @@ export type VideoJob = {
   voice_script: string | null;
   music: boolean;
   music_prompt: string | null;
-  audio: { voice_path?: string; music_path?: string };
+  audio: { voice_path?: string; music_path?: string; previous_voice_path?: string; previous_music_path?: string };
   outputs: { video_path?: string; thumb_path?: string; seconds?: number; width?: number; height?: number };
   progress: { done?: number; total?: number; stage?: string };
   estimated_usd: number;

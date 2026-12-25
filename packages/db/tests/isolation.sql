@@ -1879,7 +1879,7 @@ declare
   v_user uuid := isolation_test.id('a_owner');
   v_car_b uuid; v_car_ok uuid; v_car_empty uuid;
   res record; v_job uuid; v_row uuid; v_job2 uuid; v_n int; v_n2 int; v_before int; v_status text; v_item uuid; v_item2 uuid; v_m uuid; v_s uuid; v_x uuid; v_y uuid; v_c uuid; v_done uuid;
-  v_mode text; v_ratio text; v_cost numeric;
+  v_mode text; v_ratio text; v_cost numeric; v_in jsonb;
   v_shots jsonb := '[{"idx":0,"seconds":4,"scene":"s","status":"pending"},{"idx":1,"seconds":4,"scene":"s","status":"pending"}]';
   v_story jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'video_type', 'problem-fix', 'aspect_ratio', '9:16', 'engine', 'gemini-omni-1.2-flash', 'resolution', '720p', 'estimate_usd', 0.6);
   v_outline jsonb := '[{"type":"cover","headline":"A"},{"type":"step","heading":"B","items":[{"heading":"b"}]},{"type":"cta","headline":"C","action":"Go"}]';
@@ -1979,6 +1979,50 @@ begin
   perform isolation_test.record('video', 'video_jobs', 'a_owner', 'owner cannot change a video directly', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
   select * into res from isolation_test.try('a_owner', format('update public.video_jobs set cost_usd = 0 where id = %L', v_x));
   perform isolation_test.record('video', 'video_jobs', 'a_owner', 'owner cannot reset what a video has cost', coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+
+  -- Redo one part of a finished video: only that part is opened up, and the old take comes back if the new one fails
+  update public.video_jobs set status = 'failed' where org_id = v_a and status = 'generating';
+  insert into public.video_jobs (org_id, brand_id, status, mode, video_type, topic, platform, engine, resolution, shots, voiceover, voice_script, audio, cost_usd)
+    values (v_a, v_brand_a, 'done', 'clips', 'problem-fix', 'redo me', 'instagram', 'gemini-omni-1.2-flash', '720p',
+      '[{"idx":0,"seconds":4,"scene":"s","status":"done","clip_path":"c0"},{"idx":1,"seconds":4,"scene":"s","status":"done","clip_path":"c1"}]', true, 'Hello', '{"voice_path":"v1"}', 0.4)
+    returning id into v_x;
+  v_in := jsonb_build_object('video_job_id', v_x, 'estimate_usd', 0.2);
+
+  select * into res from isolation_test.try('a_owner', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, (v_in || '{"redo_shot": 1}'::jsonb)::text));
+  perform isolation_test.record('video', 'start_video_job', 'a_owner', 'browsers cannot redo a shot directly', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, (v_in || '{"redo_shot": 5}'::jsonb)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'redoing a shot that is not there is refused', res.state is not null and res.msg like '%shot%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, (v_in || '{"redo_audio": "music"}'::jsonb)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'redoing music a video does not have is refused', res.state is not null and res.msg like '%music%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, (v_in || '{"redo_audio": "picture"}'::jsonb)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'an unknown part cannot be redone', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, jsonb_build_object('video_job_id', v_x, 'estimate_usd', 4.7, 'redo_shot', 1)::text));
+  select count(*) into v_n from public.video_jobs where id = v_x and status = 'done' and shots->1->>'clip_path' = 'c1';
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'THE CEILING: a redo over the limit is refused and changes nothing', res.state is not null and res.msg like '%USD 5 limit%' and v_n = 1, coalesce(res.msg, 'ACCEPTED'));
+
+  select job_id into v_s from public.start_video_job('video.generate', v_a, v_brand_a, v_user, v_in || '{"redo_shot": 1}'::jsonb);
+  select count(*) into v_n from public.video_jobs where id = v_x and status = 'generating' and job_id = v_s
+    and shots->0->>'status' = 'done' and shots->0->>'clip_path' = 'c0'
+    and shots->1->>'status' = 'pending' and shots->1->>'clip_path' is null and shots->1->>'previous_clip_path' = 'c1'
+    and audio->>'voice_path' = 'v1';
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'redo opens up only the chosen shot and keeps the old take aside', v_n = 1, 'n=' || v_n);
+  update public.video_jobs set status = 'failed', error_message = 'The service refused it.' where id = v_x;
+  select count(*) into v_n from public.video_jobs where id = v_x and shots->1->>'status' = 'done' and shots->1->>'clip_path' = 'c1'
+    and shots->1->>'previous_clip_path' is null and error_message like 'The new take could not be made%The service refused it.';
+  perform isolation_test.record('video', 'video_jobs', 'postgres', 'a failed redo brings the old shot back and says so', v_n = 1, 'n=' || v_n);
+
+  select job_id into v_s from public.start_video_job('video.generate', v_a, v_brand_a, v_user, v_in || '{"redo_audio": "voice"}'::jsonb);
+  select count(*) into v_n from public.video_jobs where id = v_x and audio->>'voice_path' is null and audio->>'previous_voice_path' = 'v1' and shots->1->>'status' = 'done';
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'redoing the voice leaves every shot alone', v_n = 1, 'n=' || v_n);
+  update public.jobs set status = 'running', started_at = now() - interval '30 minutes', heartbeat_at = now() - interval '30 minutes' where id = v_s;
+  perform public.rescue_stuck_jobs(10);
+  select count(*) into v_n from public.video_jobs where id = v_x and status = 'failed' and audio->>'voice_path' = 'v1' and audio->>'previous_voice_path' is null;
+  perform isolation_test.record('video', 'video_jobs', 'postgres', 'a dead redo brings the old voiceover back', v_n = 1, 'n=' || v_n);
+
+  update public.video_jobs set shots = jsonb_set(shots, '{0,status}', '"pending"') where id = v_x;
+  select * into res from isolation_test.try('postgres', format('select * from public.start_video_job(%L, %L, %L, %L, %L::jsonb)', 'video.generate', v_a, v_brand_a, v_user, (v_in || '{"redo_shot": 1}'::jsonb)::text));
+  perform isolation_test.record('video', 'start_video_job', 'postgres', 'a half-made video cannot redo one part', res.state is not null and res.msg like '%whole video%', coalesce(res.msg, 'ACCEPTED'));
+
 end;
 $$;
 

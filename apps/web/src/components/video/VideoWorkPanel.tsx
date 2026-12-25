@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookmarkCheck, Check, Clock, Download, Film, Music, RefreshCw, Save, Sparkles, Trash2, Volume2 } from "lucide-react";
-import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, shotProblem, type VideoEstimate } from "@growth-os/shared";
+import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, allShotsMade, runNeeds, shotProblem, type VideoEstimate, type VideoRedo } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -220,6 +220,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
   const [music, setMusic] = useState(video.music);
 
   const [modalOpen, setModalOpen] = useState(false);
+  // Which single part the price window is about; null means "whatever is still missing".
+  const [redo, setRedo] = useState<VideoRedo | null>(null);
   const [estimate, setEstimate] = useState<VideoEstimate | null>(null);
   const [alreadySpent, setAlreadySpent] = useState(0);
   const [estimating, setEstimating] = useState(false);
@@ -241,6 +243,10 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
   const problems = shots.map((s) => shotProblem(s.scene));
   const totalSeconds = shots.reduce((n, s) => n + s.seconds, 0);
   const toMake = video.shots.filter((s) => s.status !== "done").length;
+  // One part can be redone only on a complete video with nothing left unsaved.
+  const canRedo = canSpend && !dirty && (video.status === "done" || video.status === "failed") && allShotsMade(video);
+  const redoShotNumber = redo && "shot" in redo ? video.shots.findIndex((s) => s.idx === redo.shot) + 1 : 0;
+  const redoTitle = !redo ? "Make this video" : "shot" in redo ? `Make shot ${redoShotNumber} again` : redo.audio === "voice" ? "Record the voiceover again" : "Make new music";
 
   function updateShot(i: number, patch: Partial<(typeof shots)[number]>) {
     setShots((prev) => prev.map((s, at) => (at === i ? { ...s, ...patch } : s)));
@@ -282,7 +288,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
     });
   }
 
-  async function openMake() {
+  async function openMake(part: VideoRedo | null = null) {
+    setRedo(part);
     setModalOpen(true);
     setEstimating(true);
     setEstimateError(null);
@@ -290,9 +297,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
     const res = await estimateVideoAction({
       engine: video.engine ?? "gemini-omni-1.2-flash",
       resolution: video.resolution ?? "720p",
-      shots: video.shots.map((s) => ({ seconds: s.seconds, status: s.status })),
-      voiceover: video.voiceover,
-      music: video.music,
+      // The same sum the server uses, so the price shown is the price charged.
+      ...runNeeds(video, part ?? undefined),
       videoJobId: video.id,
     });
     setEstimating(false);
@@ -305,13 +311,13 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
 
   function confirmMake() {
     startMake(async () => {
-      const res = await generateVideoAction({ videoJobId: video.id });
+      const res = await generateVideoAction({ videoJobId: video.id, ...(redo && { redo }) });
       if (!res.ok) {
         setEstimateError(res.error.message);
         return;
       }
       setModalOpen(false);
-      notify("Making your video…", "success");
+      notify(redo ? "Making the new take…" : "Making your video…", "success");
       onChanged();
     });
   }
@@ -402,6 +408,11 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
               {made && (shot.scene !== saved?.scene || shot.seconds !== saved?.seconds) && (
                 <p className="text-[11px] text-muted-foreground">Changing the scene or length means this shot is made again.</p>
               )}
+              {made && canRedo && (
+                <button type="button" onClick={() => openMake({ shot: shot.idx })} aria-label={`Make shot ${i + 1} again`} className="inline-flex min-h-[32px] items-center text-xs font-semibold text-primary hover:underline">
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Redo this shot
+                </button>
+              )}
             </div>
           );
         })}
@@ -426,6 +437,11 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
                 ))}
               </select>
               <textarea rows={3} value={voiceScript} disabled={!canEdit} maxLength={1500} onChange={(e) => setVoiceScript(e.target.value)} aria-label="Voiceover script" placeholder="What the voice says…" className={FIELD} />
+              {canRedo && video.voiceover && video.audio.voice_path && (
+                <button type="button" onClick={() => openMake({ audio: "voice" })} className="inline-flex min-h-[32px] items-center text-xs font-semibold text-primary hover:underline">
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Record the voice again
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -436,6 +452,11 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
             <div>
               <p className="text-xs font-semibold text-foreground">Background music</p>
               <p className="text-[11px] text-muted-foreground">An instrumental track mixed quietly under the voice.</p>
+              {canRedo && video.music && video.audio.music_path && (
+                <button type="button" onClick={() => openMake({ audio: "music" })} className="inline-flex min-h-[32px] items-center text-xs font-semibold text-primary hover:underline">
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Make new music
+                </button>
+              )}
             </div>
           </div>
           <Toggle on={music} disabled={!canEdit} onChange={setMusic} />
@@ -451,7 +472,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
             <Save className="mr-1.5 h-4 w-4" />
             Save storyboard
           </Button>
-          <Button type="button" disabled={!canSpend || dirty || problems.some(Boolean)} onClick={openMake} className="min-h-[40px]">
+          <Button type="button" disabled={!canSpend || dirty || problems.some(Boolean)} onClick={() => openMake()} className="min-h-[40px]">
             {video.status === "done" || video.status === "failed" ? <RefreshCw className="mr-1.5 h-4 w-4" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
             {video.status === "done" ? "Make it again" : video.status === "failed" ? "Try again" : "Make the video"}
           </Button>
@@ -461,7 +482,9 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
       <VideoCostModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        shotsToMake={toMake}
+        title={redoTitle}
+        redo={Boolean(redo)}
+        shotsToMake={redo ? runNeeds(video, redo).shots.filter((s) => s.status !== "done").length : toMake}
         totalShots={video.shots.length}
         estimate={estimate}
         alreadySpentUsd={alreadySpent}

@@ -8,6 +8,7 @@ import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
 import { assertBalance } from "@/lib/api/studio-jobs";
+import { deleteStudioItem } from "@/lib/api/studio-delete";
 
 // Access: `view` sees carousels, `edit` changes slides, renders and saves (rendering uses no AI and costs no credits),
 // `full` writes the outline with AI (about 1 credit).
@@ -141,4 +142,17 @@ export const saveCarouselToContentAction = withOrgAction({ feature: FEATURE, lev
   revalidatePath("/carousel-studio");
   revalidatePath("/content");
   return { contentItemId: data };
+});
+
+/** Remove a carousel for good. Its files go too, unless a copy saved to the content library still uses them. */
+export const deleteCarouselAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ carouselJobId: uuid }).strict() }, async (ctx, i) => {
+  const c = await loadCarousel(ctx, i.carouselJobId);
+  // A motion video being made right now reads this carousel's slides.
+  const { data: busy, error } = await ctx.supabase.from("video_jobs").select("id").eq("org_id", ctx.orgId).eq("carousel_job_id", c.id).eq("status", "generating").limit(1);
+  if (error) throw new AppError("INTERNAL_ERROR", "Could not check whether this carousel is in use. Please try again.", 500);
+  if (busy.length) throw new AppError("VALIDATION_ERROR", "A video is being made from this carousel. Wait for it to finish, then delete it.", 400);
+  const done = await deleteStudioItem(ctx, { kind: "carousel", id: c.id, brandId: c.brand_id, contentItemId: c.content_item_id });
+  revalidatePath("/carousel-studio");
+  revalidatePath("/video-studio");
+  return done;
 });

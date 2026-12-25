@@ -14,6 +14,8 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { NewVideoModal, type CarouselChoice } from "./NewVideoModal";
+import { DeleteStudioItem } from "@/components/studio/DeleteStudioItem";
+import { deleteVideoAction } from "@/app/video-studio/actions";
 import { VideoWorkPanel, type VideoAccess } from "./VideoWorkPanel";
 
 interface VideoStudioViewProps {
@@ -25,6 +27,8 @@ interface VideoStudioViewProps {
   strategies: Strategy[];
   signedUrls: Record<string, string>;
   access: VideoAccess;
+  /** Owners and admins only. */
+  canDelete: boolean;
 }
 
 const STATUS: Record<VideoJob["status"], { label: string; tone: BadgeTone }> = {
@@ -68,7 +72,7 @@ function Tile({ video, signedUrls, onOpen }: { video: VideoJob; signedUrls: Reco
   );
 }
 
-export function VideoStudioView({ brands, defaultBrandId, videos, carousels, signals, strategies, signedUrls, access }: VideoStudioViewProps) {
+export function VideoStudioView({ brands, defaultBrandId, videos, carousels, signals, strategies, signedUrls, access, canDelete }: VideoStudioViewProps) {
   const router = useRouter();
   const [brandId, setBrandId] = useState(defaultBrandId ?? brands[0]?.id ?? "");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -169,6 +173,19 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
                 {open.engine ? ` · ${ENGINE_LABEL[open.engine]} ${open.resolution ?? ""}` : ""}
                 {type && open.mode === "clips" ? ` · ${type.label}` : ""}
               </span>
+              {canDelete && !isWorking(open) && (
+                <span className="ml-auto">
+                  <DeleteStudioItem
+                    what="video"
+                    saved={Boolean(open.content_item_id)}
+                    run={() => deleteVideoAction({ videoJobId: open.id })}
+                    onDeleted={() => {
+                      setOpenId(null);
+                      router.refresh();
+                    }}
+                  />
+                </span>
+              )}
             </div>
             {liveJobId && <JobProgress jobId={liveJobId} label={open.status === "drafting" ? "Writing the storyboard" : open.mode === "motion" ? "Making the motion video" : "Making the video"} />}
             <VideoWorkPanel video={open} signedUrls={signedUrls} access={access} onChanged={() => router.refresh()} />

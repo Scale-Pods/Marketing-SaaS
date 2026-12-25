@@ -19,7 +19,7 @@ import {
   getVideoType,
   isVoice,
   ratePerSecond,
-  arrangeShots, storyboardProblem,
+  allShotsMade, arrangeShots, runNeeds, storyboardProblem,
   type VideoEstimate,
 } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
@@ -27,6 +27,7 @@ import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { assertBalance } from "@/lib/api/studio-jobs";
 import { estimateVideoRun, startVideoJob } from "@/lib/api/video-jobs";
+import { deleteStudioItem } from "@/lib/api/studio-delete";
 
 // Access: `view` sees videos and prices, `edit` changes the storyboard, makes motion videos and saves to content,
 // `full` spends credits (the storyboard, AI clips, and a voiceover or music on a motion video).
@@ -169,7 +170,7 @@ export const updateVideoStoryboardAction = withOrgAction(
     let shots: VideoShot[] = v.shots.map((s) => ({ ...s }));
     // A different shape means every finished clip is the wrong shape: they must all be made again.
     const reshaped = i.aspectRatio !== undefined && i.aspectRatio !== v.aspect_ratio;
-    if (reshaped) shots = shots.map((s) => ({ ...s, status: "pending" as const, clip_path: null, error: null }));
+    if (reshaped) shots = shots.map((s) => ({ ...s, status: "pending" as const, clip_path: null, previous_clip_path: null, error: null }));
     for (const e of i.shots ?? []) {
       const at = shots.findIndex((s) => s.idx === e.idx);
       if (at < 0) throw new AppError("VALIDATION_ERROR", "That shot does not exist.", 400);
@@ -181,7 +182,7 @@ export const updateVideoStoryboardAction = withOrgAction(
         ...(e.seconds !== undefined && { seconds: e.seconds as 4 | 6 | 8 }),
         ...(e.onScreenText !== undefined && { on_screen_text: e.onScreenText.trim() }),
         // A changed scene or length needs a new clip; changed words alone do not (they are added when the video is joined).
-        ...(changedPicture && { status: "pending" as const, clip_path: null, error: null }),
+        ...(changedPicture && { status: "pending" as const, clip_path: null, previous_clip_path: null, error: null }),
       };
     }
     try {
@@ -204,13 +205,13 @@ export const updateVideoStoryboardAction = withOrgAction(
     if (i.voiceScript !== undefined) {
       patch.voice_script = i.voiceScript.trim() || null;
       // A new script needs a new recording.
-      if (i.voiceScript.trim() !== (v.voice_script ?? "")) patch.audio = { ...v.audio, voice_path: undefined };
+      if (i.voiceScript.trim() !== (v.voice_script ?? "")) patch.audio = { ...v.audio, voice_path: undefined, previous_voice_path: undefined };
     }
-    if (i.voiceId !== undefined && i.voiceId !== v.voice_id) patch.audio = { ...(patch.audio ?? v.audio), voice_path: undefined };
+    if (i.voiceId !== undefined && i.voiceId !== v.voice_id) patch.audio = { ...(patch.audio ?? v.audio), voice_path: undefined, previous_voice_path: undefined };
     if (i.music !== undefined) patch.music = i.music;
     if (i.musicPrompt !== undefined) {
       patch.music_prompt = i.musicPrompt.trim() || null;
-      if (i.musicPrompt.trim() !== (v.music_prompt ?? "")) patch.audio = { ...(patch.audio ?? v.audio), music_path: undefined };
+      if (i.musicPrompt.trim() !== (v.music_prompt ?? "")) patch.audio = { ...(patch.audio ?? v.audio), music_path: undefined, previous_music_path: undefined };
     }
 
     // Studio rows are server-written (browsers have no update policy); the row was checked above with the caller's own access.
@@ -221,21 +222,28 @@ export const updateVideoStoryboardAction = withOrgAction(
   },
 );
 
-/** Step 2 (paid): make the clips that are missing. The price is shown first by estimateVideoAction; this runs exactly that. */
-export const generateVideoAction = withOrgAction({ feature: FEATURE, level: "full", input: z.object({ videoJobId: uuid }).strict() }, async (ctx, i) => {
+const redo = z.union([z.object({ shot: z.number().int().min(0).max(MAX_SHOTS - 1) }).strict(), z.object({ audio: z.enum(["voice", "music"]) }).strict()]);
+
+/**
+ * Step 2 (paid): make the clips that are missing, or make one part of a finished video again (`redo`). The price is shown
+ * first by estimateVideoAction; this runs exactly that.
+ */
+export const generateVideoAction = withOrgAction({ feature: FEATURE, level: "full", input: z.object({ videoJobId: uuid, redo: redo.optional() }).strict() }, async (ctx, i) => {
   const v = await loadVideo(ctx, i.videoJobId);
   if (v.mode !== "clips" || !v.engine || !v.resolution) throw new AppError("VALIDATION_ERROR", "This is not an AI clips video.", 400);
   if (v.status === "drafting" || v.status === "generating") throw new AppError("VALIDATION_ERROR", "This video is still being worked on. Wait for it to finish.", 400);
   checkPrice(v.engine, v.resolution);
 
-  // Only what is missing is made and charged: finished shots, and a voiceover or music already recorded, are free.
-  const voiceNeeded = v.voiceover && Boolean(v.voice_script) && !v.audio.voice_path;
-  const musicNeeded = v.music && !v.audio.music_path;
-  const estimate = await estimateVideoRun({ engine: v.engine, resolution: v.resolution, shots: v.shots, voiceover: voiceNeeded, music: musicNeeded, alreadySpentUsd: v.cost_usd });
+  if (i.redo && !allShotsMade(v)) throw new AppError("VALIDATION_ERROR", "Make the whole video first, then redo one part of it.", 400);
+
+  // Only what is missing (or being redone) is made and charged: finished shots and recordings are free.
+  const estimate = await estimateVideoRun({ engine: v.engine, resolution: v.resolution, ...runNeeds(v, i.redo), alreadySpentUsd: v.cost_usd });
   if (estimate.overCeiling) throw overLimit(estimate, v.cost_usd);
   if (estimate.totalUsd > 0) await assertBalance(ctx, estimate.credits);
 
-  const r = await startVideoJob(ctx, "video.generate", v.brand_id, { video_job_id: v.id, estimate_usd: estimate.totalUsd });
+  // The database opens up only the redone part, and puts the old take back if the run fails.
+  const part = !i.redo ? {} : "shot" in i.redo ? { redo_shot: i.redo.shot } : { redo_audio: i.redo.audio };
+  const r = await startVideoJob(ctx, "video.generate", v.brand_id, { video_job_id: v.id, estimate_usd: estimate.totalUsd, ...part });
   revalidatePath("/video-studio");
   return { ...r, estimate };
 });
@@ -265,4 +273,12 @@ export const saveVideoToContentAction = withOrgAction({ feature: FEATURE, level:
   revalidatePath("/video-studio");
   revalidatePath("/content");
   return { contentItemId: data };
+});
+
+/** Remove a video for good. Its files go too, unless a copy saved to the content library still uses them. */
+export const deleteVideoAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ videoJobId: uuid }).strict() }, async (ctx, i) => {
+  const v = await loadVideo(ctx, i.videoJobId);
+  const done = await deleteStudioItem(ctx, { kind: "video", id: v.id, brandId: v.brand_id, contentItemId: v.content_item_id });
+  revalidatePath("/video-studio");
+  return done;
 });

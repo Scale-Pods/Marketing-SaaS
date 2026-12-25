@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/Button";
 interface VideoCostModalProps {
   open: boolean;
   onClose: () => void;
+  title: string;
+  /** True when one part of a finished video is being made again. */
+  redo: boolean;
   /** Shots that still have to be made (finished shots are free). */
   shotsToMake: number;
   totalShots: number;
@@ -20,10 +23,10 @@ interface VideoCostModalProps {
 }
 
 /** Shows the price of THIS run before anything is spent. The server runs exactly what is shown here. */
-export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimate, alreadySpentUsd, loading, error, busy, onConfirm }: VideoCostModalProps) {
+export function VideoCostModal({ open, onClose, title, redo, shotsToMake, totalShots, estimate, alreadySpentUsd, loading, error, busy, onConfirm }: VideoCostModalProps) {
   const blocked = !estimate || estimate.overCeiling || Boolean(error);
   return (
-    <Modal open={open} onClose={onClose} title="Make this video" size="md">
+    <Modal open={open} onClose={onClose} title={title} size="md">
       <div className="space-y-4 text-xs">
         <div className="space-y-2 panel !p-3.5">
           <div className="flex items-center justify-between gap-3">
@@ -42,7 +45,9 @@ export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimat
           {estimate && (
             <p className="text-muted-foreground">
               {shotsToMake === 0
-                ? "Every shot is already made, so only the final join is left. It costs nothing."
+                ? estimate.totalUsd > 0
+                  ? "Only the sound is made again. The shots stay as they are."
+                  : "Every shot is already made, so only the final join is left. It costs nothing."
                 : `${shotsToMake} of ${totalShots} shot${totalShots === 1 ? "" : "s"} to make: $${estimate.clipsUsd.toFixed(2)} for the clips${estimate.audioUsd > 0 ? ` and $${estimate.audioUsd.toFixed(2)} for the voiceover and music` : ""}.`}
             </p>
           )}
@@ -66,6 +71,8 @@ export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimat
           </div>
         </div>
 
+        {redo && <p className="text-muted-foreground">The video is rebuilt with the new take. If it cannot be made, your old one is kept.</p>}
+
         {estimate?.overCeiling && (
           <p role="alert" className="panel !bg-destructive/10 !p-3 text-destructive">
             This would take the video over the ${VIDEO_CEILING_USD} limit. Use fewer or shorter shots, or a lower quality.
@@ -82,7 +89,7 @@ export function VideoCostModal({ open, onClose, shotsToMake, totalShots, estimat
             Cancel
           </Button>
           <Button type="button" loading={busy} disabled={blocked || loading} onClick={onConfirm} className="min-h-[40px]">
-            {estimate && estimate.totalUsd === 0 ? "Join the shots" : "Start making the video"}
+            {estimate && estimate.totalUsd === 0 ? "Join the shots" : redo ? "Make the new take" : "Start making the video"}
           </Button>
         </div>
       </div>

@@ -15,7 +15,7 @@ import {
   storyboardProblem,
   totalSeconds,
   videoCostModel,
-  MUSIC_COST_USD, VOICEOVER_ALLOWANCE_USD, arrangeShots,
+  MUSIC_COST_USD, VOICEOVER_ALLOWANCE_USD, arrangeShots, runNeeds, allShotsMade,
 } from "../src";
 
 // ---- prices and the estimate shown before spending --------------------------------------------------------------
@@ -121,6 +121,28 @@ assert.ok(isVoice("Charon") && !isVoice("Not-A-Voice"));
   assert.throws(() => arrangeShots(shots, []), /at least one shot/);
   assert.throws(() => arrangeShots(shots, [0, 0]), /does not exist/);
   assert.throws(() => arrangeShots(shots, [0, 7]), /does not exist/);
+}
+
+// ---- what one run will make, and so what it will cost --------------------------------------------------------------
+{
+  const made = {
+    shots: [{ idx: 0, seconds: 4, status: "done" }, { idx: 1, seconds: 6, status: "done" }],
+    voiceover: true, voice_script: "Hello", music: true, audio: { voice_path: "v", music_path: "m" },
+  };
+  assert.equal(allShotsMade(made), true);
+  const again = runNeeds(made);
+  assert.deepEqual([again.shots.map((s) => s.status), again.voiceover, again.music], [["done", "done"], false, false], "a finished video only needs joining");
+  const shot = runNeeds(made, { shot: 1 });
+  assert.deepEqual([shot.shots.map((s) => s.status), shot.voiceover, shot.music], [["done", "pending"], false, false], "only the chosen shot");
+  const voice = runNeeds(made, { audio: "voice" });
+  assert.deepEqual([voice.shots.map((s) => s.status), voice.voiceover, voice.music], [["done", "done"], true, false]);
+  const music = runNeeds(made, { audio: "music" });
+  assert.deepEqual([music.voiceover, music.music], [false, true]);
+  const fresh = runNeeds({ ...made, audio: {} });
+  assert.deepEqual([fresh.voiceover, fresh.music], [true, true], "what was never recorded is still to be made");
+  assert.equal(runNeeds({ ...made, voice_script: null, audio: {} }).voiceover, false, "no script, no voiceover to pay for");
+  assert.equal(allShotsMade({ shots: [] }), false);
+  assert.equal(allShotsMade({ shots: [{ idx: 0, seconds: 4, status: "failed" }] }), false);
 }
 
 process.stdout.write("✓ video shared tests PASSED\n");

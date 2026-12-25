@@ -1,5 +1,5 @@
 import "server-only";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AppError, PRESIGN_EXPIRES_SECONDS } from "@growth-os/shared";
 
@@ -57,4 +57,16 @@ export async function readHead(key: string, bytes = 32): Promise<Uint8Array> {
 export async function deleteObject(key: string): Promise<void> {
   const { client, bucket } = s3();
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}
+
+/** Every object under one folder. The prefix must end with "/" so a neighbouring folder can never match. */
+export async function deleteFolder(prefix: string): Promise<void> {
+  if (!/^org\/[0-9a-f-]+\/brand\/[0-9a-f-]+\/[a-z]+\/[0-9a-f-]+\/$/i.test(prefix)) throw new AppError("INTERNAL_ERROR", "That folder cannot be removed.", 500);
+  const { client, bucket } = s3();
+  let token: string | undefined;
+  do {
+    const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+    for (const o of page.Contents ?? []) if (o.Key) await deleteObject(o.Key);
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
 }

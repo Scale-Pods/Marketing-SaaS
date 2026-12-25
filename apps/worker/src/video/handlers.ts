@@ -176,16 +176,19 @@ export function videoGenerateHandler(d: MediaDeps): Handler {
           if (voiceNeeded) {
             await report("voiceover");
             const wav = await spend.voice({ script: v.voice_script!, voice: v.voice_id && isVoice(v.voice_id) ? v.voice_id : DEFAULT_VOICE });
-            audio.voice_path = `${folder}/voice.wav`;
+            // Its own name per run, so a new recording never writes over the take it replaces.
+            audio.voice_path = `${folder}/${job.id}-voice.wav`;
             await put(d.objects, audio.voice_path, Buffer.from(wav), "audio/wav");
+            delete audio.previous_voice_path;
             await d.store.saveAudio(v.id, job.org_id, audio);
           }
           if (musicNeeded) {
             await report("music");
             const m = await spend.music({ prompt: v.music_prompt || defaultMusicPrompt(v.topic) });
-            audio.music_path = `${folder}/music.${m.ext}`;
+            audio.music_path = `${folder}/${job.id}-music.${m.ext}`;
             audio.music_ext = m.ext;
             await put(d.objects, audio.music_path, Buffer.from(m.audio), m.ext === "wav" ? "audio/wav" : "audio/mpeg");
+            delete audio.previous_music_path;
             await d.store.saveAudio(v.id, job.org_id, audio);
           }
           for (const [i, shot] of shots.entries()) {
@@ -204,7 +207,7 @@ export function videoGenerateHandler(d: MediaDeps): Handler {
             }
             const path = `${folder}/${job.id}-shot-${shot.idx}.mp4`;
             await put(d.objects, path, Buffer.from(bytes), "video/mp4");
-            shots[i] = { ...shot, status: "done", clip_path: path, cost_usd: Math.round((spend.spentUsd() - before) * 1e4) / 1e4, error: null };
+            shots[i] = { ...shot, status: "done", clip_path: path, previous_clip_path: null, cost_usd: Math.round((spend.spentUsd() - before) * 1e4) / 1e4, error: null };
             await d.store.saveShots(v.id, job.org_id, shots);
             await report("clips");
           }

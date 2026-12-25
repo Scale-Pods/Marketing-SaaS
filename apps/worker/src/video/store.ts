@@ -13,6 +13,8 @@ export interface VideoShotRow {
   on_screen_text: string;
   status: "pending" | "generating" | "done" | "failed";
   clip_path?: string | null;
+  /** The take being replaced, set aside by the database while a redo runs. It comes back if the redo fails. */
+  previous_clip_path?: string | null;
   cost_usd?: number | null;
   error?: string | null;
   /** When the worker began making this shot, so the screen can show how long is left. */
@@ -39,7 +41,7 @@ export interface VideoRow {
   voice_script: string | null;
   music: boolean;
   music_prompt: string | null;
-  audio: { voice_path?: string; music_path?: string; music_ext?: "wav" | "mp3" };
+  audio: { voice_path?: string; music_path?: string; music_ext?: "wav" | "mp3"; previous_voice_path?: string; previous_music_path?: string };
   outputs: Record<string, unknown>;
   estimated_usd: number;
   cost_usd: number;

@@ -290,6 +290,38 @@ async function main() {
       assert.equal(r.costCredits, 0);
     }
 
+    // ---- redoing one part: only that part is made again, and the set-aside old take is forgotten once the new one exists -----------------
+    {
+      const store = new MemStore(videoRow({ voiceover: true, voice_script: "Better coffee starts with fresh beans.", music: true }));
+      const o = memObjects();
+      await videoGenerateHandler({ store, objects: o, pool, tools, fontsDir, video: videoDeps().d, log: quietLog })(ctxFor({}));
+      const [first, second, third] = store.row.shots.map((s) => s.clip_path!);
+      const spent = store.row.cost_usd;
+
+      // one shot, as the database sets it up
+      Object.assign(store.row, { status: "generating", job_id: "job-4" });
+      store.row.shots[1] = { ...store.row.shots[1]!, status: "pending", previous_clip_path: second, clip_path: null };
+      const shotRun = videoDeps();
+      await videoGenerateHandler({ store, objects: o, pool, tools, fontsDir, video: shotRun.d, log: quietLog })(ctxFor({ id: "job-4" }));
+      assert.equal(store.row.status, "done");
+      assert.equal(shotRun.provider.calls, 1, "only the chosen shot was made");
+      assert.deepEqual([store.row.shots[0]!.clip_path, store.row.shots[2]!.clip_path], [first, third]);
+      assert.notEqual(store.row.shots[1]!.clip_path, second, "a new file for the new take");
+      assert.equal(store.row.shots[1]!.previous_clip_path, null);
+      assert.ok(Math.abs(store.row.cost_usd - spent - 0.2) < 1e-6, "one 4 s shot was charged");
+
+      // only the voice
+      const beforeVoice = store.row.cost_usd;
+      Object.assign(store.row, { status: "generating", job_id: "job-5" });
+      store.row.audio = { ...store.row.audio, voice_path: undefined, previous_voice_path: store.row.audio.voice_path };
+      const voiceRun = videoDeps();
+      await videoGenerateHandler({ store, objects: o, pool, tools, fontsDir, video: voiceRun.d, log: quietLog })(ctxFor({ id: "job-5" }));
+      assert.equal(voiceRun.provider.calls, 0, "no shot is made again for a new voice");
+      assert.ok(store.row.audio.voice_path);
+      assert.equal(store.row.audio.previous_voice_path, undefined);
+      assert.ok(store.row.cost_usd - beforeVoice < 0.04, "a voiceover costs a fraction of a shot, and the music was not remade");
+    }
+
     // ---- THE CEILING: a video that has already cost 4.90 cannot make a 0.20 shot ---------------------------------------------------------
     {
       const store = new MemStore(videoRow({ cost_usd: 4.9, shots: [shotRow(0, { status: "done", clip_path: "x" }), shotRow(1)] }));

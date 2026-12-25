@@ -82,6 +82,7 @@ export default async function CarouselStudioPage() {
         signalsByBrand={signalsByBrand}
         strategiesByBrand={strategiesByBrand}
         signedUrls={signedUrls}
+        canDelete={(ctx.role === "owner" || ctx.role === "admin") && ["edit", "full"].includes(ctx.features.find((f) => f.feature === "carousel_studio")?.level ?? "none")}
       />
     </AppShell>
   );

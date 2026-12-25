@@ -395,3 +395,32 @@ export function buildShotPrompt(a: { scene: string; type: VideoType; colors: { b
 export function totalSeconds(shots: { seconds: number }[]): number {
   return shots.reduce((n, s) => n + s.seconds, 0);
 }
+
+// ---- redoing one part of a finished video -------------------------------------------------------------------------
+/** One part of a finished video that can be made again on its own. */
+export type VideoRedo = { shot: number } | { audio: "voice" | "music" };
+
+/** A single part can only be redone once every shot exists. */
+export function allShotsMade(v: { shots: { status: string }[] }): boolean {
+  return v.shots.length > 0 && v.shots.every((s) => s.status === "done");
+}
+
+/** What a run will really make, and so charge for: missing shots and recordings, plus the one part being redone. */
+export function runNeeds(
+  v: {
+    shots: { idx: number; seconds: number; status: string }[];
+    voiceover: boolean;
+    voice_script: string | null;
+    music: boolean;
+    audio: { voice_path?: string; music_path?: string };
+  },
+  redo?: VideoRedo,
+): { shots: { seconds: number; status: string }[]; voiceover: boolean; music: boolean } {
+  const shot = redo && "shot" in redo ? redo.shot : null;
+  const audio = redo && "audio" in redo ? redo.audio : null;
+  return {
+    shots: v.shots.map((s) => ({ seconds: s.seconds, status: s.idx === shot ? "pending" : s.status })),
+    voiceover: v.voiceover && Boolean(v.voice_script) && (!v.audio.voice_path || audio === "voice"),
+    music: v.music && (!v.audio.music_path || audio === "music"),
+  };
+}

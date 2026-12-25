@@ -71,6 +71,7 @@ export default async function VideoStudioPage() {
         strategies={(strategiesRes.data ?? []) as Strategy[]}
         signedUrls={signedUrls}
         access={level === "full" ? "full" : level === "edit" ? "edit" : "view"}
+        canDelete={(ctx.role === "owner" || ctx.role === "admin") && (level === "edit" || level === "full")}
       />
     </AppShell>
   );
