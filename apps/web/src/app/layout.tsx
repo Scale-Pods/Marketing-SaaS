@@ -4,7 +4,7 @@ import { ViewAsBanner } from "./ViewAsBanner";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ScalePods Growth OS SaaS",
+  title: "ScalePods Growth OS",
   description: "Multi-tenant marketing operating system for high-growth brands.",
 };
 

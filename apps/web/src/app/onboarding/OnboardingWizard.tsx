@@ -771,7 +771,7 @@ export function OnboardingWizard({
 
       {/* Footer */}
       <div className="max-w-4xl w-full mx-auto text-center pt-4 text-[11px] text-muted-foreground/60">
-        ScalePods Growth OS SaaS · Tenant Isolation Guaranteed · All data stored securely in Supabase
+        ScalePods Growth OS · Tenant Isolation Guaranteed · All data stored securely in Supabase
       </div>
     </div>
   );
