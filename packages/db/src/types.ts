@@ -1941,6 +1941,8 @@ export type Database = {
       request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
       retry_lead: { Args: { p_lead: string }; Returns: undefined };
       touch_membership: { Args: { p_org: string }; Returns: undefined };
+      worker_heartbeat: { Args: Record<string, never>; Returns: undefined };
+      worker_last_seen: { Args: Record<string, never>; Returns: string | null };
       set_workspace_pause: { Args: { p_org: string; p_what: "ai" | "publishing"; p_paused: boolean }; Returns: undefined };
       track_instagram_post: {
         Args: { p_org: string; p_user: string; p_account: string; p_post_id: string; p_url: string; p_caption: string; p_keywords: string[]; p_close: boolean; p_message: string; p_link: string | null; p_reply: string | null };

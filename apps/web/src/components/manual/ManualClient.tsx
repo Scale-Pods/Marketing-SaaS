@@ -186,7 +186,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       {
         name: "Platform",
         route: "/settings/platform",
-        description: "Real-time system health telemetry, database connectivity diagnostics, and cache status.",
+        description: "Whether publishing, channels, AI and background processing are working, and what failed in the last 7 days.",
         icon: Activity,
         roles: "Owner & Admin",
       },

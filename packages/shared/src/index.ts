@@ -9,6 +9,7 @@ export * from "./brandContext";
 export * from "./queues";
 export * from "./instagram-link";
 export * from "./team-access";
+export * from "./health";
 export * from "./uploads";
 export * from "./publishing";
 export * from "./alerts";
