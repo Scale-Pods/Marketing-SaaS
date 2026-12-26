@@ -1,0 +1,429 @@
+// The in-app manual. Every line describes what the screens do today: it was written from the screens themselves, so
+// when a screen changes, its entry here changes with it. A button named in “curly quotes” must exist in the app —
+// tests/manual.test.ts checks that, and that every menu item has an entry.
+
+export interface ScreenAccess {
+  /** The access switch on Team & access that controls the screen. */
+  feature?: string;
+  /** Only the owner and admins. */
+  managerOnly?: boolean;
+}
+
+/** One rule for the menu and the manual, keyed by the menu's item keys. */
+export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
+  dashboard: {},
+  business: { feature: "brand" },
+  intelligence: { feature: "intelligence" },
+  trends: { feature: "trends" },
+  trend_alerts: { feature: "trend_alerts" },
+  strategy: { feature: "strategy" },
+  studio: { feature: "studio" },
+  carousel_studio: { feature: "carousel_studio" },
+  video_studio: { feature: "video_studio" },
+  review: { feature: "review" },
+  calendar: { feature: "calendar" },
+  publishing: { feature: "publishing" },
+  blog: { feature: "blog" },
+  board: { feature: "board" },
+  analytics: { feature: "analytics" },
+  leads: { feature: "leads" },
+  automations: { feature: "leads" },
+  settings: {},
+  channels: { managerOnly: true },
+  team: { managerOnly: true },
+  platform: { managerOnly: true },
+  manual: {},
+};
+
+export type ScreenFeatures = readonly { feature: string; level: string }[];
+
+export function canOpenScreen(screen: string, role: string, features: ScreenFeatures): boolean {
+  const access = SCREEN_ACCESS[screen] ?? {};
+  if (access.managerOnly) return role === "owner" || role === "admin";
+  return !access.feature || features.find((f) => f.feature === access.feature)?.level !== "none";
+}
+
+export interface ManualEntry {
+  /** The menu key of the screen, or "signing_in". */
+  id: string;
+  label: string;
+  href: string;
+  what: string;
+  steps: string[];
+  tip?: string;
+}
+
+export interface ManualGroup {
+  section: string;
+  blurb: string;
+  entries: ManualEntry[];
+}
+
+export const MANUAL_GROUPS: readonly ManualGroup[] = [
+  {
+    section: "Overview",
+    blurb: "Where things stand today.",
+    entries: [
+      {
+        id: "dashboard",
+        label: "Dashboard",
+        href: "/dashboard",
+        what: "What is waiting, what is going out this week, and which accounts are connected.",
+        steps: [
+          "Read the numbers at the top: “Approved & ready”, “Published this month”, “Total engagement” and “Pending review”.",
+          "“This week” shows what is due to go out, and “Recent activity” what happened lately.",
+          "Use “Create Post” or “Generate Strategy” to get straight to work.",
+        ],
+        tip: "Until your first post is scheduled, parts of this screen show sample data and are labelled that way.",
+      },
+    ],
+  },
+  {
+    section: "Marketing Strategy",
+    blurb: "Teach the system about the business, then decide what to talk about.",
+    entries: [
+      {
+        id: "business",
+        label: "Business",
+        href: "/clients",
+        what: "The brand knowledge every other screen writes from. A workspace can hold more than one brand.",
+        steps: [
+          "Fill in the business details, the audience and your goals, then press “Save business profile”.",
+          "Add the companies you compete with using “Add competitor”, and upload guidelines or product pictures with “Upload asset”.",
+          "On “Logo & Visual Kit” add your logos and colours, then press “Save Brand Kit”.",
+          "On “Voice & Tone” set tone words, banned phrases, calls to action and hashtags, then press “Save Voice & Guardrails”.",
+          "For another brand use “Add Brand”. Switch brands at the top of the menu.",
+        ],
+        tip: "Vague answers here produce vague content everywhere else. Saving does not start a report by itself: that is the next screen.",
+      },
+      {
+        id: "intelligence",
+        label: "Intelligence",
+        href: "/intelligence",
+        what: "A research report on your website, social pages, competitors, search and audience, with a summary and next steps.",
+        steps: [
+          "Save the business profile first, including your website and social links.",
+          "Press “Generate report”. The cost in credits is shown on the button.",
+          "Read it section by section. “Regenerate report” makes a fresh one after your profile changes.",
+          "“Go to Trends” takes the report's search topics to the next step.",
+        ],
+        tip: "Anyone who can open the screen can read a report. Running one needs Edit access on Strategy.",
+      },
+      {
+        id: "trends",
+        label: "Trends",
+        href: "/trends",
+        what: "What people are talking about now, ranked by how relevant it is to your business.",
+        steps: [
+          "Press “Run manual scan”, choose where to look and what to search for, then “Start scan”. The window shows the cost.",
+          "Scans run only when you start them.",
+          "Look at the “Latest scan” or a longer period. Each card links to its source so you can check it.",
+          "Select the trends worth using, then press “Generate Strategy”.",
+          "Or press “Create Post” on a single trend to build one post in AI Studio.",
+        ],
+        tip: "The search topics come from your Intelligence report, so make that first.",
+      },
+      {
+        id: "trend_alerts",
+        label: "Trend Alerts",
+        href: "/trend-alerts",
+        what: "Watch a topic, brand or competitor, and be told only when something matters.",
+        steps: [
+          "Press “New watch item”. Name it, and under “What counts, and what does not” describe it in plain words: the AI judges every story against that.",
+          "Add keywords, pick the sources, choose “How often” to check and set the “Monthly budget (credits)”, then press “Create watch item”.",
+          "Open the watch item. “Feed” groups the same story from different outlets; “Filtered out” shows what was dropped and why.",
+          "Under “Alert rules” press “Add rule” to choose who is told, how (in the app and email, Slack or a webhook) and how soon.",
+          "“Run now” checks at once; “Pause” stops the checks and keeps the history. “Check history” shows what each check cost.",
+        ],
+        tip: "A new watch item has no alert rule. Without one, stories appear in the feed but nobody is notified.",
+      },
+      {
+        id: "strategy",
+        label: "Strategy",
+        href: "/strategy",
+        what: "The plan: what to post, where and when, built from your profile, your report and the trends you pick.",
+        steps: [
+          "Press “Generate strategy”, pick trends if you want them, choose the scope, platform and content type, then “Generate”.",
+          "Open a strategy to read its sections and its calendar. “Regenerate” redoes one section without touching the rest.",
+          "Press “Approve” on the strategy you want to work from.",
+          "Press “Create post” to build one of the planned posts in AI Studio.",
+        ],
+        tip: "Every strategy is kept. A new one never replaces the approved one until you approve it.",
+      },
+    ],
+  },
+  {
+    section: "Content Generation",
+    blurb: "Make the posts, then have someone sign them off.",
+    entries: [
+      {
+        id: "studio",
+        label: "AI Studio",
+        href: "/studio",
+        what: "One post at a time, picture and words together. A single image or a carousel.",
+        steps: [
+          "Press “New post” and choose what it is about: “A live trend”, “The strategy” or “My own topic”.",
+          "Pick a look, the post type, platform, shape and model. A reference image copies a look, not its content.",
+          "Press “Write the brief”. You get the words and the picture instructions to edit; no picture is paid for yet.",
+          "Press “Generate”. Pick the option you like, or use “Redo this slide” on a carousel slide that came out wrong.",
+          "Press “Save” to keep it, or “Send to Review” to ask for approval.",
+        ],
+        tip: "Add your logo on the Business screen to have it stamped on your pictures.",
+      },
+      {
+        id: "carousel_studio",
+        label: "Carousel Studio",
+        href: "/carousel-studio",
+        what: "A topic in, a branded carousel out, as images, a PDF or videos.",
+        steps: [
+          "Press “New carousel”, choose what it is about, then “Draft outline”.",
+          "Edit the slides: the headlines, the steps, the caption and hashtags. “Add step slide” adds one.",
+          "Choose what to make: images, a PDF for LinkedIn, or a video per slide. Rendering is free.",
+          "Check the result, then “Save” or “Send to Review”.",
+        ],
+        tip: "You can leave the page while it renders. The first slide stays the cover and the last the call to action.",
+      },
+      {
+        id: "video_studio",
+        label: "Video Studio",
+        href: "/video-studio",
+        what: "A short video from AI clips, or from your carousel slides.",
+        steps: [
+          "Press “New video” and pick “AI video clips” (costs money per second) or “Motion graphics” (made from a carousel, free).",
+          "For motion graphics, choose the carousel and press “Make motion video”: that is all.",
+          "For AI clips, press “Write the storyboard” and edit each shot: what the camera sees and the words on screen.",
+          "Add “Voiceover” or “Background music” if you want them.",
+          "Press “Make the video”. The price is shown and you confirm it before anything paid is made.",
+          "“Redo this shot” remakes one shot only. When it is right, “Save” or “Send to Review”.",
+        ],
+        tip: "Shots already made are kept and not paid for twice. One video can never cost more than the limit shown.",
+      },
+      {
+        id: "review",
+        label: "Creative Review",
+        href: "/review",
+        what: "Every saved post in one queue, to check, change and approve.",
+        steps: [
+          "Filter by brand, platform, type or status. “Sent to me” shows what is waiting for you.",
+          "Open a post to see it as it will look. Add a comment, a file or a link for the reviewer.",
+          "Press “Send for review” and choose who should check it.",
+          "The reviewer presses “Approve”, or “Send back” with a note on what to change.",
+          "“Replace” swaps the picture or video, and “Revise with AI” rewrites the words.",
+          "“Import” brings in a design you made somewhere else.",
+        ],
+        tip: "Approving needs Full access to Creative Review. Where your plan requires approval, someone other than the writer does it.",
+      },
+    ],
+  },
+  {
+    section: "Publishing Engine",
+    blurb: "Decide when things go out, and send them.",
+    entries: [
+      {
+        id: "calendar",
+        label: "Calendar",
+        href: "/calendar",
+        what: "Every post with a date on one month: scheduled, published or failed.",
+        steps: [
+          "Move between months with the arrows, or press “Today”.",
+          "Click a day to see its posts, or “Create post for this day”.",
+          "Click a post to view it, change its time or cancel it.",
+        ],
+      },
+      {
+        id: "publishing",
+        label: "Publishing",
+        href: "/publishing",
+        what: "Post now or schedule to Instagram, Facebook, LinkedIn, YouTube and X, and see how every post went.",
+        steps: [
+          "“Ready to publish” lists what can go out. Open one and choose the channels.",
+          "Press “Post now”, or pick a date and time at least 5 minutes ahead and press “Schedule”.",
+          "“New post” lets you write one by hand and see a preview.",
+          "“Recent activity” shows each post's state. “View live” opens it; a failed one says why and offers “Retry now”.",
+        ],
+        tip: "“Post now” is public and cannot be taken back from here, so it asks you to confirm. Connect your accounts in Channels first.",
+      },
+      {
+        id: "blog",
+        label: "Blog",
+        href: "/blog",
+        what: "Articles in your brand's design, approved and then published to your website.",
+        steps: [
+          "Press “Draft with AI” and answer the short questions, or “New post” to write it yourself.",
+          "Edit the text, pictures and design, and check it with “Preview”.",
+          "Press “Send for approval”. The approver presses “Approve” or “Send back”.",
+          "“Publish to your website” works for a connected WordPress, Webflow or own website. Otherwise press “Download”.",
+        ],
+        tip: "Changing an approved article means it needs approval again. Websites are connected in Channels.",
+      },
+    ],
+  },
+  {
+    section: "Team",
+    blurb: "Hand work out, and check it when it comes back.",
+    entries: [
+      {
+        id: "board",
+        label: "Board",
+        href: "/board",
+        what: "The team's tasks in columns or as a list.",
+        steps: [
+          "Press “New task”. Say what needs doing, then pick “Who does it”, “Who checks it”, the priority and a due date.",
+          "Drag a card between columns, or open it to comment, add files and change details. Type @ to mention someone.",
+          "When the work is finished, press “Send to be checked”.",
+          "The checker presses “Accept”, or “Send back” with what needs to change.",
+          "“Assigned to me” shows only your own tasks.",
+        ],
+        tip: "Only the checker, or someone with Full access to Board, can move checked work to Done.",
+      },
+    ],
+  },
+  {
+    section: "Insight",
+    blurb: "See what worked, and answer the people who respond.",
+    entries: [
+      {
+        id: "analytics",
+        label: "Analytics",
+        href: "/analytics",
+        what: "What happened after publishing: engagement, likes, comments, views and your best posts.",
+        steps: [
+          "Choose the brand, date range and channel.",
+          "Press “Refresh now” for new numbers, or “Export CSV” to take them away.",
+          "Open a top post to see its own figures.",
+          "Press “Get advice” for AI notes on what is working. The cost is shown first.",
+        ],
+        tip: "Numbers appear within 12 hours of a post going out. “Best time to post” needs at least 5 posts with results.",
+      },
+      {
+        id: "leads",
+        label: "Leads",
+        href: "/leads",
+        what: "Everyone who commented on your Instagram posts, and whether they were sent your message.",
+        steps: [
+          "Press “Sync comments now” to bring in recent comments.",
+          "Filter by post or message status.",
+          "“Retry failed” sends failed messages again. “Export CSV” downloads the list.",
+        ],
+        tip: "This needs a connected Instagram professional account.",
+      },
+      {
+        id: "automations",
+        label: "Automations",
+        href: "/automations",
+        what: "Send a private message when someone comments a keyword on your Instagram post.",
+        steps: [
+          "Choose the post: one published here, or one “Already on Instagram” by pasting its link.",
+          "Add the trigger keywords and try a comment to see whether it would match.",
+          "Write the private message, with an optional link and public reply, then press “Save automation”.",
+        ],
+        tip: "One automation per post. Instagram allows one message per comment, within 7 days of it.",
+      },
+      {
+        id: "settings",
+        label: "Settings",
+        href: "/settings",
+        what: "Your account and how the app looks. Owners and admins also control the workspace here.",
+        steps: [
+          "Change your name, change your password by email, or sign out.",
+          "Switch between dark and light, and turn email notifications on or off.",
+          "Owners and admins can rename the workspace, and use the “Safety switches” to pause AI spending or everything going out.",
+          "They also find credits and billing, and the security and activity log, from here.",
+        ],
+        tip: "Posts that fall due while publishing is paused are marked failed, not sent later by themselves.",
+      },
+      {
+        id: "channels",
+        label: "Channels",
+        href: "/settings/channels",
+        what: "Owners and admins: the social accounts and websites this workspace publishes to.",
+        steps: [
+          "Choose the brand, press “Connect New Channel” and sign in on the platform.",
+          "“Check now” tests a connection. “Reconnect” fixes one that has stopped working.",
+          "Connect your website under Websites to publish blog articles to it.",
+        ],
+        tip: "Instagram needs a Business or Creator account. Your plan sets how many channels you can connect.",
+      },
+      {
+        id: "team",
+        label: "Team & access",
+        href: "/settings/team",
+        what: "Owners and admins: who is in the workspace and what each person can reach.",
+        steps: [
+          "Press “Invite”, choose a role, then “Create invite link”. No email is sent from here: send them the link yourself.",
+          "Open a person to change their role, set a monthly credit limit, or change what they can reach screen by screen.",
+          "“View as” shows you the app as they see it.",
+          "“Suspend” blocks someone and keeps their work and settings. “Remove from the workspace” takes them out.",
+        ],
+        tip: "Each level includes the ones before it: None, View, Edit and Full. None hides the screen and refuses it.",
+      },
+      {
+        id: "platform",
+        label: "Platform",
+        href: "/settings/platform",
+        what: "Owners and admins: whether everything is working.",
+        steps: [
+          "Read the line at the top, then the card for each area.",
+          "Look at “What went wrong in the last 7 days” and open an item to deal with it.",
+          "Press “Check again” after fixing something.",
+        ],
+      },
+      {
+        id: "signing_in",
+        label: "Signing in",
+        href: "/settings",
+        what: "How you get in, and why a screen or button may be missing.",
+        steps: [
+          "Sign in with your email and password. “Forgot password?” on the sign-in page sends a reset link.",
+          "To join a team, open the invitation link you were given and sign in or create an account.",
+          "Screens you have no access to are not in the menu. An owner or admin can change that in Team & access.",
+          "The bell at the top holds your notifications.",
+        ],
+      },
+    ],
+  },
+];
+
+/** The order to do things in the first time. `id` is a screen above. */
+export const MANUAL_QUICK_START: readonly { id: string; text: string }[] = [
+  { id: "business", text: "Fill in your business profile, logo and voice, and save." },
+  { id: "intelligence", text: "Generate the report and read what it says about you." },
+  { id: "trends", text: "Run a scan to see what is worth talking about." },
+  { id: "strategy", text: "Generate a plan and approve it." },
+  { id: "studio", text: "Make your first post and send it to review." },
+  { id: "review", text: "Approve it, or send it back with a note." },
+  { id: "channels", text: "Connect the accounts you publish to." },
+  { id: "publishing", text: "Post it now, or schedule it." },
+  { id: "analytics", text: "Come back in a few days to see what worked." },
+];
+
+export const MANUAL_PROMISES: readonly { title: string; text: string }[] = [
+  {
+    title: "AI work shows its cost before you start it.",
+    text: "Credits are shown on the button or beside it, and video asks you to confirm the price. Trend Alerts checks on your schedule, inside the monthly budget you set.",
+  },
+  {
+    title: "Nothing is posted without someone choosing to.",
+    text: "A post goes out only when a person presses “Post now” or “Schedule”, and where your plan requires approval it must be approved first.",
+  },
+];
+
+export const MANUAL_WORDS: readonly { term: string; text: string }[] = [
+  { term: "Workspace", text: "Your company's private space: its people, plan, credits and content. No other customer can see it." },
+  { term: "Brand", text: "One business or product line, with its own logo, voice, channels and content." },
+  { term: "Channel", text: "A connected social account that posts can be sent to." },
+  { term: "Credits", text: "What AI work is paid with. Your plan gives an amount each month." },
+];
+
+export function visibleManual(role: string, features: ScreenFeatures) {
+  const groups = MANUAL_GROUPS.map((g) => ({
+    ...g,
+    entries: g.entries.filter((e) => canOpenScreen(e.id, role, features)),
+  })).filter((g) => g.entries.length > 0);
+  const byId = new Map(groups.flatMap((g) => g.entries).map((e) => [e.id, e]));
+  const quickStart = MANUAL_QUICK_START.flatMap((s) => {
+    const entry = byId.get(s.id);
+    return entry ? [{ ...s, label: entry.label, href: entry.href }] : [];
+  });
+  return { groups, quickStart };
+}
