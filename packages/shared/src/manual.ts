@@ -379,6 +379,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "To join a team, open the invitation link you were given and sign in or create an account.",
           "Screens you have no access to are not in the menu. An owner or admin can change that in Team & access.",
           "The bell at the top holds your notifications.",
+          "For help at any time, press the round button at the bottom right: ask the assistant, or “Talk to our team”.",
         ],
       },
     ],

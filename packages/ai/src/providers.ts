@@ -1,4 +1,5 @@
 import { ProviderFailure, type Embedder, type TextProvider, type TextRequest, type TextResponse } from "./ports";
+import type { ChatProvider, ChatRequest } from "./support";
 
 function failure(provider: string, status: number, body: string): ProviderFailure {
   // Short, with anything that looks like a key removed: this text goes into the worker log.
@@ -96,6 +97,84 @@ export function openAiEmbedder(apiKey: string, fetchImpl: typeof fetch = fetch):
       const rows = [...(j.data ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
       if (rows.length !== inputs.length || rows.some((r) => !Array.isArray(r.embedding))) throw new ProviderFailure("openai returned unexpected embeddings", res.status, false);
       return { vectors: rows.map((r) => r.embedding as number[]), tokens: j.usage?.total_tokens ?? 0 };
+    },
+  };
+}
+
+/** OpenAI, answering in pieces (server-sent events), with earlier turns of the conversation. */
+export function openAiChatProvider(apiKey: string, fetchImpl: typeof fetch = fetch): ChatProvider {
+  return {
+    async *stream(req: ChatRequest) {
+      let res: Response;
+      try {
+        res = await fetchImpl("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model: req.model,
+            messages: [{ role: "system", content: req.system }, ...req.history.map((t) => ({ role: t.role, content: t.text })), { role: "user", content: req.user }],
+            max_completion_tokens: req.maxOutputTokens,
+            stream: true,
+            // the token counts arrive in one last piece
+            stream_options: { include_usage: true },
+            // GPT-6 reasons by default, and hidden reasoning is billed and counts against the limit above.
+            ...(req.model.startsWith("gpt-6") ? { reasoning_effort: "none" } : req.temperature !== undefined ? { temperature: req.temperature } : {}),
+          }),
+          signal: req.signal,
+        });
+      } catch (e) {
+        throw new ProviderFailure(`openai request failed: ${e instanceof Error ? e.name : "error"}`, null, true);
+      }
+      if (!res.ok) throw failure("openai", res.status, await res.text());
+      if (!res.body) throw new ProviderFailure("openai returned no stream", res.status, true);
+
+      const usage = { inputTokens: 0, outputTokens: 0 };
+      let ended = false;
+      const read = function* (line: string): Generator<string> {
+        if (!line.startsWith("data:")) return;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") {
+          ended = true;
+          return;
+        }
+        let j: {
+          choices?: { delta?: { content?: string | null } }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+          error?: { message?: string };
+        };
+        try {
+          j = JSON.parse(data);
+        } catch {
+          throw new ProviderFailure("openai sent a piece that could not be read", null, false);
+        }
+        if (j.error) throw new ProviderFailure(`openai stopped: ${(j.error.message ?? "error").slice(0, 160)}`, null, false);
+        if (j.usage) {
+          usage.inputTokens = j.usage.prompt_tokens ?? 0;
+          usage.outputTokens = j.usage.completion_tokens ?? 0;
+        }
+        const text = j.choices?.[0]?.delta?.content;
+        if (text) yield text;
+      };
+
+      const decoder = new TextDecoder();
+      const reader = res.body.getReader();
+      let buffer = "";
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = done ? "" : lines.pop()!;
+          for (const line of lines) yield* read(line);
+          if (done) break;
+        }
+      } catch (e) {
+        if (e instanceof ProviderFailure) throw e;
+        throw new ProviderFailure(`openai stream broke: ${e instanceof Error ? e.name : "error"}`, null, true);
+      }
+      // a connection that closes early must not pass as a finished answer
+      if (!ended) throw new ProviderFailure("openai's answer was cut off", null, true);
+      return usage;
     },
   };
 }

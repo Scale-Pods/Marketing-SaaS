@@ -1514,6 +1514,25 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      support_conversations: {
+        Row: { id: string; org_id: string; user_id: string; created_at: string; last_message_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      support_messages: {
+        /** cost and token columns exist but only the server can read them */
+        Row: { id: string; org_id: string; conversation_id: string; user_id: string; seq: number; role: "user" | "assistant"; status: "pending" | "done" | "failed"; body: string; screens: string[]; helpful: boolean | null; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      support_requests: {
+        Row: { id: string; org_id: string; user_id: string; conversation_id: string | null; kind: "contact" | "feedback"; email: string; message: string; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       billing_events: {
         Row: { id: string; org_id: string; provider: string; event_id: string; event_type: string; provider_subscription_id: string | null; status: string | null; event_at: string; outcome: string; detail: string | null; created_at: string };
         Insert: never;
@@ -2030,6 +2049,20 @@ export type Database = {
       };
       billing_enforce_expiry: { Args: Record<string, never>; Returns: number };
       billing_grant_monthly_credits: { Args: Record<string, never>; Returns: number };
+      support_ask: {
+        Args: { p_org: string; p_user: string; p_conversation: string | null; p_body: string; p_estimate: number; p_daily_limit: number; p_month_cap: number };
+        Returns: { conversation_id: string; answer_id: string }[];
+      };
+      support_finish: {
+        Args: { p_answer: string; p_status: "done" | "failed"; p_body: string; p_screens: string[]; p_model: string; p_input_tokens: number; p_output_tokens: number; p_cost: number };
+        Returns: boolean;
+      };
+      support_rate: { Args: { p_answer: string; p_helpful: boolean }; Returns: boolean };
+      support_request: {
+        Args: { p_org: string; p_user: string; p_kind: "contact" | "feedback"; p_email: string; p_message: string; p_conversation: string | null; p_daily_limit: number };
+        Returns: string;
+      };
+      support_purge: { Args: { p_days: number }; Returns: number };
       credits_reconcile: { Args: Record<string, never>; Returns: { org_id: string; balance: number }[] };
       create_organization: {
         Args: {

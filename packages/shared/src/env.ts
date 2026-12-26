@@ -42,6 +42,10 @@ export const webEnvSchema = z
     NEXT_PUBLIC_GOOGLE_AUTH: z.enum(["true", "false"]).optional(),
     TURNSTILE_SITE_KEY: z.string().optional(),
     TURNSTILE_SECRET_KEY: z.string().optional(),
+    // The help assistant (OpenAI). Without it the assistant says it is not switched on; everything else works.
+    OPENAI_API_KEY: z.string().optional(),
+    // 'fake' answers with a fixed test reply (local screen tests only, ignored in production).
+    AI_CHAT_PROVIDER: z.string().optional(),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === "production" && !env.SUPABASE_SERVICE_ROLE_KEY) {

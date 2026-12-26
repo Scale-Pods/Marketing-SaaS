@@ -61,6 +61,10 @@ export default function PrivacyPage() {
                   list, with whether a message was sent and the result.
                 </li>
                 <li>
+                  <strong>Help assistant.</strong> The questions you type, the answers, and the messages you send to our team. To answer, your question and a
+                  short summary of your workspace’s status (plan, credits, connected channels and recent error messages) are sent to OpenAI.
+                </li>
+                <li>
                   <strong>Billing details.</strong> Your plan, invoices and payment status. Card details are entered with and held by our payment provider;
                   we do not store card numbers.
                 </li>
@@ -153,6 +157,7 @@ export default function PrivacyPage() {
             <ul>
               <li>Workspace data is kept while your account is active.</li>
               <li>When you ask us to delete a workspace or your data, we delete it within 30 days. Copies in backups are removed as the backups expire.</li>
+              <li>Help assistant conversations and messages to our team are kept for 90 days.</li>
               <li>Lead records (who commented, and any message sent to them) are kept for up to 12 months.</li>
               <li>We keep invoices and payment records for as long as tax and accounting law requires, and a short security log without workspace content.</li>
             </ul>

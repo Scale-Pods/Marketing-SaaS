@@ -9,6 +9,7 @@ import {
   automationPayloadSchema,
   leadPayloadSchema,
   RESCUE_AFTER_MINUTES,
+  SUPPORT_LIMITS,
   createLogger,
   isJobQueue,
   jobPayloadSchema,
@@ -324,6 +325,10 @@ async function main() {
     if (summary.exportsExpired > 0 || summary.workspacesDeleted > 0) {
       log.warn("workspace maintenance", { exports_expired: summary.exportsExpired, workspaces_deleted: summary.workspacesDeleted });
     }
+    // Help assistant chats and messages to our team are kept for a set time only.
+    const purged = await db.rpc("support_purge", { p_days: SUPPORT_LIMITS.retentionDays });
+    if (purged.error) summary.failures.push(`old help chats were not removed: ${purged.error.message}`);
+    else if (typeof purged.data === "number" && purged.data > 0) log.info("old help chats removed", { messages: purged.data });
     if (summary.failures.length > 0) throw new Error(`workspace maintenance had ${summary.failures.length} problem(s): ${summary.failures.join("; ").slice(0, 800)}`);
   });
   await boss.schedule(QUEUE_NAMES.WORKSPACE_MAINTENANCE, "20 * * * *");

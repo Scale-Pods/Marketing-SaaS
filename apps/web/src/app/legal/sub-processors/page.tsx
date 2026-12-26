@@ -66,7 +66,7 @@ export default function SubProcessorsPage() {
               <ul>
                 <li>
                   <strong>OpenAI</strong>: generates text and images. Receives the instructions, brand details and any text or images you provide for that
-                  request.
+                  request. It also answers the help assistant, and receives the question with a short summary of the workspace’s status.
                 </li>
                 <li>
                   <strong>Google (Gemini)</strong>: generates text, images and video. Receives the same kind of request content.

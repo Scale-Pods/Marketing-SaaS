@@ -6,6 +6,7 @@ import { ToastProvider } from "./ui/Toast";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { WorkspaceStatusBanner } from "./WorkspaceStatusBanner";
+import { HelpAssistant } from "./help/HelpAssistant";
 import type { Organization, Brand, Profile, OrgRole } from "@growth-os/db";
 
 interface AppShellProps {
@@ -67,11 +68,12 @@ export function AppShell({
           onMobileOpen={() => setMobileOpen(true)}
         />
 
-        <main className="flex-1 max-w-[1680px] w-full mx-auto p-4 md:p-8 space-y-8 relative overflow-x-clip">
+        <main className="flex-1 max-w-[1680px] w-full mx-auto p-4 pb-24 md:p-8 md:pb-24 space-y-8 relative overflow-x-clip">
           <WorkspaceStatusBanner org={currentOrg} role={userRole} />
           {children}
         </main>
       </div>
+      <HelpAssistant key={`${currentOrg.id}:${profile?.id ?? userEmail}`} userKey={`${profile?.id ?? userEmail}:${currentOrg.id}`} workspaceName={currentOrg.name} />
     </div>
     </ToastProvider>
     </PermissionsProvider>

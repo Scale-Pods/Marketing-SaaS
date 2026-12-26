@@ -77,6 +77,10 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "ai_usage" },
   { table: "subscriptions" },
   { table: "invoices" },
+  // The help assistant's chats and messages to our team. What an answer cost us stays out.
+  { table: "support_conversations" },
+  { table: "support_messages", omit: ["cost_usd", "model", "input_tokens", "output_tokens"] },
+  { table: "support_requests" },
 ];
 
 /**

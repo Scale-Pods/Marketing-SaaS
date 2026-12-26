@@ -467,6 +467,14 @@ insert into public.analytics_insights (org_id, brand_id, posts_analyzed, period_
 -- Workspace data: an export row per workspace (the catalogue needs one per table)
 insert into public.data_exports (org_id) values (isolation_test.id('org_a')), (isolation_test.id('org_b'));
 
+-- Help assistant: a chat and a request per workspace, belonging to that workspace's owner
+insert into public.support_conversations (id, org_id, user_id)
+  select ('5c000000-0000-0000-0000-00000000000' || case x when 'a' then '1' else '2' end)::uuid, isolation_test.id('org_' || x), isolation_test.id(x || '_owner') from unnest(array['a', 'b']) as x;
+insert into public.support_messages (org_id, conversation_id, user_id, role, body)
+  select c.org_id, c.id, c.user_id, 'user', 'secret question' from public.support_conversations c;
+insert into public.support_requests (org_id, user_id, kind, email, message)
+  select isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'contact', 'secret@isolation.test', 'secret request' from unnest(array['a', 'b']) as x;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -4911,6 +4919,88 @@ begin
   select jsonb_array_length(public.export_members(isolation_test.id('org_a'))) into v_n;
   perform isolation_test.record('workspace', 'export_members', 'postgres', 'members come with name and email', v_n >= 3
     and not exists (select 1 from jsonb_array_elements(public.export_members(isolation_test.id('org_a'))) m where m ->> 'email' is null), 'members=' || v_n);
+end;
+$$;
+
+-- The help assistant: the server writes, the person reads only their own, and the limits cannot be skipped.
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b');
+  v_owner uuid := isolation_test.id('a_owner'); v_viewer uuid := isolation_test.id('a_viewer');
+  v_conv uuid; v_answer uuid; v_n int; v_cost numeric; v_ok boolean; res record;
+begin
+  -- signed-in people cannot call the server's functions, whatever they pass
+  for res in
+    select * from (values
+      ('support_ask', format('select * from public.support_ask(%L, %L, null, ''hi'', 0.01, 30, 20)', v_a, v_owner)),
+      ('support_finish', format('select public.support_finish(%L, ''done'', ''x'', ''{}'', ''m'', 1, 1, 0)', gen_random_uuid())),
+      ('support_request', format('select public.support_request(%L, %L, ''contact'', ''a@b.co'', ''hi'', null, 5)', v_a, v_owner)),
+      ('support_purge', 'select public.support_purge(90)')
+    ) as f(name, sql)
+  loop
+    perform isolation_test.record('support', res.name, 'a_owner', 'server-only function refused',
+      (isolation_test.try('a_owner', res.sql)).state = '42501', (isolation_test.try('a_owner', res.sql)).msg);
+  end loop;
+
+  -- a person who is not in the workspace cannot be asked for
+  select * into res from isolation_test.try('postgres', format('select * from public.support_ask(%L, %L, null, ''hi'', 0.01, 30, 20)', v_b, v_owner));
+  perform isolation_test.record('support', 'support_ask', 'postgres', 'refused for a non-member', res.msg = 'NOT_MEMBER', coalesce(res.msg, 'ALLOWED'));
+
+  select conversation_id, answer_id into v_conv, v_answer from public.support_ask(v_a, v_viewer, null, 'how do I connect a channel', 0.01, 30, 20);
+  perform isolation_test.record('support', 'support_ask', 'postgres', 'question and pending answer recorded',
+    (select count(*) from public.support_messages where conversation_id = v_conv) = 2);
+
+  -- someone else's conversation cannot be continued, from the same workspace or another
+  select * into res from isolation_test.try('postgres', format('select * from public.support_ask(%L, %L, %L, ''hi'', 0.01, 30, 20)', v_a, v_owner, v_conv));
+  perform isolation_test.record('support', 'support_ask', 'postgres', 'a colleague''s conversation is refused', res.msg = 'NOT_FOUND', coalesce(res.msg, 'ALLOWED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.support_ask(%L, %L, %L, ''hi'', 0.01, 30, 20)', v_b, isolation_test.id('b_owner'), v_conv));
+  perform isolation_test.record('support', 'support_ask', 'postgres', 'another workspace''s conversation is refused', res.msg = 'NOT_FOUND', coalesce(res.msg, 'ALLOWED'));
+
+  -- only the person who asked reads it; what it cost is not readable at all
+  perform isolation_test.record('support', 'support_messages', 'a_viewer', 'reads their own chat',
+    isolation_test.count_as('a_viewer', format('select count(*)::int from public.support_messages where conversation_id = %L', v_conv)) = 2);
+  perform isolation_test.record('support', 'support_messages', 'a_owner', 'cannot read a colleague''s chat',
+    isolation_test.count_as('a_owner', format('select count(*)::int from public.support_messages where conversation_id = %L', v_conv)) = 0);
+  select * into res from isolation_test.try('a_viewer', 'select cost_usd from public.support_messages');
+  perform isolation_test.record('support', 'support_messages', 'a_viewer', 'cost is not readable', res.state = '42501', coalesce(res.msg, 'ALLOWED'));
+
+  -- daily limit counts questions, per person
+  select * into res from isolation_test.try('postgres', format('select * from public.support_ask(%L, %L, null, ''again'', 0.01, 1, 20)', v_a, v_viewer));
+  perform isolation_test.record('support', 'support_ask', 'postgres', 'daily limit holds', res.msg = 'SUPPORT_DAILY_LIMIT', coalesce(res.msg, 'ALLOWED'));
+
+  -- the monthly cap counts what is held for answers still being written, across all workspaces
+  select * into res from isolation_test.try('postgres', format('select * from public.support_ask(%L, %L, null, ''hi'', 0.01, 30, 0.015)', v_b, isolation_test.id('b_owner')));
+  perform isolation_test.record('support', 'support_ask', 'postgres', 'monthly cap holds across workspaces', res.msg = 'SUPPORT_BUDGET', coalesce(res.msg, 'ALLOWED'));
+
+  select public.support_finish(v_answer, 'done', 'Open Channels.', array['channels'], 'm', 100, 20, 0.002) into v_ok;
+  select cost_usd into v_cost from public.support_messages where id = v_answer;
+  perform isolation_test.record('support', 'support_finish', 'postgres', 'records the real cost', v_ok and v_cost = 0.002, 'cost=' || v_cost);
+  select public.support_finish(v_answer, 'failed', '', '{}', 'm', 0, 0, 0) into v_ok;
+  perform isolation_test.record('support', 'support_finish', 'postgres', 'finishes once only', not v_ok);
+
+  -- rating: own answer yes, a colleague's no
+  perform isolation_test.try('a_owner', format('select public.support_rate(%L, true)', v_answer));
+  perform isolation_test.record('support', 'support_rate', 'a_owner', 'cannot rate a colleague''s answer',
+    (select helpful from public.support_messages where id = v_answer) is null);
+  perform isolation_test.try('a_viewer', format('select public.support_rate(%L, true)', v_answer));
+  perform isolation_test.record('support', 'support_rate', 'a_viewer', 'rates their own answer',
+    (select helpful from public.support_messages where id = v_answer) is true);
+
+  -- requests to the team are limited per person
+  perform public.support_request(v_a, v_viewer, 'feedback', 'v@isolation.test', 'one', v_conv, 2);
+  perform public.support_request(v_a, v_viewer, 'contact', 'v@isolation.test', 'two', null, 2);
+  select * into res from isolation_test.try('postgres', format('select public.support_request(%L, %L, ''contact'', ''v@isolation.test'', ''three'', null, 2)', v_a, v_viewer));
+  perform isolation_test.record('support', 'support_request', 'postgres', 'daily limit holds', res.msg = 'SUPPORT_DAILY_LIMIT', coalesce(res.msg, 'ALLOWED'));
+
+  -- retention
+  select * into res from isolation_test.try('postgres', 'select public.support_purge(7)');
+  perform isolation_test.record('support', 'support_purge', 'postgres', 'refuses a period that would forget this month''s spending', res.state = '22023', coalesce(res.msg, 'ALLOWED'));
+  update public.support_messages set created_at = now() - interval '100 days' where conversation_id = v_conv;
+  update public.support_conversations set last_message_at = now() - interval '100 days' where id = v_conv;
+  perform public.support_purge(90);
+  select count(*) into v_n from public.support_conversations where id = v_conv;
+  perform isolation_test.record('support', 'support_purge', 'postgres', 'removes old chats', v_n = 0
+    and exists (select 1 from public.support_messages where org_id = v_a), 'left=' || v_n);
 end;
 $$;
 

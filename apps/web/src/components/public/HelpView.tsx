@@ -7,7 +7,8 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
-import { sendFeedback } from "./pending-actions";
+import { saveFeedback } from "@/app/help/actions";
+import { teamEmail } from "@/components/help/mailto";
 
 const GETTING_STARTED_STEPS = [
   {
@@ -60,7 +61,6 @@ function HelpContent() {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
 
   function handleSubmitFeedback(e: React.FormEvent) {
@@ -70,15 +70,13 @@ function HelpContent() {
       return;
     }
     startTransition(async () => {
-      const res = await sendFeedback({
-        email: email.trim() || undefined,
-        message: message.trim(),
-      });
+      const res = await saveFeedback({ message: message.trim() });
       if (!res.ok) notify(res.error.message, "error");
       else {
+        window.location.href = teamEmail("Growth OS feedback", message.trim());
         setFeedbackOpen(false);
         setMessage("");
-        notify("Feedback sent — thank you!", "success");
+        notify("Your email app opens with the message filled in. Press Send there.", "success");
       }
     });
   }
@@ -161,20 +159,6 @@ function HelpContent() {
         size="md"
       >
         <form onSubmit={handleSubmitFeedback} className="space-y-4 text-xs">
-          <div className="space-y-1.5">
-            <label htmlFor="feedback-email" className="font-semibold text-foreground">
-              Your email (optional)
-            </label>
-            <input
-              id="feedback-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-              className="input w-full"
-            />
-          </div>
-
           <div className="space-y-1.5">
             <label htmlFor="feedback-msg" className="font-semibold text-foreground">
               Message <span className="text-destructive">*</span>

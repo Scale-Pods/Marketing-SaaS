@@ -37,3 +37,4 @@ export * from "./webflow-fields";
 export * from "./board";
 export * from "./workspace-data";
 export * from "./manual";
+export * from "./help";
