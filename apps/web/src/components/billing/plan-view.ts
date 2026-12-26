@@ -18,12 +18,15 @@ export interface PlanView {
 }
 
 export interface SubscriptionView {
-  status: "created" | "active" | "past_due" | "halted" | "cancelled" | "completed";
+  status: "created" | "active" | "past_due" | "halted" | "paused" | "cancelled" | "completed";
   planId: string;
   interval: "monthly" | "yearly";
   periodEnd: string | null;
   graceEndsAt: string | null;
   cancelRequested: boolean;
+  /** A plan chosen to start when this one ends, and whether its payment has been approved. */
+  nextPlanId: string | null;
+  nextConfirmed: boolean;
 }
 
 /** Prices are stored as integers in the smallest unit (paise). */

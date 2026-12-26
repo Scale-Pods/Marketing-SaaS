@@ -3555,6 +3555,123 @@ begin
 end;
 $$;
 
+-- P10b (pauses, and changing plan by UPI or bank mandate) --------------------------
+do $$
+declare
+  res record; v_res text; v_plan text; v_sub public.subscriptions%rowtype;
+  v_owner uuid := isolation_test.id('c_user'); v_a uuid := isolation_test.id('org_a');
+  p uuid; q uuid; r uuid; s uuid; t uuid;
+  v_t timestamptz := now() - interval '1 hour';
+begin
+  update public.plans set provider_plan_monthly = 'plan_pro_m' where id = 'pro';
+  update public.plans set provider_plan_monthly = 'plan_agency_m' where id = 'agency';
+  insert into public.organizations (name, slug, created_by) values ('Pause Co', 'iso-pause', v_owner) returning id into p;
+  insert into public.organizations (name, slug, created_by) values ('Switch Co', 'iso-switch', v_owner) returning id into q;
+  insert into public.organizations (name, slug, created_by) values ('Unconfirmed Co', 'iso-switch-2', v_owner) returning id into r;
+  insert into public.organizations (name, slug, created_by) values ('Revoked Co', 'iso-switch-3', v_owner) returning id into s;
+  insert into public.organizations (name, slug, created_by) values ('Early Co', 'iso-switch-4', v_owner) returning id into t;
+  -- each starts on Pro, paid until 20 days from now
+  perform public.billing_start_checkout(x.org, 'razorpay', x.sub, 'pro', 'monthly'),
+          public.billing_apply_event(x.org, 'razorpay', 'e-start-' || x.sub, 'activated', v_t, x.sub, 'plan_pro_m', null, null, 'active', now() - interval '10 days', now() + interval '20 days')
+    from (values (p, 'sub_P'), (q, 'sub_Q'), (r, 'sub_R'), (s, 'sub_S'), (t, 'sub_T')) as x(org, sub);
+
+  -- paused: the paid time is kept, and nothing is charged twice -----------------------------------------------
+  v_res := public.billing_apply_event(p, 'razorpay', 'e-pause', 'paused', v_t + interval '1 minute', 'sub_P', 'plan_pro_m', null, null, 'paused', null, null);
+  select * into v_sub from public.subscriptions where org_id = p;
+  select plan_id into v_plan from public.organizations where id = p;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'a paused plan lasts until the period already paid for ends',
+    v_res = 'applied' and v_sub.status = 'paused' and v_plan = 'pro' and v_sub.grace_ends_at = v_sub.current_period_end, v_res || ' ' || v_sub.status || ' ' || v_plan);
+  perform public.billing_enforce_expiry();
+  select plan_id into v_plan from public.organizations where id = p;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'paid time is not taken away early', v_plan = 'pro', v_plan);
+  perform isolation_test.record('billing', 'will_be_charged', 'postgres', 'a paused plan can start charging again, so it still blocks deletion', private.will_be_charged(p));
+  begin
+    perform public.billing_start_checkout(p, 'razorpay', 'sub_P2', 'pro', 'monthly');
+    perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'no second subscription beside a paused one', false, 'ACCEPTED');
+  exception when others then
+    perform isolation_test.record('billing', 'billing_start_checkout', 'postgres', 'no second subscription beside a paused one', sqlerrm like 'ALREADY_SUBSCRIBED%', sqlerrm);
+  end;
+  update public.subscriptions set grace_ends_at = now() - interval '1 minute' where org_id = p;
+  perform public.billing_enforce_expiry();
+  select plan_id into v_plan from public.organizations where id = p;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'still paused when the paid time ends: read-only', v_plan = 'free', v_plan);
+  -- resumed, but nothing paid for the present yet: stays read-only until the charge arrives
+  v_res := public.billing_apply_event(p, 'razorpay', 'e-resume-late', 'resumed', v_t + interval '2 minutes', 'sub_P', 'plan_pro_m', null, null, 'active', now() - interval '40 days', now() - interval '10 days');
+  select plan_id into v_plan from public.organizations where id = p;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'resuming alone does not hand back an unpaid plan', v_res = 'applied' and v_plan = 'free', v_res || ' ' || v_plan);
+  perform public.billing_apply_event(p, 'razorpay', 'e-charge-after', 'charged', v_t + interval '3 minutes', 'sub_P', 'plan_pro_m', null, null, 'active', now(), now() + interval '30 days');
+  select plan_id into v_plan from public.organizations where id = p;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'the charge after resuming restores the plan', v_plan = 'pro', v_plan);
+
+  -- UPI and mandates: the new subscription starts when the old one ends ---------------------------------------
+  select * into res from isolation_test.try('a_owner', format('select public.billing_schedule_change(%L, ''razorpay'', ''sub_x'', ''agency'', ''monthly'')', v_a));
+  perform isolation_test.record('billing', 'billing_schedule_change', 'a_owner', 'an owner cannot record a change', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.billing_confirm_change(%L, ''sub_x'')', v_a));
+  perform isolation_test.record('billing', 'billing_confirm_change', 'a_owner', 'an owner cannot confirm a change', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  perform public.billing_mark_cancel_requested(q, true);
+  perform public.billing_schedule_change(q, 'razorpay', 'sub_Q2', 'agency', 'monthly');
+  perform isolation_test.record('billing', 'will_be_charged', 'postgres', 'a chosen next plan still blocks deletion', private.will_be_charged(q));
+  select plan_id into v_plan from public.organizations where id = q;
+  perform isolation_test.record('billing', 'billing_schedule_change', 'postgres', 'choosing a next plan changes nothing yet', v_plan = 'pro', v_plan);
+  perform public.billing_confirm_change(q, 'sub_other');
+  perform isolation_test.record('billing', 'billing_confirm_change', 'postgres', 'another subscription id confirms nothing',
+    not (select next_confirmed from public.subscriptions where org_id = q));
+  perform public.billing_apply_event(q, 'razorpay', 'e-auth', 'authenticated', v_t + interval '1 minute', 'sub_Q2', 'plan_agency_m', null, null, null, null, null);
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'the approval notice confirms the chosen plan',
+    (select next_confirmed from public.subscriptions where org_id = q));
+  v_res := public.billing_apply_event(q, 'razorpay', 'e-end', 'cancelled', v_t + interval '2 minutes', 'sub_Q', null, null, null, 'cancelled', null, null);
+  select * into v_sub from public.subscriptions where org_id = q;
+  select plan_id into v_plan from public.organizations where id = q;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'the old plan ending hands over to the confirmed one without going read-only',
+    v_res = 'applied' and v_plan = 'pro' and v_sub.provider_subscription_id = 'sub_Q2' and v_sub.plan_id = 'agency' and v_sub.status = 'active'
+    and v_sub.next_provider_subscription_id is null and not v_sub.cancel_requested and v_sub.grace_ends_at > now() + interval '6 days',
+    v_res || ' ' || v_plan || ' ' || v_sub.status);
+  perform public.billing_apply_event(q, 'razorpay', 'e-first', 'charged', v_t + interval '3 minutes', 'sub_Q2', 'plan_agency_m', null, null, 'active', now() + interval '20 days', now() + interval '50 days');
+  select * into v_sub from public.subscriptions where org_id = q;
+  select plan_id into v_plan from public.organizations where id = q;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'the first charge puts the new plan in place',
+    v_plan = 'agency' and v_sub.grace_ends_at is null and (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = q) = 15000,
+    v_plan || ' ' || (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = q));
+
+  -- never approved: the old plan ends and nothing replaces it, until money arrives
+  perform public.billing_mark_cancel_requested(r, true);
+  perform public.billing_schedule_change(r, 'razorpay', 'sub_R2', 'agency', 'monthly');
+  perform public.billing_apply_event(r, 'razorpay', 'e-end-r', 'cancelled', v_t + interval '2 minutes', 'sub_R', null, null, null, 'cancelled', null, null);
+  select plan_id into v_plan from public.organizations where id = r;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'an unapproved next plan gives nothing', v_plan = 'free', v_plan);
+  perform public.billing_apply_event(r, 'razorpay', 'e-first-r', 'charged', v_t + interval '3 minutes', 'sub_R2', 'plan_agency_m', null, null, 'active', now(), now() + interval '30 days');
+  select plan_id into v_plan from public.organizations where id = r;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'if it was approved after all, the charge restores access', v_plan = 'agency', v_plan);
+
+  -- the customer takes the new approval back before it starts
+  perform public.billing_mark_cancel_requested(s, true);
+  perform public.billing_schedule_change(s, 'razorpay', 'sub_S2', 'agency', 'monthly');
+  v_res := public.billing_apply_event(s, 'razorpay', 'e-revoke', 'cancelled', v_t + interval '2 minutes', 'sub_S2', null, null, null, 'cancelled', null, null);
+  select * into v_sub from public.subscriptions where org_id = s;
+  select plan_id into v_plan from public.organizations where id = s;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'a withdrawn next plan leaves the present one alone',
+    v_plan = 'pro' and v_sub.provider_subscription_id = 'sub_S' and v_sub.next_provider_subscription_id is null, v_res || ' ' || v_plan);
+
+  -- the new one starts before the old one's end is reported
+  perform public.billing_mark_cancel_requested(t, true);
+  perform public.billing_schedule_change(t, 'razorpay', 'sub_T2', 'agency', 'monthly');
+  perform public.billing_apply_event(t, 'razorpay', 'e-first-t', 'charged', v_t + interval '2 minutes', 'sub_T2', 'plan_agency_m', null, null, 'active', now(), now() + interval '30 days');
+  v_res := public.billing_apply_event(t, 'razorpay', 'e-end-t', 'cancelled', v_t + interval '3 minutes', 'sub_T', null, null, null, 'cancelled', null, null);
+  select * into v_sub from public.subscriptions where org_id = t;
+  select plan_id into v_plan from public.organizations where id = t;
+  perform isolation_test.record('billing', 'billing_apply_event', 'postgres', 'a late end of the old plan is ignored',
+    v_res = 'ignored' and v_plan = 'agency' and v_sub.next_provider_subscription_id is null, v_res || ' ' || v_plan);
+
+  -- handed over but the first charge never comes: read-only after the grace week
+  update public.subscriptions set grace_ends_at = now() - interval '1 minute' where org_id = s;
+  update public.organizations set plan_id = 'pro' where id = s;
+  perform public.billing_enforce_expiry();
+  select plan_id into v_plan from public.organizations where id = s;
+  perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'a handover that is never paid ends after the grace week', v_plan = 'free', v_plan);
+end $$;
+
+
 -- C6. Revocation is immediate; suspended orgs are locked ---------------------------
 do $$
 declare

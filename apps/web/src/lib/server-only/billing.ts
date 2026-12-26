@@ -13,6 +13,11 @@ export function razorpayClient(): RazorpayClient {
   return new RazorpayClient({ keyId, keySecret });
 }
 
+/** The public half of the key pair: the payment window in the browser needs it. The secret never leaves the server. */
+export function razorpayKeyId(): string {
+  return process.env.RAZORPAY_KEY_ID ?? "";
+}
+
 /** Database side of a billing event: service-role calls to the functions that are the only way plan state changes. */
 export function supabaseBillingStore(): BillingStore {
   return {
@@ -53,7 +58,11 @@ export function supabaseBillingStore(): BillingStore {
         .eq("provider_subscription_id", providerSubscriptionId)
         .maybeSingle();
       if (error) throw new Error(`could not look up subscription: ${error.message}`);
-      return data?.org_id ?? null;
+      if (data) return data.org_id;
+      // an invoice can arrive for the plan chosen to start later, before it is the present one
+      const next = await createAdminClient().from("subscriptions").select("org_id").eq("provider", provider).eq("next_provider_subscription_id", providerSubscriptionId).maybeSingle();
+      if (next.error) throw new Error(`could not look up subscription: ${next.error.message}`);
+      return next.data?.org_id ?? null;
     },
   };
 }

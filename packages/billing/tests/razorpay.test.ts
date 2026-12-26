@@ -93,6 +93,14 @@ assert.equal(parsed("subscription.halted", { subscription: { entity: subEntity({
 assert.equal(parsed("subscription.cancelled", { subscription: { entity: subEntity({ status: "cancelled" }) } }).status, "cancelled");
 assert.equal(parsed("subscription.completed", { subscription: { entity: subEntity({ status: "completed" }) } }).status, "completed");
 
+// a pause and a resume are told apart from a failed payment; an approval of a future-dated plan changes no status
+e = parsed("subscription.paused", { subscription: { entity: subEntity({ status: "paused" }) } });
+assert.deepEqual([e.type, e.status], ["paused", "paused"]);
+e = parsed("subscription.resumed", { subscription: { entity: subEntity() } });
+assert.deepEqual([e.type, e.status], ["resumed", "active"]);
+e = parsed("subscription.authenticated", { subscription: { entity: subEntity({ status: "authenticated", current_start: null, current_end: null }) } });
+assert.deepEqual([e.type, e.status, e.periodEnd], ["authenticated", null, null]);
+
 // invoice.paid mirrors the invoice; it may arrive without our notes, so the organisation is looked up from the subscription
 const inv = parseRazorpayEvent(
   body("invoice.paid", {
@@ -110,7 +118,7 @@ if (inv.kind === "event") {
 }
 
 // events we do not act on are acknowledged, never failed
-for (const ev of ["payment.failed", "payment.captured", "order.paid", "refund.created", "subscription.authenticated"]) {
+for (const ev of ["payment.failed", "payment.captured", "order.paid", "refund.created", "subscription.updated"]) {
   const r = parseRazorpayEvent(body(ev, { payment: { entity: { id: "pay_x" } } }), "evt_ignored");
   assert.equal(r.kind, "ignored", ev);
 }
@@ -158,6 +166,17 @@ async function main() {
   await canceller.cancelSubscription("sub_X", { atCycleEnd: true });
   assert.equal(cancelCalls[0]!.url, "https://api.razorpay.com/v1/subscriptions/sub_X/cancel");
   assert.deepEqual(JSON.parse(String(cancelCalls[0]!.init.body)), { cancel_at_cycle_end: 1 });
+
+  // a plan that should start later says so; how a subscription is paid is read back from the provider
+  const laterCalls: Call[] = [];
+  const later = new RazorpayClient({ keyId: "k", keySecret: "s", fetchImpl: fakeFetch(200, { id: "sub_L", status: "active", payment_method: "upi", current_end: 1_802_592_000 }, laterCalls) });
+  await later.createSubscription({ providerPlanId: "plan_PRO_M", orgId: ORG, planId: "pro", interval: "monthly", totalCount: 120, startAt: 1_802_592_000 });
+  assert.equal(JSON.parse(String(laterCalls[0]!.init.body)).start_at, 1_802_592_000);
+  const seen = await later.fetchSubscription("sub_L");
+  assert.equal(laterCalls[1]!.url, "https://api.razorpay.com/v1/subscriptions/sub_L");
+  assert.equal(laterCalls[1]!.init.method, "GET");
+  assert.equal(laterCalls[1]!.init.body, undefined);
+  assert.deepEqual([seen.status, seen.paymentMethod, seen.currentEnd?.getTime()], ["active", "upi", 1_802_592_000_000]);
 
   // creating a plan sends integer paise and the right period
   const planCalls: Call[] = [];

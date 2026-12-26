@@ -70,6 +70,9 @@ export function LandingFooter() {
           <Link href="/legal/data-deletion" className="hover:text-foreground transition-colors">
             Data deletion
           </Link>
+          <Link href="/legal/refunds" className="hover:text-foreground transition-colors">
+            Refunds
+          </Link>
           <Link href="/legal/contact" className="hover:text-foreground transition-colors">
             Contact
           </Link>

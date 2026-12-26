@@ -58,6 +58,8 @@ export default async function BillingPage() {
         periodEnd: sub.current_period_end,
         graceEndsAt: sub.grace_ends_at,
         cancelRequested: sub.cancel_requested,
+        nextPlanId: sub.next_plan_id,
+        nextConfirmed: sub.next_confirmed,
       }
     : null;
 

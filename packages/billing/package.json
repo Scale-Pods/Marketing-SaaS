@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "tsx tests/razorpay.test.ts && tsx tests/process.test.ts",
+    "test": "tsx tests/razorpay.test.ts && tsx tests/process.test.ts && tsx tests/switch.test.ts",
     "sync-plans": "tsx scripts/sync-razorpay-plans.ts"
   },
   "dependencies": {

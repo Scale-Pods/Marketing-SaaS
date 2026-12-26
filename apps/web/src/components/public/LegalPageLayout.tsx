@@ -25,6 +25,7 @@ const LEGAL_LINKS = [
   { href: "/legal/sub-processors", label: "Sub-processors" },
   { href: "/legal/security", label: "Security" },
   { href: "/legal/data-deletion", label: "Data deletion" },
+  { href: "/legal/refunds", label: "Refunds" },
   { href: "/legal/contact", label: "Contact" },
 ];
 

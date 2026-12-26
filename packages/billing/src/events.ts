@@ -1,8 +1,8 @@
 import { AppError } from "@growth-os/shared";
 
 /** The plan states our database understands (see billing_apply_event). `null` means "does not change the plan". */
-export type SubscriptionStatus = "active" | "past_due" | "halted" | "cancelled" | "completed";
-export type BillingEventType = "activated" | "charged" | "pending" | "halted" | "cancelled" | "completed" | "invoice_paid";
+export type SubscriptionStatus = "active" | "past_due" | "halted" | "paused" | "cancelled" | "completed";
+export type BillingEventType = "activated" | "charged" | "pending" | "halted" | "paused" | "resumed" | "authenticated" | "cancelled" | "completed" | "invoice_paid";
 
 export interface ParsedInvoice {
   providerInvoiceId: string;
@@ -38,6 +38,10 @@ const STATUS_BY_EVENT: Record<string, { type: BillingEventType; status: Subscrip
   "subscription.charged": { type: "charged", status: "active" },
   "subscription.pending": { type: "pending", status: "past_due" },
   "subscription.halted": { type: "halted", status: "halted" },
+  "subscription.paused": { type: "paused", status: "paused" },
+  "subscription.resumed": { type: "resumed", status: "active" },
+  // only matters for a plan chosen to start later: it says the payment for it was approved
+  "subscription.authenticated": { type: "authenticated", status: null },
   "subscription.cancelled": { type: "cancelled", status: "cancelled" },
   "subscription.completed": { type: "completed", status: "completed" },
   "invoice.paid": { type: "invoice_paid", status: null },

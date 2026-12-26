@@ -236,7 +236,7 @@ export type Plan = {
   features: string[];
 };
 
-export type SubscriptionStatus = "created" | "active" | "past_due" | "halted" | "cancelled" | "completed";
+export type SubscriptionStatus = "created" | "active" | "past_due" | "halted" | "paused" | "cancelled" | "completed";
 
 export type Subscription = {
   id: string;
@@ -250,6 +250,11 @@ export type Subscription = {
   current_period_end: string | null;
   grace_ends_at: string | null;
   cancel_requested: boolean;
+  /** A plan chosen to start when the present one ends (for people who do not pay by card). */
+  next_provider_subscription_id: string | null;
+  next_plan_id: string | null;
+  next_billing_interval: "monthly" | "yearly" | null;
+  next_confirmed: boolean;
   last_event_at: string | null;
   created_at: string;
   updated_at: string;
@@ -2014,6 +2019,11 @@ export type Database = {
         Returns: undefined;
       };
       billing_mark_cancel_requested: { Args: { p_org: string; p_requested: boolean }; Returns: undefined };
+      billing_schedule_change: {
+        Args: { p_org: string; p_provider: string; p_provider_subscription_id?: string; p_plan?: string; p_interval?: string };
+        Returns: undefined;
+      };
+      billing_confirm_change: { Args: { p_org: string; p_provider_subscription_id: string }; Returns: undefined };
       billing_downgrade_blockers: {
         Args: { p_org: string; p_plan: string };
         Returns: { limit_key: string; plan_limit: number; used_count: number; over_by: number }[];
