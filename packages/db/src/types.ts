@@ -33,6 +33,11 @@ export type Organization = {
   onboarding_state: OnboardingState | Json;
   created_at: string;
   updated_at: string;
+  /** Why a suspended workspace is locked. The deletion dates are changed only by database functions. */
+  suspended_reason?: "deletion" | null;
+  deletion_scheduled_for?: string | null;
+  /** Set once the files are being deleted: from then on the deletion cannot be cancelled. */
+  deletion_started_at?: string | null;
 };
 
 export type Profile = {
@@ -1498,6 +1503,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      data_exports: {
+        Row: { id: string; org_id: string; requested_by: string | null; job_id: string | null; status: "pending" | "ready" | "expired"; object_key: string | null; size_bytes: number | null; table_counts: Json; expires_at: string | null; created_at: string; finished_at: string | null };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       billing_events: {
         Row: { id: string; org_id: string; provider: string; event_id: string; event_type: string; provider_subscription_id: string | null; status: string | null; event_at: string; outcome: string; detail: string | null; created_at: string };
         Insert: never;
@@ -1941,6 +1952,10 @@ export type Database = {
       request_analytics_refresh: { Args: { p_brand: string }; Returns: number };
       retry_lead: { Args: { p_lead: string }; Returns: undefined };
       touch_membership: { Args: { p_org: string }; Returns: undefined };
+      has_locked_workspace: { Args: Record<string, never>; Returns: boolean };
+      request_data_export: { Args: { p_org: string }; Returns: string };
+      request_workspace_deletion: { Args: { p_org: string; p_confirm_name: string }; Returns: string };
+      cancel_workspace_deletion: { Args: { p_org: string }; Returns: undefined };
       set_workspace_pause: { Args: { p_org: string; p_what: "ai" | "publishing"; p_paused: boolean }; Returns: undefined };
       track_instagram_post: {
         Args: { p_org: string; p_user: string; p_account: string; p_post_id: string; p_url: string; p_caption: string; p_keywords: string[]; p_close: boolean; p_message: string; p_link: string | null; p_reply: string | null };

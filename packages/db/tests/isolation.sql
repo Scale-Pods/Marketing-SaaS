@@ -464,6 +464,9 @@ insert into public.ticket_attachments (org_id, ticket_id, link_url, name) select
 insert into public.analytics_insights (org_id, brand_id, posts_analyzed, period_from, period_to, content)
   select isolation_test.id('org_' || x), isolation_test.id('brand_' || x), 12, now() - interval '90 days', now(), '{"summary":"secret advice"}' from unnest(array['a', 'b']) as x;
 
+-- Workspace data: an export row per workspace (the catalogue needs one per table)
+insert into public.data_exports (org_id) values (isolation_test.id('org_a')), (isolation_test.id('org_b'));
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -4489,6 +4492,288 @@ begin
   select * into res from isolation_test.try('b_owner', format('select public.touch_membership(%L)', v_a));
   select count(*) into v_n from public.memberships where org_id = v_a and user_id = isolation_test.id('b_owner');
   perform isolation_test.record('team', 'touch_membership', 'outsider', 'changes nothing in another workspace', v_n = 0, 'rows=' || v_n);
+end;
+$$;
+
+-- Workspace data: export, scheduled deletion ------------------------------------------
+do $$
+declare
+  v_o uuid; v_brand uuid; v_acct uuid; v_post uuid; v_late uuid; v_job uuid; v_when timestamptz; v_n int; res record;
+  v_status text; v_reason text; v_key text; v_total bigint; v_rows_n int; v_ok boolean; v_tbl text;
+begin
+  insert into public.organizations (name, slug, created_by) values ('Workspace Data', 'iso-wd', isolation_test.id('a_owner')) returning id into v_o;
+  insert into public.memberships (org_id, user_id, role) values
+    (v_o, isolation_test.id('a_owner'), 'owner'), (v_o, isolation_test.id('a_admin'), 'admin'), (v_o, isolation_test.id('a_viewer'), 'viewer');
+  insert into public.brands (org_id, name) values (v_o, 'WD brand') returning id into v_brand;
+  insert into public.social_accounts (org_id, brand_id, provider, provider_account_id, platform, display_name)
+    values (v_o, v_brand, 'fake', 'acct-wd', 'instagram', 'WD IG') returning id into v_acct;
+
+  -- status and the deletion dates are not writable from a browser -------------------------------------------------
+  select * into res from isolation_test.try('a_owner', format('update public.organizations set status = ''suspended'' where id = %L', v_o));
+  perform isolation_test.record('workspace', 'organizations', 'a_owner', 'an owner cannot write status directly', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_admin', format('update public.organizations set status = ''deleted'' where id = %L', v_o));
+  perform isolation_test.record('workspace', 'organizations', 'a_admin', 'an admin cannot write status directly', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('update public.organizations set deletion_scheduled_for = null where id = %L', v_o));
+  perform isolation_test.record('workspace', 'organizations', 'a_owner', 'an owner cannot write the deletion date directly', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+
+  -- export: who may ask ----------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_viewer', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_viewer', 'a viewer cannot export', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('b_owner', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'b_owner', 'another workspace cannot export it', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('anon', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'anon', 'signed-out callers cannot export', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_admin', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_admin', 'an admin can export', res.state is null, coalesce(res.msg, 'ok'));
+  select count(*) into v_n from public.jobs where org_id = v_o and kind = 'data.export' and status = 'queued' and created_by = isolation_test.id('a_admin');
+  perform isolation_test.record('workspace', 'jobs', 'a_admin', 'the export is a queued job', v_n = 1, 'jobs=' || v_n);
+  select count(*) into v_n from public.audit_log where org_id = v_o and action = 'data.export_requested';
+  perform isolation_test.record('workspace', 'audit_log', 'a_admin', 'asking for an export is audited', v_n = 1, 'rows=' || v_n);
+
+  -- limits: one at a time, three a day; a failed one does not use up the day --------------------------------------
+  select * into res from isolation_test.try('a_owner', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_owner', 'a second export while one is being prepared is refused', res.msg like 'EXPORT_IN_PROGRESS%', coalesce(res.msg, 'ALLOWED'));
+  update public.jobs set status = 'failed' where org_id = v_o and kind = 'data.export';
+  for v_n in 1..3 loop
+    select * into res from isolation_test.try('a_owner', format('select public.request_data_export(%L)', v_o));
+    perform isolation_test.record('workspace', 'request_data_export', 'a_owner', 'export ' || v_n || ' of the day is allowed (a failed one does not count)', res.state is null, coalesce(res.msg, 'ok'));
+    update public.jobs set status = 'done' where org_id = v_o and kind = 'data.export' and status = 'queued';
+  end loop;
+  select * into res from isolation_test.try('a_owner', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_owner', 'at most 3 exports a day', res.msg like 'EXPORT_LIMIT%', coalesce(res.msg, 'ALLOWED'));
+
+  -- visibility and write protection ----------------------------------------------------------------------------
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.data_exports where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'data_exports', 'a_owner', 'an owner sees the exports', v_n = 4, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_admin', format('select count(*) from public.data_exports where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'data_exports', 'a_admin', 'an admin sees the exports', v_n = 4, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.data_exports where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'data_exports', 'a_viewer', 'a viewer sees none', v_n <= 0, 'rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', format('update public.data_exports set status = ''ready'' where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'data_exports', 'a_owner', 'no one can mark an export ready from a browser', res.state = '42501' or coalesce(res.rows_affected, 0) = 0, coalesce(res.state, 'rows=' || res.rows_affected));
+
+  -- the worker finishes an export: ready for 7 days, the requester is told, then it expires -------------------------
+  select e.job_id into v_job from public.data_exports e join public.jobs j on j.id = e.job_id where e.org_id = v_o and j.status = 'done' limit 1;
+  v_key := 'org/' || v_o::text || '/exports/test.zip';
+  select * into res from isolation_test.try('a_owner', format('select public.data_export_finish(%L, %L, 1234, ''{"brands":1}'')', v_job, v_key));
+  perform isolation_test.record('workspace', 'data_export_finish', 'a_owner', 'only the worker can finish an export', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('postgres', format('select public.data_export_finish(%L, %L, 1234, ''{"brands":1}'')', v_job, 'org/other/exports/test.zip'));
+  perform isolation_test.record('workspace', 'data_export_finish', 'postgres', 'a file outside the workspace folder is refused', res.state = '23514', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('postgres', format('select public.data_export_finish(%L, %L, 1234, ''{"brands":1}'')', v_job, v_key));
+  select e.status, (e.expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 hour')::text into v_status, v_reason from public.data_exports e where e.job_id = v_job;
+  perform isolation_test.record('workspace', 'data_exports', 'postgres', 'finished: ready, expires in 7 days', res.state is null and v_status = 'ready' and v_reason = 'true', coalesce(res.msg, v_status || ' ' || coalesce(v_reason, '?')));
+  select count(*) into v_n from public.notifications n where n.org_id = v_o and n.type = 'data_export_ready' and n.user_id = (select e.requested_by from public.data_exports e where e.job_id = v_job);
+  perform isolation_test.record('workspace', 'notifications', 'postgres', 'the requester is told it is ready', v_n = 1, 'rows=' || v_n);
+  update public.data_exports set expires_at = now() - interval '1 minute' where job_id = v_job;
+  select count(*) into v_n from public.data_exports_due_for_expiry() d where d.object_key = v_key;
+  perform isolation_test.record('workspace', 'data_exports_due_for_expiry', 'postgres', 'after 7 days the file is listed for deletion', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', 'select * from public.data_exports_due_for_expiry()');
+  perform isolation_test.record('workspace', 'data_exports_due_for_expiry', 'a_owner', 'a browser cannot list files due for deletion', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.data_export_mark_expired(%L)', (select e.id from public.data_exports e where e.job_id = v_job)));
+  perform isolation_test.record('workspace', 'data_export_mark_expired', 'a_owner', 'a browser cannot mark an export', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  perform public.data_export_mark_expired((select e.id from public.data_exports e where e.job_id = v_job));
+  select e.status into v_status from public.data_exports e where e.job_id = v_job;
+  select count(*) into v_n from public.data_exports_due_for_expiry() d where d.object_key = v_key;
+  perform isolation_test.record('workspace', 'data_export_mark_expired', 'postgres', 'once marked it is no longer listed', v_status = 'expired' and v_n = 0, v_status || ' ' || v_n);
+
+  -- scheduled deletion: who, how ---------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_viewer', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'a_viewer', 'a viewer cannot delete the workspace', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_admin', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'a_admin', 'an admin cannot delete the workspace', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('b_owner', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'b_owner', 'another workspace''s owner cannot delete it', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('anon', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'anon', 'signed-out callers cannot delete', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.request_workspace_deletion(%L, %L)', v_o, 'workspace data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'a_owner', 'the name must match exactly', res.msg like 'CONFIRM_NAME%', coalesce(res.msg, 'ALLOWED'));
+  insert into public.subscriptions (org_id, provider, provider_subscription_id, plan_id, billing_interval, status, current_period_start, current_period_end, last_event_at)
+    values (v_o, 'razorpay', 'sub_wd', 'pro', 'yearly', 'active', now(), now() + interval '300 days', now());
+  select * into res from isolation_test.try('a_owner', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'a_owner', 'a plan that will renew must be cancelled first', res.msg like 'CANCEL_SUBSCRIPTION_FIRST%', coalesce(res.msg, 'ALLOWED'));
+  update public.subscriptions set cancel_requested = true where org_id = v_o;
+  insert into public.invoices (org_id, provider, provider_invoice_id, amount_minor, currency, status, paid_at)
+    values (v_o, 'razorpay', 'inv_wd', 1199900, 'INR', 'paid', now());
+
+  select * into res from isolation_test.try('a_owner', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  perform isolation_test.record('workspace', 'request_workspace_deletion', 'a_owner', 'the owner can schedule deletion (a cancelled plan does not block it)', res.state is null, coalesce(res.msg, 'ok'));
+  select o.status, o.suspended_reason, o.deletion_scheduled_for into v_status, v_reason, v_when from public.organizations o where o.id = v_o;
+  perform isolation_test.record('workspace', 'organizations', 'postgres', 'locked and scheduled 30 days out',
+    v_status = 'suspended' and v_reason = 'deletion' and v_when between now() + interval '29 days 23 hours' and now() + interval '30 days 1 hour', v_status || ' ' || coalesce(v_reason, '?'));
+
+  -- what the lock stops ------------------------------------------------------------------------------------------
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.brands where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'brands', 'a_viewer', 'members lose access at once', v_n = 0, 'rows=' || v_n);
+  v_n := isolation_test.count_as('a_admin', format('select count(*) from public.brands where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'brands', 'a_admin', 'admins lose access at once', v_n = 0, 'rows=' || v_n);
+  -- a locked-out teammate cannot even see their own membership, so the app asks this instead of offering a new workspace
+  v_n := isolation_test.count_as('a_viewer', 'select public.has_locked_workspace()::int');
+  perform isolation_test.record('workspace', 'has_locked_workspace', 'a_viewer', 'a locked-out teammate is told their workspace is locked', v_n = 1, 'answer=' || v_n);
+  v_n := isolation_test.count_as('b_owner', 'select public.has_locked_workspace()::int');
+  perform isolation_test.record('workspace', 'has_locked_workspace', 'b_owner', 'it says nothing about other people''s workspaces', v_n = 0, 'answer=' || v_n);
+  select * into res from isolation_test.try('anon', 'select public.has_locked_workspace()');
+  perform isolation_test.record('workspace', 'has_locked_workspace', 'anon', 'signed-out callers cannot ask', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  v_n := isolation_test.count_as('a_owner', format('select count(*) from public.organizations where id = %L and deletion_scheduled_for is not null', v_o));
+  perform isolation_test.record('workspace', 'organizations', 'a_owner', 'the owner can still see it, with the date', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('postgres', format('select public.credits_reserve(%L, %L, gen_random_uuid(), 1)', v_o, isolation_test.id('a_owner')));
+  perform isolation_test.record('workspace', 'credits_reserve', 'postgres', 'no AI runs while locked', res.msg like 'ORG_NOT_ACTIVE%', coalesce(res.msg, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_owner', 'the day limit still applies', res.msg like 'EXPORT_LIMIT%', coalesce(res.msg, 'ALLOWED'));
+  update public.data_exports set created_at = now() - interval '2 days' where org_id = v_o;
+  select * into res from isolation_test.try('a_admin', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_admin', 'while locked an admin cannot export', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_owner', 'while locked the owner can still export', res.state is null, coalesce(res.msg, 'ok'));
+  update public.jobs set status = 'done' where org_id = v_o and kind = 'data.export';
+
+  -- cancel: owner only; nothing that fell due while locked is sent late --------------------------------------------
+  update public.organizations set plan_id = 'starter' where id = v_o; -- a plan that publishes without review
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for)
+    values (v_o, v_brand, v_acct, 'due while locked', 'scheduled', now() - interval '3 days') returning id into v_post;
+  insert into public.scheduled_posts (org_id, brand_id, social_account_id, caption, status, scheduled_for)
+    values (v_o, v_brand, v_acct, 'still ahead', 'scheduled', now() + interval '3 days') returning id into v_late;
+  select * into res from isolation_test.try('a_admin', format('select public.cancel_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'cancel_workspace_deletion', 'a_admin', 'an admin cannot cancel the deletion', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('b_owner', format('select public.cancel_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'cancel_workspace_deletion', 'b_owner', 'another workspace''s owner cannot cancel it', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.cancel_workspace_deletion(%L)', v_o));
+  select o.status, o.suspended_reason, o.deletion_scheduled_for into v_status, v_reason, v_when from public.organizations o where o.id = v_o;
+  perform isolation_test.record('workspace', 'cancel_workspace_deletion', 'a_owner', 'the owner can cancel: active again, dates cleared', res.state is null and v_status = 'active' and v_reason is null and v_when is null, coalesce(res.msg, v_status));
+  select p.status into v_status from public.scheduled_posts p where p.id = v_post;
+  perform isolation_test.record('workspace', 'scheduled_posts', 'postgres', 'a post that fell due while locked is not sent late', v_status = 'failed', v_status);
+  select p.status into v_status from public.scheduled_posts p where p.id = v_late;
+  perform isolation_test.record('workspace', 'scheduled_posts', 'postgres', 'a post still ahead stays scheduled', v_status = 'scheduled', v_status);
+  v_n := isolation_test.count_as('a_viewer', format('select count(*) from public.brands where org_id = %L', v_o));
+  perform isolation_test.record('workspace', 'brands', 'a_viewer', 'after cancelling, members are back', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', format('select public.cancel_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'cancel_workspace_deletion', 'a_owner', 'nothing to cancel when nothing is scheduled', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select count(*) into v_n from public.audit_log where org_id = v_o and action in ('workspace.deletion_requested', 'workspace.deletion_canceled');
+  perform isolation_test.record('workspace', 'audit_log', 'postgres', 'scheduling and cancelling are audited', v_n = 2, 'rows=' || v_n);
+
+  -- the worker may only delete what is due, and must claim it before touching a file ------------------------------------
+  select * into res from isolation_test.try('postgres', format('select public.begin_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'begin_workspace_deletion', 'postgres', 'an active workspace is never claimed', res.msg like 'NOT_DUE%', coalesce(res.msg, 'ALLOWED'));
+  perform isolation_test.try('a_owner', format('select public.request_workspace_deletion(%L, %L)', v_o, 'Workspace Data'));
+  select * into res from isolation_test.try('postgres', format('select public.begin_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'begin_workspace_deletion', 'postgres', 'before the 30 days are up nothing is claimed', res.msg like 'NOT_DUE%', coalesce(res.msg, 'ALLOWED'));
+  select * into res from isolation_test.try('postgres', format('select public.finalize_workspace_deletion(%L, 0)', v_o));
+  perform isolation_test.record('workspace', 'finalize_workspace_deletion', 'postgres', 'nothing is deleted before the date', res.msg like 'NOT_DUE%', coalesce(res.msg, 'ALLOWED'));
+  update public.organizations set deletion_requested_at = now() - interval '31 days', deletion_scheduled_for = now() - interval '1 hour' where id = v_o;
+  select count(*) into v_n from public.workspaces_due_for_deletion() d where d.id = v_o;
+  perform isolation_test.record('workspace', 'workspaces_due_for_deletion', 'postgres', 'a workspace past its date is listed', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('postgres', format('select public.finalize_workspace_deletion(%L, 0)', v_o));
+  perform isolation_test.record('workspace', 'finalize_workspace_deletion', 'postgres', 'rows are not deleted without the claim', res.msg like 'NOT_DUE%', coalesce(res.msg, 'ALLOWED'));
+  foreach v_tbl in array array['workspaces_due_for_deletion()', 'begin_workspace_deletion(%L)', 'finalize_workspace_deletion(%L, 0)'] loop
+    select * into res from isolation_test.try('a_owner', 'select * from public.' || format(v_tbl, v_o));
+    perform isolation_test.record('workspace', split_part(v_tbl, '(', 1), 'a_owner', 'a browser cannot run it', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  end loop;
+  update public.subscriptions set cancel_requested = false where org_id = v_o;
+  select * into res from isolation_test.try('postgres', format('select public.begin_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'begin_workspace_deletion', 'postgres', 'a workspace whose card would still be charged is not deleted', res.msg like 'CANCEL_SUBSCRIPTION_FIRST%', coalesce(res.msg, 'ALLOWED'));
+  update public.subscriptions set cancel_requested = true where org_id = v_o;
+  select * into res from isolation_test.try('postgres', format('select public.begin_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'begin_workspace_deletion', 'postgres', 'a due workspace is claimed', res.state is null, coalesce(res.msg, 'ok'));
+  select * into res from isolation_test.try('postgres', format('select public.begin_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'begin_workspace_deletion', 'postgres', 'claiming again is fine (a retry after a storage error)', res.state is null, coalesce(res.msg, 'ok'));
+  select * into res from isolation_test.try('a_owner', format('select public.cancel_workspace_deletion(%L)', v_o));
+  perform isolation_test.record('workspace', 'cancel_workspace_deletion', 'a_owner', 'once files are being deleted it cannot be cancelled', res.msg like 'DELETION_STARTED%', coalesce(res.msg, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.request_data_export(%L)', v_o));
+  perform isolation_test.record('workspace', 'request_data_export', 'a_owner', 'once files are being deleted no export is started', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+
+  -- the final delete: the payment record is kept, the log keeps no content --------------------------------------------
+  insert into public.audit_log (org_id, org_slug, action, target_type, target_id, metadata)
+    values (v_o, 'iso-wd', 'invitation.created', 'invitation', 'x', '{"email":"someone@isolation.test"}');
+  select * into res from isolation_test.try('postgres', format('select public.finalize_workspace_deletion(%L, 7)', v_o));
+  perform isolation_test.record('workspace', 'finalize_workspace_deletion', 'postgres', 'a claimed workspace is deleted', res.state is null, coalesce(res.msg, 'ok'));
+  select count(*) into v_n from public.organizations where id = v_o;
+  perform isolation_test.record('workspace', 'organizations', 'postgres', 'the workspace is gone', v_n = 0, 'rows=' || v_n);
+  select count(*) into v_n from public.audit_log where org_id is null and org_slug = 'iso-wd' and action = 'workspace.deleted'
+     and metadata -> 'payments' -> 0 ->> 'provider_invoice_id' = 'inv_wd' and (metadata -> 'payments' -> 0 ->> 'amount_minor')::int = 1199900
+     and (metadata ->> 'files_removed')::int = 7;
+  perform isolation_test.record('workspace', 'audit_log', 'postgres', 'a record of the deletion and the payments is kept', v_n = 1, 'rows=' || v_n);
+  select count(*) into v_n from public.audit_log where org_slug = 'iso-wd' and action <> 'workspace.deleted' and metadata <> '{}'::jsonb;
+  perform isolation_test.record('workspace', 'audit_log', 'postgres', 'older log entries keep no content', v_n = 0, 'rows=' || v_n);
+  select count(*) into v_n from public.audit_log where org_slug = 'iso-wd' and metadata::text like '%someone@isolation.test%';
+  perform isolation_test.record('workspace', 'audit_log', 'postgres', 'no email address survives in the log', v_n = 0, 'rows=' || v_n);
+
+  -- what the export worker reads ---------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('a_owner', format('select * from public.export_table_rows(%L, ''brands'', ''{}'', 10)', isolation_test.id('org_a')));
+  perform isolation_test.record('workspace', 'export_table_rows', 'a_owner', 'a browser cannot read export data', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select * into res from isolation_test.try('a_owner', format('select public.export_members(%L)', isolation_test.id('org_a')));
+  perform isolation_test.record('workspace', 'export_members', 'a_owner', 'a browser cannot read the member export', res.state = '42501', coalesce(res.state, 'ALLOWED'));
+  select w.total, jsonb_array_length(w.rows) into v_total, v_rows_n from public.export_table_rows(isolation_test.id('org_a'), 'brands', '{}', 1000) w;
+  perform isolation_test.record('workspace', 'export_table_rows', 'postgres', 'it returns this workspace''s rows and count', v_rows_n = v_total and v_rows_n >= 1, v_rows_n || ' of ' || v_total);
+  select bool_and(r ->> 'org_id' = isolation_test.id('org_a')::text) into v_ok
+    from public.export_table_rows(isolation_test.id('org_a'), 'brands', '{}', 1000) w, jsonb_array_elements(w.rows) r;
+  perform isolation_test.record('workspace', 'export_table_rows', 'postgres', 'every row belongs to the workspace asked for', coalesce(v_ok, false), coalesce(v_ok::text, 'no rows'));
+  select * into res from isolation_test.try('postgres', format('select * from public.export_table_rows(%L, ''brands'', ''{}'', 0)', isolation_test.id('org_a')));
+  perform isolation_test.record('workspace', 'export_table_rows', 'postgres', 'a bad limit is refused', res.msg like 'BAD_LIMIT%', coalesce(res.msg, 'ALLOWED'));
+  select w.total, jsonb_array_length(w.rows) into v_total, v_rows_n from public.export_table_rows(isolation_test.id('org_a'), 'audit_log', '{}', 1) w;
+  perform isolation_test.record('workspace', 'export_table_rows', 'postgres', 'a limit cuts the rows but the total stays honest', v_rows_n = 1 and v_total > 1, v_rows_n || ' of ' || v_total);
+  foreach v_tbl in array array['social_account_credentials', 'oauth_pending_pages', 'social_connect_states', 'webhook_receipts', 'billing_events', 'notifications', 'profiles', 'data_exports'] loop
+    select * into res from isolation_test.try('postgres', format('select * from public.export_table_rows(%L, %L, ''{}'', 10)', isolation_test.id('org_a'), v_tbl));
+    perform isolation_test.record('workspace', 'export_table_rows', 'postgres', v_tbl || ' never leaves', res.msg like 'NOT_EXPORTABLE%', coalesce(res.msg, 'ALLOWED'));
+  end loop;
+  foreach v_tbl in array array['pg_catalog.pg_class', 'brands; drop table public.brands'] loop
+    select * into res from isolation_test.try('postgres', format('select * from public.export_table_rows(%L, %L, ''{}'', 10)', isolation_test.id('org_a'), v_tbl));
+    perform isolation_test.record('workspace', 'export_table_rows', 'postgres', 'a made-up or system table is refused: ' || v_tbl, res.msg like 'UNKNOWN_TABLE%', coalesce(res.msg, 'ALLOWED'));
+  end loop;
+  insert into public.invitations (org_id, email, role, token_hash, invited_by) values (isolation_test.id('org_a'), 'omit@isolation.test', 'viewer', repeat('9', 64), isolation_test.id('a_owner'));
+  select bool_and(not (r ? 'token_hash')) and count(*) >= 1 into v_ok
+    from public.export_table_rows(isolation_test.id('org_a'), 'invitations', array['token_hash'], 1000) w, jsonb_array_elements(w.rows) r;
+  perform isolation_test.record('workspace', 'export_table_rows', 'postgres', 'named columns (secret hashes) are left out', coalesce(v_ok, false), coalesce(v_ok::text, 'no rows'));
+  select jsonb_array_length(public.export_members(isolation_test.id('org_a'))) into v_n;
+  perform isolation_test.record('workspace', 'export_members', 'postgres', 'members come with name and email', v_n >= 3
+    and not exists (select 1 from jsonb_array_elements(public.export_members(isolation_test.id('org_a'))) m where m ->> 'email' is null), 'members=' || v_n);
+end;
+$$;
+
+-- Deleting a whole workspace leaves nothing of it behind, in any table, and touches no other workspace.
+-- Org A has a row in every table by now, which is what makes this worth running. Keep it LAST: it removes org A.
+do $$
+declare
+  r record; v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b'); v_n int; v_before int; res record;
+  v_secrets uuid[]; v_b_counts jsonb := '{}'::jsonb;
+begin
+  select array_agg(x) into v_secrets from (
+    select access_secret_id as x from public.social_account_credentials where org_id = v_a
+    union all select refresh_secret_id from public.social_account_credentials where org_id = v_a
+    union all select user_token_secret_id from public.oauth_pending_pages where org_id = v_a
+    union all select secret_id from public.blog_sites where org_id = v_a
+  ) s where x is not null;
+  select count(*) into v_n from vault.secrets where id = any (v_secrets);
+  perform isolation_test.record('workspace', 'vault', 'postgres', 'org A has stored logins to remove', v_n >= 1, 'secrets=' || v_n);
+
+  for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id' and not a.attisdropped
+           where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'audit_log'
+  loop
+    execute format('select count(*) from public.%I where org_id = $1', r.relname) into v_n using v_b;
+    v_b_counts := v_b_counts || jsonb_build_object(r.relname, v_n);
+  end loop;
+
+  update public.organizations set status = 'suspended', suspended_reason = 'deletion',
+         deletion_requested_at = now() - interval '31 days', deletion_scheduled_for = now() - interval '1 day' where id = v_a;
+  update public.subscriptions set cancel_requested = true where org_id = v_a;
+  select * into res from isolation_test.try('postgres', format('select public.begin_workspace_deletion(%L)', v_a));
+  perform isolation_test.record('workspace', 'begin_workspace_deletion', 'postgres', 'org A claimed', res.state is null, coalesce(res.msg, 'ok'));
+  select * into res from isolation_test.try('postgres', format('select public.finalize_workspace_deletion(%L, 0)', v_a));
+  perform isolation_test.record('workspace', 'finalize_workspace_deletion', 'postgres', 'a workspace with every kind of record can be deleted', res.state is null, coalesce(res.msg, 'ok'));
+
+  for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id' and not a.attisdropped
+           where n.nspname = 'public' and c.relkind = 'r'
+  loop
+    execute format('select count(*) from public.%I where org_id = $1', r.relname) into v_n using v_a;
+    perform isolation_test.record('workspace', r.relname, 'postgres', 'nothing left after deletion', v_n = 0, 'rows=' || v_n);
+    if r.relname <> 'audit_log' then
+      execute format('select count(*) from public.%I where org_id = $1', r.relname) into v_n using v_b;
+      v_before := (v_b_counts ->> r.relname)::int;
+      perform isolation_test.record('workspace', r.relname, 'postgres', 'other workspaces untouched', v_n = v_before, v_before || ' -> ' || v_n);
+    end if;
+  end loop;
+  select count(*) into v_n from vault.secrets where id = any (v_secrets);
+  perform isolation_test.record('workspace', 'vault', 'postgres', 'stored logins are removed with the workspace', v_n = 0, 'secrets=' || v_n);
 end;
 $$;
 

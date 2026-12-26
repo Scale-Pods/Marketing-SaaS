@@ -24,6 +24,7 @@ export const QUEUE_NAMES = {
   MEDIA_NORMALIZE: "media.normalize",
   ALERTS_SCHEDULER: "alerts.scheduler",
   ALERTS_DIGEST: "alerts.digest",
+  WORKSPACE_MAINTENANCE: "workspace.maintenance",
 } as const;
 
 export const CONCURRENCY_LIMITS = {

@@ -49,11 +49,20 @@ export async function createJob(
     throw new AppError("INTERNAL_ERROR", "Could not start the job. Please try again.", 500);
   }
 
+  await enqueueExistingJob(ctx, args.kind, data.id);
+  return { jobId: data.id };
+}
+
+/**
+ * Put a job row that already exists (made here or by a database function) on the queue. If the queue cannot be reached
+ * the row is failed with a reason straight away, so it never sits `queued` forever.
+ */
+export async function enqueueExistingJob(ctx: Pick<OrgContext, "log">, kind: string, jobId: string): Promise<void> {
   try {
-    await enqueueJob(args.kind, data.id);
+    await enqueueJob(kind, jobId);
   } catch (e) {
-    ctx.log.error("could not enqueue job", { job_id: data.id, error: e instanceof Error ? e.message : String(e) });
-    await admin
+    ctx.log.error("could not enqueue job", { job_id: jobId, error: e instanceof Error ? e.message : String(e) });
+    await createAdminClient()
       .from("jobs")
       .update({
         status: "failed",
@@ -61,8 +70,7 @@ export async function createJob(
         error_message: "The job queue is not reachable right now. Nothing was charged. Please try again in a minute.",
         finished_at: new Date().toISOString(),
       })
-      .eq("id", data.id);
+      .eq("id", jobId);
     throw new AppError("INTERNAL_ERROR", "The job queue is not reachable right now. Please try again in a minute.", 503);
   }
-  return { jobId: data.id };
 }

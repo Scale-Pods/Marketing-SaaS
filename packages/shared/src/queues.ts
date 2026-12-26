@@ -65,6 +65,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   // Shares the queue for uploads: neither uses AI, and a queue of its own would cost database traffic all day.
   "blog.publish": QUEUE_NAMES.MEDIA_NORMALIZE,
   "comments.read": QUEUE_NAMES.MEDIA_NORMALIZE,
+  "data.export": QUEUE_NAMES.MEDIA_NORMALIZE,
 };
 
 /** Kinds that spend credits: refused up front while a workspace has AI spending paused (the database refuses too). */
@@ -87,6 +88,8 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "render.carousel": 30,
   "render.video": 120,
   "media.normalize": 5,
+  /** A workspace export: reading every table and zipping it. */
+  "data.export": 30,
   "intelligence.generate": 180,
   "strategy.generate": 120,
   "strategy.regenerate_section": 25,

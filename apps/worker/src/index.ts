@@ -22,7 +22,7 @@ import { supabaseJobStore } from "./store";
 import { dummyHandler } from "./handlers/dummy";
 import { mediaNormalizeHandler } from "./handlers/media-normalize";
 import { r2FromEnv } from "./r2";
-import { DirectSocialProvider, getSocialProvider } from "@growth-os/social";
+import { DirectSocialProvider, getSocialProvider, type SocialPlatform } from "@growth-os/social";
 import { publishPost } from "./publish";
 import { supabaseHealthStore, supabasePublishStore } from "./publish-store";
 import { runHealthCheck } from "./health-check";
@@ -64,6 +64,8 @@ import { buildVideoDeps } from "./video/ai-deps";
 import { toolsFromEnv } from "./video/ffmpeg";
 import { videoGenerateHandler, videoMotionHandler, videoStoryboardHandler } from "./video/handlers";
 import { AppError } from "@growth-os/shared";
+import { dataExportHandler, supabaseExportStore } from "./export/handler";
+import { runWorkspaceMaintenance, supabaseMaintenanceStore } from "./export/maintenance";
 
 const log = createLogger({ service: "worker" });
 
@@ -163,6 +165,7 @@ async function main() {
       "media.normalize": mediaNormalizeHandler(db, objects),
       "blog.publish": blogPublishHandler({ store: supabaseBlogPublishStore(db, objects), log }),
       "comments.read": commentsReadHandler({ store: supabaseReadStore(db), comments: supabaseCommentStore(db), provider, log }),
+      "data.export": dataExportHandler({ store: supabaseExportStore(db), files: objects, now: () => new Date(), log }),
     }),
     [QUEUE_NAMES.AI_TEXT]: byKind({
       "intelligence.generate": intelligenceHandler({
@@ -211,6 +214,7 @@ async function main() {
     QUEUE_NAMES.SYSTEM_RESCUE,
     QUEUE_NAMES.SYSTEM_RECONCILE,
     QUEUE_NAMES.BILLING_ENFORCE,
+    QUEUE_NAMES.WORKSPACE_MAINTENANCE,
     QUEUE_NAMES.PUBLISH_SCHEDULER,
     QUEUE_NAMES.PUBLISH_POST,
     QUEUE_NAMES.SOCIAL_TOKEN_CHECK,
@@ -295,6 +299,24 @@ async function main() {
     if (typeof data === "number" && data > 0) log.warn("workspaces moved to read-only", { count: data });
   });
   await boss.schedule(QUEUE_NAMES.BILLING_ENFORCE, "0 * * * *");
+
+  // Hourly: remove export files after their 7 days, and delete workspaces whose 30-day wait is over (files first,
+  // then rows). A problem with one item never stops the others; any failure fails the run so it shows.
+  await boss.work(QUEUE_NAMES.WORKSPACE_MAINTENANCE, workOptions(QUEUE_NAMES.WORKSPACE_MAINTENANCE), async () => {
+    const summary = await runWorkspaceMaintenance({
+      store: supabaseMaintenanceStore(db),
+      files: objects,
+      log,
+      platforms: provider.revokeAccount
+        ? { name: provider.name, revoke: (a) => provider.revokeAccount!({ socialAccountId: a.socialAccountId, providerAccountId: a.providerAccountId, platform: a.platform as SocialPlatform }) }
+        : undefined,
+    });
+    if (summary.exportsExpired > 0 || summary.workspacesDeleted > 0) {
+      log.warn("workspace maintenance", { exports_expired: summary.exportsExpired, workspaces_deleted: summary.workspacesDeleted });
+    }
+    if (summary.failures.length > 0) throw new Error(`workspace maintenance had ${summary.failures.length} problem(s): ${summary.failures.join("; ").slice(0, 800)}`);
+  });
+  await boss.schedule(QUEUE_NAMES.WORKSPACE_MAINTENANCE, "20 * * * *");
 
   // ---- Publishing -------------------------------------------------------------------------------
   const publishStore = supabasePublishStore(db, objects);

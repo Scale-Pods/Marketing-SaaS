@@ -66,15 +66,17 @@ async function buildContext(feature: string, level: FeatureLevelName, write: boo
 
   // Active org: cookie preference, validated against real memberships (lookup, not JWT claims,
   // so removing a member takes effect on the very next request).
-  const { data: memberships, error: memErr } = await supabase
+  const { data: rows, error: memErr } = await supabase
     .from("memberships")
-    .select("org_id")
+    .select("org_id, organization:organizations(id)")
     .eq("user_id", user.id)
     .eq("status", "active");
   if (memErr) throw new AppError("INTERNAL_ERROR", "Could not load your workspace.", 500, memErr.message);
+  // A locked workspace is hidden from everyone but its owner: never pick one the person cannot open.
+  const memberships = ((rows ?? []) as unknown as { org_id: string; organization: { id: string } | null }[]).filter((m) => m.organization);
 
   const preferred = (await cookies()).get(ACTIVE_ORG_COOKIE)?.value;
-  const orgId = memberships?.find((m) => m.org_id === preferred)?.org_id ?? memberships?.[0]?.org_id;
+  const orgId = memberships.find((m) => m.org_id === preferred)?.org_id ?? memberships[0]?.org_id;
   if (!orgId) throw new AppError("FORBIDDEN", "You are not a member of any active workspace.", 403);
 
   const { data: role, error: roleErr } = await supabase.rpc("my_role", { p_org: orgId });

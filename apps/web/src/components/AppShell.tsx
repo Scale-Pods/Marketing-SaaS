@@ -5,6 +5,7 @@ import { PermissionsProvider } from "./Permissions";
 import { ToastProvider } from "./ui/Toast";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
+import { WorkspaceStatusBanner } from "./WorkspaceStatusBanner";
 import type { Organization, Brand, Profile, OrgRole } from "@growth-os/db";
 
 interface AppShellProps {
@@ -67,6 +68,7 @@ export function AppShell({
         />
 
         <main className="flex-1 max-w-[1680px] w-full mx-auto p-4 md:p-8 space-y-8 relative overflow-x-clip">
+          <WorkspaceStatusBanner org={currentOrg} role={userRole} />
           {children}
         </main>
       </div>

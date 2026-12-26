@@ -79,6 +79,11 @@ const NOTIFICATION_TYPES: {
     description: "When your workspace credit balance drops low.",
   },
   {
+    type: "data_export_ready",
+    label: "Export ready",
+    description: "When a workspace data export you asked for can be downloaded.",
+  },
+  {
     type: "trend_alert",
     label: "Trend alert",
     description: "When a trend watch discovers a matching story.",

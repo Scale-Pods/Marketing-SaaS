@@ -34,3 +34,4 @@ export * from "./blog-kit-list";
 export * from "./blog-publish";
 export * from "./webflow-fields";
 export * from "./board";
+export * from "./workspace-data";

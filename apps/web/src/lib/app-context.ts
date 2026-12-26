@@ -26,7 +26,7 @@ async function loadAppContext() {
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase
       .from("memberships")
-      .select("role, last_active_at, organization:organizations(id, name, slug, plan_id, status, trial_ends_at, created_by, created_at, updated_at, onboarding_state)")
+      .select("role, last_active_at, organization:organizations(id, name, slug, plan_id, status, suspended_reason, deletion_scheduled_for, deletion_started_at, trial_ends_at, created_by, created_at, updated_at, onboarding_state)")
       .eq("user_id", user.id)
       .eq("status", "active"),
   ]);
@@ -34,7 +34,12 @@ async function loadAppContext() {
   const memberships = ((raw ?? []) as unknown as { role: OrgRole; last_active_at: string | null; organization: Organization | null }[]).filter(
     (m) => m.organization,
   );
-  if (memberships.length === 0) redirect("/onboarding");
+  if (memberships.length === 0) {
+    // A teammate of a locked workspace sees no membership at all. Say it is locked, instead of sending them off to
+    // create a new workspace.
+    const { data: locked } = await supabase.rpc("has_locked_workspace");
+    redirect(locked ? "/workspace-unavailable" : "/onboarding");
+  }
 
   const preferred = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
   const active = memberships.find((m) => m.organization!.id === preferred) ?? memberships[0]!;

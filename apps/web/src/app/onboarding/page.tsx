@@ -45,7 +45,12 @@ export default async function OnboardingPage() {
     .eq("user_id", user.id)
     .eq("status", "active");
 
-  const memberships = (rawMemberships as unknown as MembershipWithOrg[]) || [];
+  // A locked workspace is hidden from everyone but its owner.
+  const memberships = ((rawMemberships as unknown as MembershipWithOrg[]) || []).filter((m) => m.organization);
+  if (memberships.length === 0) {
+    const { data: locked } = await supabase.rpc("has_locked_workspace");
+    if (locked) redirect("/workspace-unavailable");
+  }
 
   // If user does not have any workspace yet, render the initial workspace creation card
   if (memberships.length === 0 || !memberships[0]?.organization) {

@@ -30,10 +30,18 @@ export async function presignPut(key: string, contentType: string, size: number)
   });
 }
 
-/** Short-lived GET URL for showing a private object. */
-export async function presignGet(key: string, expiresIn = 300): Promise<string> {
+/**
+ * Short-lived GET URL for showing a private object. With `downloadName` the browser saves it as a file with that
+ * name instead of showing it (the name is cleaned: letters, digits, dot, dash and underscore only).
+ */
+export async function presignGet(key: string, expiresIn = 300, downloadName?: string): Promise<string> {
   const { client, bucket } = s3();
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn });
+  const safe = downloadName?.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
+  return getSignedUrl(
+    client,
+    new GetObjectCommand({ Bucket: bucket, Key: key, ...(safe ? { ResponseContentDisposition: `attachment; filename="${safe}"` } : {}) }),
+    { expiresIn },
+  );
 }
 
 export async function headObject(key: string): Promise<{ size: number; contentType: string | null } | null> {
