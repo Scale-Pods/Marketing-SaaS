@@ -49,7 +49,7 @@ const subEntity = (over: Record<string, unknown> = {}) => ({
   status: "active",
   current_start: 1_800_000_000,
   current_end: 1_802_592_000,
-  notes: { org_id: ORG, plan_id: "pro" },
+  notes: { org_id: ORG, plan_id: "pro", product: "growth-os" },
   ...over,
 });
 const body = (event: string, payload: Record<string, unknown>, created = 1_800_000_100) =>
@@ -127,6 +127,13 @@ for (const ev of ["payment.failed", "payment.captured", "order.paid", "refund.cr
 assert.equal(parseRazorpayEvent(body("subscription.activated", { subscription: { entity: subEntity({ notes: {} }) } }), "e").kind, "ignored");
 assert.equal(parseRazorpayEvent(body("subscription.activated", { subscription: { entity: subEntity({ notes: { org_id: "' or 1=1 --" } }) } }), "e").kind, "ignored");
 
+// the Razorpay account is shared with other products: theirs are acknowledged and left alone, even with a workspace id
+for (const notes of [{ org_id: ORG }, { org_id: ORG, product: "hr" }, []]) {
+  assert.equal(parseRazorpayEvent(body("subscription.charged", { subscription: { entity: subEntity({ notes }) } }), "e").kind, "ignored", JSON.stringify(notes));
+}
+// an invoice that belongs to no subscription at all is someone else's too
+assert.equal(parseRazorpayEvent(body("invoice.paid", { invoice: { entity: { id: "inv_loose", amount: 500, currency: "INR" } } }), "e").kind, "ignored");
+
 // malformed input is a client error; no event id means we cannot dedupe, so we refuse
 expectCode(() => parseRazorpayEvent("{not json", "e"), "VALIDATION_ERROR");
 expectCode(() => parseRazorpayEvent(JSON.stringify({ event: "subscription.activated" }), "e"), "VALIDATION_ERROR");
@@ -158,7 +165,7 @@ async function main() {
     total_count: 120,
     quantity: 1,
     customer_notify: 1,
-    notes: { org_id: ORG, plan_id: "pro", interval: "monthly" },
+    notes: { product: "growth-os", org_id: ORG, plan_id: "pro", interval: "monthly" },
   });
 
   const cancelCalls: Call[] = [];

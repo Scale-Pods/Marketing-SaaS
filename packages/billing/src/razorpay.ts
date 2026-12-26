@@ -1,5 +1,8 @@
 import { AppError } from "@growth-os/shared";
 
+/** Written on every subscription we create: the Razorpay account is shared with the company's other products. */
+export const PRODUCT_NOTE = "growth-os";
+
 export interface RazorpayClientOptions {
   keyId: string;
   keySecret: string;
@@ -95,7 +98,7 @@ export class RazorpayClient {
       total_count: input.totalCount,
       quantity: 1,
       customer_notify: 1,
-      notes: { org_id: input.orgId, plan_id: input.planId, interval: input.interval },
+      notes: { product: PRODUCT_NOTE, org_id: input.orgId, plan_id: input.planId, interval: input.interval },
       ...(input.startAt ? { start_at: input.startAt } : {}),
     });
     if (typeof out.id !== "string") throw new AppError("PROVIDER_ERROR", "The payment provider did not return a subscription id.", 502);

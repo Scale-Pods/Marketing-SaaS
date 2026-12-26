@@ -3671,6 +3671,52 @@ begin
   perform isolation_test.record('billing', 'billing_enforce_expiry', 'postgres', 'a handover that is never paid ends after the grace week', v_plan = 'free', v_plan);
 end $$;
 
+-- P10c (yearly plans get their credits month by month) --------------------------------
+do $$
+declare
+  res record; v_owner uuid := isolation_test.id('c_user'); y uuid; m uuid; v_bal int;
+begin
+  update public.plans set provider_plan_monthly = 'plan_pro_m', provider_plan_yearly = 'plan_pro_y' where id = 'pro';
+  insert into public.organizations (name, slug, created_by) values ('Yearly Co', 'iso-yearly', v_owner) returning id into y;
+  insert into public.organizations (name, slug, created_by) values ('Monthly Co', 'iso-monthly', v_owner) returning id into m;
+  perform public.billing_start_checkout(y, 'razorpay', 'sub_Y', 'pro', 'yearly');
+  perform public.billing_apply_event(y, 'razorpay', 'e-y', 'activated', now() - interval '1 minute', 'sub_Y', 'plan_pro_y', null, null, 'active', now() - interval '65 days', now() + interval '300 days');
+  perform public.billing_start_checkout(m, 'razorpay', 'sub_M', 'pro', 'monthly');
+  perform public.billing_apply_event(m, 'razorpay', 'e-m', 'activated', now() - interval '1 minute', 'sub_M', 'plan_pro_m', null, null, 'active', now() - interval '40 days', now() + interval '1 day');
+
+  select * into res from isolation_test.try('a_owner', 'select public.billing_grant_monthly_credits()');
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'a_owner', 'an owner cannot hand out credits', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  perform public.billing_grant_monthly_credits();
+  v_bal := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = y);
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'postgres', 'a yearly plan gets a fresh month, leftovers expired',
+    v_bal = 4000 and (select count(*) from public.credit_ledger where org_id = y and ref like 'month:sub_Y:%' and kind = 'grant' and amount = 4000) = 1, 'bal=' || v_bal);
+  perform public.credits_reserve(y, null, gen_random_uuid(), 100, 'reserve');
+  perform public.billing_grant_monthly_credits();
+  v_bal := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = y);
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'postgres', 'once a month only, however often it runs', v_bal = 3900, 'bal=' || v_bal);
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'postgres', 'a monthly plan waits for its payment',
+    not exists (select 1 from public.credit_ledger where org_id = m and ref like 'month:%'));
+
+  -- a month later
+  update public.subscriptions set current_period_start = now() - interval '100 days' where org_id = y;
+  update public.subscriptions set status = 'paused' where org_id = y;
+  perform public.billing_grant_monthly_credits();
+  v_bal := (select coalesce(sum(amount), 0) from public.credit_ledger where org_id = y);
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'postgres', 'a paused yearly plan still gets the months it has paid for', v_bal = 4000, 'bal=' || v_bal);
+
+  update public.subscriptions set current_period_start = now() - interval '130 days', status = 'active' where org_id = y;
+  update public.organizations set plan_id = 'free' where id = y;
+  perform public.billing_grant_monthly_credits();
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'postgres', 'nothing for a read-only workspace',
+    (select count(*) from public.credit_ledger where org_id = y and ref like 'month:%' and kind = 'grant') = 2);
+  update public.organizations set plan_id = 'pro' where id = y;
+  update public.subscriptions set current_period_end = now() - interval '1 day' where org_id = y;
+  perform public.billing_grant_monthly_credits();
+  perform isolation_test.record('billing', 'billing_grant_monthly_credits', 'postgres', 'nothing once the paid year is over',
+    (select count(*) from public.credit_ledger where org_id = y and ref like 'month:%' and kind = 'grant') = 2);
+end $$;
+
 
 -- C6. Revocation is immediate; suspended orgs are locked ---------------------------
 do $$

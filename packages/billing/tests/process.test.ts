@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { AppError } from "@growth-os/shared";
 import { parseRazorpayEvent, processBillingEvent, type ApplyOutcome, type BillingStore, type ParsedBillingEvent } from "../src";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -25,7 +24,7 @@ async function main() {
   };
 
   // the organisation from our checkout notes is used as is
-  const activated = ev(body("subscription.activated", { subscription: { entity: { id: "sub_known", plan_id: "plan_x", notes: { org_id: ORG } } } }));
+  const activated = ev(body("subscription.activated", { subscription: { entity: { id: "sub_known", plan_id: "plan_x", notes: { org_id: ORG, product: "growth-os" } } } }));
   assert.equal(await processBillingEvent(store, activated), "applied");
   assert.deepEqual(applied.pop(), { orgId: ORG, type: "activated" });
 
@@ -34,9 +33,10 @@ async function main() {
   assert.equal(await processBillingEvent(store, invoice), "applied");
   assert.deepEqual(applied.pop(), { orgId: ORG, type: "invoice_paid" });
 
-  // a subscription we never recorded is an error (never silently dropped), and nothing is applied
+  // the account is shared: an invoice for a subscription we never made is another product's. Refusing it would make
+  // Razorpay retry, and after a day of refusals switch our webhook off.
   const unknown = ev(body("invoice.paid", { invoice: { entity: { id: "inv_2", subscription_id: "sub_stranger", amount: 100, currency: "INR" } } }));
-  await assert.rejects(() => processBillingEvent(store, unknown), (e: unknown) => e instanceof AppError && e.code === "NOT_FOUND");
+  assert.equal(await processBillingEvent(store, unknown), "ignored");
   assert.equal(applied.length, 0);
 
   console.log("billing process tests passed");

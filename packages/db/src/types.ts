@@ -2029,6 +2029,7 @@ export type Database = {
         Returns: { limit_key: string; plan_limit: number; used_count: number; over_by: number }[];
       };
       billing_enforce_expiry: { Args: Record<string, never>; Returns: number };
+      billing_grant_monthly_credits: { Args: Record<string, never>; Returns: number };
       credits_reconcile: { Args: Record<string, never>; Returns: { org_id: string; balance: number }[] };
       create_organization: {
         Args: {

@@ -1,4 +1,5 @@
 import { AppError } from "@growth-os/shared";
+import { PRODUCT_NOTE } from "./razorpay";
 
 /** The plan states our database understands (see billing_apply_event). `null` means "does not change the plan". */
 export type SubscriptionStatus = "active" | "past_due" | "halted" | "paused" | "cancelled" | "completed";
@@ -93,6 +94,7 @@ export function parseRazorpayEvent(rawBody: string, eventId: string | null | und
     const amount = int(inv.amount);
     const currency = str(inv.currency);
     if (!id || amount === null || amount < 0 || !currency) throw new AppError("VALIDATION_ERROR", "The invoice is incomplete", 400);
+    if (!str(inv.subscription_id)) return { kind: "ignored", reason: "the invoice is not for a subscription" };
     return {
       kind: "event",
       event: {
@@ -114,7 +116,7 @@ export function parseRazorpayEvent(rawBody: string, eventId: string | null | und
   if (!sub) throw new AppError("VALIDATION_ERROR", "The subscription event has no subscription", 400);
   const notes = isObj(sub.notes) ? sub.notes : {};
   const orgId = str(notes.org_id);
-  if (!orgId || !UUID.test(orgId)) return { kind: "ignored", reason: "subscription does not belong to a workspace of ours" };
+  if (notes.product !== PRODUCT_NOTE || !orgId || !UUID.test(orgId)) return { kind: "ignored", reason: "subscription does not belong to a workspace of ours" };
   const subscriptionId = str(sub.id);
   if (!subscriptionId) throw new AppError("VALIDATION_ERROR", "The subscription has no id", 400);
 

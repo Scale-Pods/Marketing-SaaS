@@ -298,12 +298,15 @@ async function main() {
   });
   await boss.schedule(QUEUE_NAMES.SYSTEM_RECONCILE, "0 3 * * *");
 
-  // Hourly: a trial that ended without a plan, and a payment grace period that ran out, become read-only.
-  // Nothing is ever deleted for non-payment.
+  // Hourly: a trial that ended without a plan, and a payment grace period that ran out, become read-only
+  // (nothing is ever deleted for non-payment), and yearly plans get each further month's credits.
   await boss.work(QUEUE_NAMES.BILLING_ENFORCE, workOptions(QUEUE_NAMES.BILLING_ENFORCE), async () => {
     const { data, error } = await db.rpc("billing_enforce_expiry");
     if (error) throw new Error(`billing expiry failed: ${error.message}`);
     if (typeof data === "number" && data > 0) log.warn("workspaces moved to read-only", { count: data });
+    const monthly = await db.rpc("billing_grant_monthly_credits");
+    if (monthly.error) throw new Error(`monthly credits for yearly plans failed: ${monthly.error.message}`);
+    if (typeof monthly.data === "number" && monthly.data > 0) log.info("monthly credits granted on yearly plans", { count: monthly.data });
   });
   await boss.schedule(QUEUE_NAMES.BILLING_ENFORCE, "0 * * * *");
 
