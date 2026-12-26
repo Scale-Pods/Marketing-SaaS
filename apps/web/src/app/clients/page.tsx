@@ -11,6 +11,7 @@ import type {
   BrandProfile,
   BrandKit,
   BrandVoice,
+  BrandFact,
   Competitor,
   MediaAsset,
 } from "@growth-os/db";
@@ -136,6 +137,7 @@ export default async function ClientsPage() {
     { data: competitors },
     { data: assetRows },
     { data: kitRows },
+    { data: facts, error: factsError },
   ] = await Promise.all([
     supabase
       .from("brand_profiles")
@@ -165,7 +167,10 @@ export default async function ClientsPage() {
       .order("created_at", { ascending: false })
       .limit(60),
     supabase.from("brand_kits").select("brand_id, logo_url").eq("org_id", activeOrg.id),
+    supabase.from("brand_facts").select("*").eq("brand_id", activeBrand.id).order("created_at", { ascending: true }),
   ]);
+  // an empty list must not look like "no facts" when they could not be read
+  if (factsError) throw new Error(`Could not load the approved facts: ${factsError.message}`);
 
   const brandLogos: Record<string, string> = {};
   for (const k of (kitRows ?? []) as { brand_id: string; logo_url: string | null }[]) {
@@ -198,6 +203,7 @@ export default async function ClientsPage() {
         profile={brandProfile as BrandProfile | null}
         kit={brandKit as BrandKit | null}
         voice={brandVoice as BrandVoice | null}
+        facts={(facts ?? []) as BrandFact[]}
         competitors={(competitors as Competitor[]) || []}
         assets={assets}
         brandLogos={brandLogos}

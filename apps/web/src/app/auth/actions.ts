@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createLogger, isEmailLinkSession, passwordProblem } from "@growth-os/shared";
+import { cookies } from "next/headers";
+import { createLogger, isEmailLinkSession, passwordProblem, workspaceSlug } from "@growth-os/shared";
+import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/api/audit";
 import { safeRedirect } from "@/lib/safe-redirect";
@@ -117,38 +119,22 @@ export async function createOrganizationAction(
 ): Promise<AuthActionResult> {
   const supabase = await createClient();
 
-  const name = ((formData.get("name") as string) || "").trim();
-  const slug = ((formData.get("slug") as string) || "").trim().toLowerCase();
+  const name = ((formData.get("name") as string) || "").trim().slice(0, 120);
+  if (!name) return { error: "Please type your company or team name." };
 
-  if (!name) {
-    return { error: "Organization name is required." };
+  // The short name is made from the name. If it is taken or reserved, try again with a few extra characters.
+  let orgId: string | null = null;
+  for (let attempt = 0; attempt < 4 && !orgId; attempt++) {
+    const slug = workspaceSlug(name, attempt ? crypto.randomUUID().slice(0, 4) : "");
+    const { data, error } = await supabase.rpc("create_organization", { p_name: name, p_slug: slug });
+    if (!error) orgId = data;
+    else if (!(error.code === "23505" || /unique|reserved/i.test(error.message))) return { error: error.message };
   }
+  if (!orgId) return { error: "Could not create the workspace. Please try a slightly different name." };
 
-  if (!slug) {
-    return { error: "Organization URL slug is required." };
-  }
-
-  const slugRegex = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-  if (!slugRegex.test(slug) || slug.length < 3 || slug.length > 48) {
-    return {
-      error: "Slug must be 3-48 characters, lowercase alphanumeric with single hyphens (e.g. 'acme-corp').",
-    };
-  }
-
-  const { error } = await supabase.rpc("create_organization", {
-    p_name: name,
-    p_slug: slug,
-  });
-
-  if (error) {
-    if (error.message.includes("unique") || error.code === "23505") {
-      return { error: "This slug is already taken. Please choose another one." };
-    }
-    return { error: error.message };
-  }
-
+  (await cookies()).set(ACTIVE_ORG_COOKIE, orgId, { sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   revalidatePath("/", "layout");
-  redirect("/dashboard");
+  redirect("/onboarding");
 }
 
 /** Sends the reset email. Supabase answers the same way for an address with no account, so nothing is revealed. */

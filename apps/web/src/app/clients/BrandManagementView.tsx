@@ -16,6 +16,7 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { BusinessHeader } from "./BusinessHeader";
+import { ApprovedFacts } from "./ApprovedFacts";
 import { ProfileTab, type BrandAssetItem } from "./ProfileTab";
 import {
   saveBrandKitAction,
@@ -28,6 +29,7 @@ import type {
   BrandProfile,
   BrandKit,
   BrandVoice,
+  BrandFact,
   Competitor,
   Organization,
   OrgRole,
@@ -40,6 +42,7 @@ interface BrandManagementViewProps {
   profile: BrandProfile | null;
   kit: BrandKit | null;
   voice: BrandVoice | null;
+  facts: BrandFact[];
   competitors: Competitor[];
   assets: BrandAssetItem[];
   /** Each brand's logo address, by brand id, for the All Brands list. */
@@ -56,6 +59,7 @@ export function BrandManagementView({
   profile: initialProfile,
   kit: initialKit,
   voice: initialVoice,
+  facts,
   competitors: initialCompetitors,
   assets,
   brandLogos,
@@ -474,6 +478,8 @@ export function BrandManagementView({
               </form>
             </Card>
           )}
+
+          {activeTab === "voice" && <ApprovedFacts key={currentBrand.id} brandId={currentBrand.id} initial={facts} />}
 
           {/* TAB 7: ALL BRANDS & PLAN LIMITS */}
           {activeTab === "brands" && (

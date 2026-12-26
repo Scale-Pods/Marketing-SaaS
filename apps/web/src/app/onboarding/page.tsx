@@ -1,106 +1,62 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { OnboardingWizard } from "./OnboardingWizard";
+import { requireMfaOrRedirect } from "@/lib/mfa";
+import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
+import { SetupSteps } from "./SetupSteps";
 import { WorkspaceCreationCard } from "./WorkspaceCreationCard";
-import type { Organization, Brand, OnboardingState, OrgRole } from "@growth-os/db";
+import type { OrgRole } from "@growth-os/db";
 
-interface MembershipWithOrg {
+interface Membership {
   role: OrgRole;
-  status: string;
-  monthly_credit_cap: number | null;
-  organization: Organization | null;
+  organization: { id: string; name: string; onboarding_state: unknown } | null;
 }
 
-export default async function OnboardingPage() {
+/**
+ * Three cases: no workspace yet, or "New Workspace" was pressed (?new=1) — create one. A workspace that has not been
+ * set up, seen by an owner or admin — the two setup steps. Anything else belongs on the Dashboard.
+ */
+export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {
   const supabase = await createClient();
-  const cookieStore = await cookies();
-
-  // 1. Verify user session
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  // 2. Fetch active memberships
-  const { data: rawMemberships } = await supabase
+  const { data, error } = await supabase
     .from("memberships")
-    .select(`
-      role,
-      status,
-      monthly_credit_cap,
-      organization:organizations (
-        id,
-        name,
-        slug,
-        plan_id,
-        status,
-        onboarding_state,
-        trial_ends_at
-      )
-    `)
+    .select("role, organization:organizations(id, name, onboarding_state)")
     .eq("user_id", user.id)
     .eq("status", "active");
-
+  if (error) throw new Error(`Could not load your workspaces: ${error.message}`);
   // A locked workspace is hidden from everyone but its owner.
-  const memberships = ((rawMemberships as unknown as MembershipWithOrg[]) || []).filter((m) => m.organization);
+  const memberships = ((data ?? []) as unknown as Membership[]).filter((m) => m.organization);
+
   if (memberships.length === 0) {
     const { data: locked } = await supabase.rpc("has_locked_workspace");
     if (locked) redirect("/workspace-unavailable");
   }
-
-  // If user does not have any workspace yet, render the initial workspace creation card
-  if (memberships.length === 0 || !memberships[0]?.organization) {
-    return <WorkspaceCreationCard userEmail={user.email || ""} />;
+  if (memberships.length === 0 || (await searchParams).new === "1") {
+    return <WorkspaceCreationCard userEmail={user.email ?? ""} hasWorkspace={memberships.length > 0} />;
   }
 
-  // Determine active organization
-  const activeOrgIdCookie = cookieStore.get("active_org_id")?.value;
-  const activeMembership =
-    memberships.find((m) => m.organization?.id === activeOrgIdCookie) ||
-    memberships[0];
+  const preferred = (await cookies()).get(ACTIVE_ORG_COOKIE)?.value;
+  const active = memberships.find((m) => m.organization!.id === preferred) ?? memberships[0]!;
+  const org = active.organization!;
+  await requireMfaOrRedirect(supabase, active.role);
 
-  const organization = activeMembership.organization!;
+  const completed = (org.onboarding_state as { completed?: boolean } | null)?.completed === true;
+  if (completed || (active.role !== "owner" && active.role !== "admin")) redirect("/dashboard");
 
-  // 3. Fetch or ensure default brand
-  const { data: brandsData } = await supabase
-    .from("brands")
-    .select("*")
-    .eq("org_id", organization.id)
-    .order("created_at", { ascending: true });
-
-  let brand: Brand;
-  if (!brandsData || brandsData.length === 0) {
-    const { data: newBrand } = await supabase
-      .from("brands")
-      .insert({
-        org_id: organization.id,
-        name: organization.name,
-        status: "active",
-      })
-      .select()
-      .single();
-
-    brand = newBrand as Brand;
-  } else {
-    brand = brandsData[0];
-  }
-
-  const rawState = organization.onboarding_state as unknown;
-  const initialState: OnboardingState =
-    rawState && typeof rawState === "object"
-      ? (rawState as OnboardingState)
-      : { step: 1, completed: false };
+  const { data: brand } = await supabase.from("brands").select("id, name").eq("org_id", org.id).order("created_at", { ascending: true }).limit(1).maybeSingle();
+  if (!brand) redirect("/clients");
+  const { data: profile } = await supabase.from("brand_profiles").select("website_url, products_services, target_audience").eq("brand_id", brand.id).maybeSingle();
 
   return (
-    <OnboardingWizard
-      organization={organization}
-      brand={brand}
-      initialState={initialState}
-      userEmail={user.email || ""}
+    <SetupSteps
+      workspaceName={org.name}
+      brandId={brand.id}
+      initial={{ name: brand.name, website: profile?.website_url ?? "", sells: profile?.products_services ?? "", buyers: profile?.target_audience ?? "" }}
     />
   );
 }

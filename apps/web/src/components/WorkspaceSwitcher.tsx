@@ -70,7 +70,7 @@ export function WorkspaceSwitcher({
             </div>
             <div className="pt-2 border-t border-border/60">
               <Link
-                href="/onboarding"
+                href="/onboarding?new=1"
                 onClick={() => setOpen(false)}
                 className="w-full flex items-center gap-2 p-2 rounded-lg text-primary hover:bg-primary/10 text-xs font-medium transition-colors"
               >
@@ -131,7 +131,7 @@ export function WorkspaceSwitcher({
           </div>
           <div className="pt-2 border-t border-border/60">
             <Link
-              href="/onboarding"
+              href="/onboarding?new=1"
               onClick={() => setOpen(false)}
               className="w-full flex items-center gap-2 p-2 rounded-lg text-primary hover:bg-primary/10 text-xs font-medium transition-colors"
             >

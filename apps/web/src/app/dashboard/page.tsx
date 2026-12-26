@@ -10,6 +10,8 @@ import { PipelineCards } from "@/components/dashboard/PipelineCards";
 import { emptyWeek, type DashboardData } from "@/lib/dashboard-data";
 import { sampleDashboard } from "@/lib/dashboard-sample";
 import Link from "next/link";
+import { setupSteps, type SetupFacts } from "@growth-os/shared";
+import { GettingStarted } from "@/components/dashboard/GettingStarted";
 import { Sparkles, Target, Plus } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -83,10 +85,31 @@ async function loadDashboard({ supabase, org, brand }: Ctx): Promise<{ data: Das
   };
 }
 
+/** What the workspace has so far, for the getting-started list. null when it cannot be read: then no list is shown. */
+async function loadSetup({ supabase, org }: Ctx): Promise<SetupFacts | null> {
+  const count = { count: "exact", head: true } as const;
+  const [profiles, channels, reports, plans, posts] = await Promise.all([
+    supabase.from("brand_profiles").select("brand_id", count).eq("org_id", org.id).or("description.not.is.null,website_url.not.is.null,products_services.not.is.null"),
+    supabase.from("social_accounts").select("id", count).eq("org_id", org.id).neq("status", "disconnected"),
+    supabase.from("intelligence_reports").select("id", count).eq("org_id", org.id).eq("status", "completed"),
+    supabase.from("strategies").select("id", count).eq("org_id", org.id).eq("status", "approved"),
+    supabase.from("content_items").select("id", count).eq("org_id", org.id),
+  ]);
+  if ([profiles, channels, reports, plans, posts].some((r) => r.error)) return null;
+  return {
+    hasBusinessProfile: (profiles.count ?? 0) > 0,
+    channels: channels.count ?? 0,
+    reports: reports.count ?? 0,
+    approvedPlans: plans.count ?? 0,
+    posts: posts.count ?? 0,
+  };
+}
+
 export default async function DashboardPage() {
   const ctx = await getAppContext();
   const { org, brand } = ctx;
-  const loaded = await loadDashboard(ctx);
+  const [loaded, setup] = await Promise.all([loadDashboard(ctx), loadSetup(ctx)]);
+  const steps = setup ? setupSteps(setup, ctx.role, ctx.features) : [];
   const isSample = !loaded.hasActivity;
   const data = isSample ? sampleDashboard() : loaded.data;
 
@@ -127,6 +150,8 @@ export default async function DashboardPage() {
           </div>
         }
       />
+
+      {steps.length > 0 && <GettingStarted steps={steps} storageKey={`getting-started:${ctx.user.id}:${org.id}`} />}
 
       <div className="mt-6">
         <DashboardMetrics data={data} />

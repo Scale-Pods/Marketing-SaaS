@@ -92,6 +92,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Add the companies you compete with using “Add competitor”, and upload guidelines or product pictures with “Upload asset”.",
           "On “Logo & Visual Kit” add your logos and colours, then press “Save Brand Kit”.",
           "On “Voice & Tone” set tone words, banned phrases, calls to action and hashtags, then press “Save Voice & Guardrails”.",
+          "Under “Approved facts” on the same tab, list the numbers and claims the AI may quote, with “Add fact”.",
           "For another brand use “Add Brand”. Switch brands at the top of the menu.",
         ],
         tip: "Vague answers here produce vague content everywhere else. Saving does not start a report by itself: that is the next screen.",

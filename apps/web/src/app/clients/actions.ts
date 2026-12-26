@@ -13,7 +13,6 @@ import type {
   BrandFact,
   BrandPillar,
   Competitor,
-  Json,
 } from "@growth-os/db";
 
 export interface ActionResult<T = unknown> {
@@ -421,18 +420,4 @@ export async function switchBrandAction(brandId: string) {
   (await cookies()).set("active_brand_id", brandId, { path: "/", maxAge: 31536000, sameSite: "lax" });
   revalidatePath("/clients");
   revalidatePath("/dashboard");
-}
-
-/** 8. Update onboarding progress for the caller's workspace (taken from the session). */
-export async function updateOnboardingStateAction(_ignoredOrgId: string, state: Record<string, unknown>): Promise<ActionResult> {
-  return guarded(async (ctx) => {
-    const { error } = await ctx.supabase
-      .from("organizations")
-      .update({ onboarding_state: state as unknown as Json, updated_at: new Date().toISOString() })
-      .eq("id", ctx.orgId);
-    if (error) return { error: error.message };
-    revalidatePath("/dashboard");
-    revalidatePath("/onboarding");
-    return { success: true };
-  });
 }
