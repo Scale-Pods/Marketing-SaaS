@@ -7,8 +7,11 @@ const nextConfig = {
   },
   async headers() {
     return [
-      // The sign-in background videos: kept for a week instead of being asked for again on every visit.
-      { source: "/auth-videos/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }] },
+      // The background videos (sign-in screens, landing page): kept for a week instead of being asked for again on every visit.
+      ...["/auth-videos/:file*", "/landing-videos/:file*"].map((source) => ({
+        source,
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }],
+      })),
       {
         source: "/:path*",
         headers: [

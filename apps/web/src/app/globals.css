@@ -61,7 +61,8 @@
 }
 
 /* --- Tokens: dark (default), "cyber navy" ------------------------------------ */
-:root {
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
   --bg-page: #04070D;
   --bg-card: #080A0E;

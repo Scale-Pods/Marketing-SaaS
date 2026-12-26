@@ -10,13 +10,13 @@ export function LandingNav() {
         <Link href="/" aria-label="ScalePods Growth OS home" className="flex items-center gap-2.5 group">
           <img src="/brand/logo-white.png" alt="ScalePods" className="h-7 w-auto hidden dark:block" />
           <img src="/brand/logo-black.png" alt="ScalePods" className="h-7 w-auto dark:hidden" />
-          <span className="hidden sm:inline-block text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-primary/15 text-primary">
+          <span className="hidden sm:inline-block text-[10px] uppercase tracking-wider font-semibold whitespace-nowrap px-1.5 py-0.5 rounded bg-primary/15 text-primary">
             Growth OS
           </span>
         </Link>
 
         {/* Center Nav Links */}
-        <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
+        <nav className="hidden lg:flex items-center gap-8 whitespace-nowrap text-sm font-medium text-muted-foreground">
           <a href="/#loop" className="hover:text-foreground transition-colors">
             The 7-Step Loop
           </a>
@@ -29,7 +29,7 @@ export function LandingNav() {
         </nav>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 whitespace-nowrap">
           <ThemeToggle />
           <Link
             href="/login"
