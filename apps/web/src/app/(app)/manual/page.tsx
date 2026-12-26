@@ -1,0 +1,16 @@
+import { getAppContext } from "@/lib/app-context";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { ManualView } from "@/components/manual/ManualView";
+
+export const dynamic = "force-dynamic";
+
+export default async function ManualPage() {
+  const ctx = await getAppContext();
+
+  return (
+    <>
+      <PageHeader title="How to use" serifWord="Growth OS" subtitle="What each screen is for, and the steps to use it." />
+      <ManualView role={ctx.role} features={ctx.features} />
+    </>
+  );
+}

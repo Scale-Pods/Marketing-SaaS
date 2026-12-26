@@ -11,7 +11,7 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
-import { generateStudioAction, startStudioBriefAction } from "@/app/studio/actions";
+import { generateStudioAction, startStudioBriefAction } from "@/app/(app)/studio/actions";
 import { StudioBriefEditor } from "./StudioBriefEditor";
 import { StudioResults } from "./StudioResults";
 

@@ -8,8 +8,8 @@ import type { StudioJob } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
-import { submitForReviewAction } from "@/app/review/actions";
-import { estimateStudioAction, generateStudioAction, saveStudioToContentAction } from "@/app/studio/actions";
+import { submitForReviewAction } from "@/app/(app)/review/actions";
+import { estimateStudioAction, generateStudioAction, saveStudioToContentAction } from "@/app/(app)/studio/actions";
 import { Lightbox } from "./Lightbox";
 
 interface StudioResultsProps {

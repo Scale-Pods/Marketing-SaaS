@@ -22,7 +22,7 @@ import { Card } from "@/components/ui/Card";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
 import { Chip } from "@/components/trend-alerts/Chip";
-import { startStudioBriefAction } from "@/app/studio/actions";
+import { startStudioBriefAction } from "@/app/(app)/studio/actions";
 import { uploadBrandFile } from "@/lib/client/upload";
 import { StudioLookPicker } from "./StudioLookPicker";
 

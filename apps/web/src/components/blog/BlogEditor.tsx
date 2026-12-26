@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Circle, Download, Eye, Globe, ImagePlus, Loader2, Plus, Send, Trash2, Undo2, X } from "lucide-react";
+import { CheckCircle2, Circle, Download, Eye, Globe, ImagePlus, Plus, Send, Trash2, Undo2, X } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { BLOG_TEMPLATES, SITE_KINDS, UPLOAD_RULES, blogChecks, blogWordCount, readingMinutes, slugify, type BlogBrand, type BlogContent, type BlogFaq } from "@growth-os/shared";
 import type { BlogPostStatus } from "@growth-os/db";
-import { blogImageUrlsAction, decideBlogAction, saveBlogAction, submitBlogAction, withdrawBlogAction } from "@/app/blog/actions";
-import { takeOffWebsiteAction } from "@/app/blog/site-actions";
+import { blogImageUrlsAction, decideBlogAction, saveBlogAction, submitBlogAction, withdrawBlogAction } from "@/app/(app)/blog/actions";
+import { takeOffWebsiteAction } from "@/app/(app)/blog/site-actions";
 import { uploadBlogImage } from "@/lib/client/upload";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -427,7 +428,7 @@ export function BlogEditor({ post, initial, brandId, brand, imageUrls, canEdit, 
                 </>
               ) : (
                 <button type="button" disabled={coverBusy} onClick={() => coverRef.current?.click()} className="flex h-28 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border text-xs text-muted-foreground hover:text-foreground">
-                  {coverBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+                  {coverBusy ? <Spinner className="h-5 w-5" /> : <ImagePlus className="h-5 w-5" />}
                   {coverBusy ? "Uploading…" : "Choose a picture"}
                 </button>
               )}

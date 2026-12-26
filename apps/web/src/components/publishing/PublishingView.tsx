@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNowStrict } from "date-fns";
-import { AlertCircle, CheckCircle2, Clock, Loader2, PencilLine, Send, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, PencilLine, Send, XCircle } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PostModal } from "@/components/posts/PostModal";
 import { PostTile } from "@/components/posts/PostTile";
@@ -21,7 +22,7 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["key"];
 
-const ICONS = { published: CheckCircle2, scheduled: Clock, publishing: Loader2, failed: AlertCircle, draft: PencilLine, canceled: XCircle };
+const ICONS = { published: CheckCircle2, scheduled: Clock, publishing: Spinner, failed: AlertCircle, draft: PencilLine, canceled: XCircle };
 const GRID = "grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6";
 
 /** When it went out, when it will, or else when it was made. */
@@ -149,7 +150,7 @@ export function PublishingView({ posts, ready, channels, approvalRequired, canMa
                     label={`${p.accountName ?? "Post"}, ${p.status}: ${p.caption || "Untitled post"}`}
                     topRight={
                       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/60" style={{ color: toneColor(p.status) }}>
-                        <Icon className={`h-3.5 w-3.5 ${p.status === "publishing" ? "animate-spin" : ""}`} />
+                        <Icon className="h-3.5 w-3.5" />
                       </span>
                     }
                     bottomLeft={

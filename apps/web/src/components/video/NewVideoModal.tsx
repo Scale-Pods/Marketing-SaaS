@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Chip } from "@/components/trend-alerts/Chip";
-import { startMotionVideoAction, startVideoStoryboardAction } from "@/app/video-studio/actions";
+import { startMotionVideoAction, startVideoStoryboardAction } from "@/app/(app)/video-studio/actions";
 import type { VideoAccess } from "./VideoWorkPanel";
 
 export type CarouselChoice = Pick<CarouselJob, "id" | "brand_id" | "topic" | "platform" | "aspect_ratio" | "slide_count" | "status" | "created_at">;

@@ -35,7 +35,7 @@ import {
   replaceMediaAction,
   reviseWithAiAction,
   submitForReviewAction,
-} from "@/app/review/actions";
+} from "@/app/(app)/review/actions";
 import { MEDIA_ACCEPT } from "./ImportModal";
 import {
   STATUS_META,

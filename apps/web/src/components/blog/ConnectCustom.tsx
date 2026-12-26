@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Copy, Download } from "lucide-react";
 import { LIVE_KITS, type LiveKit } from "@growth-os/shared";
-import { connectCustomAction } from "@/app/blog/site-actions";
+import { connectCustomAction } from "@/app/(app)/blog/site-actions";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";

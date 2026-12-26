@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/Toast";
-import { cancelPostAction, postNowAction, reschedulePostAction, retryPostAction, updatePostAction } from "@/app/publishing/actions";
+import { cancelPostAction, postNowAction, reschedulePostAction, retryPostAction, updatePostAction } from "@/app/(app)/publishing/actions";
 import { MediaStage } from "./MediaStage";
 import { PanelNav } from "./PanelNav";
 import type { PostView } from "./types";

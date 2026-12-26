@@ -6,7 +6,7 @@ import { AlertCircle, Calendar, CheckCircle2, FileText, Globe, Hash, Image as Im
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { createManualContentAction, postNowAction, savePostsAction } from "@/app/publishing/actions";
+import { createManualContentAction, postNowAction, savePostsAction } from "@/app/(app)/publishing/actions";
 import { PLATFORM_LIMITS, UPLOAD_RULES, suggestedTime, validatePostContent, type MediaKindKey, type PlatformKey } from "@growth-os/shared";
 import { PostPreview } from "@/components/composer/PostPreview";
 import type { SocialAccount } from "@growth-os/db";

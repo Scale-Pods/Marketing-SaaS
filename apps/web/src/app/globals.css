@@ -212,10 +212,11 @@
   }
   body {
     background-color: var(--background);
-    /* Ambient glow field: four large soft blobs of sage and blue behind every page. Shape
-       (radial-gradient) and placement (size / position) are separate so the positions can
-       drift slowly (see ambientDrift). Colours come from the theme tokens, so light mode
-       is handled too. Full-page wrappers must not paint their own solid background. */
+    /* Its own layer, so the background canvas, grain and vignette (z-index below 0) sit above this colour, not under it. */
+    isolation: isolate;
+    /* Ambient glow field: four large soft blobs of sage and blue behind every page. Colours come from the theme
+       tokens, so light mode is handled too. It stands still: LivingBackground is what moves. Full-page wrappers must
+       not paint their own solid background. */
     background-image:
       radial-gradient(ellipse closest-side, var(--ambient-1) 0%, transparent 70%),
       radial-gradient(ellipse closest-side, var(--ambient-2) 0%, transparent 70%),
@@ -279,6 +280,23 @@
     isolation: isolate;
     transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease;
   }
+  /* Soft light under the cursor. PointerGlow sets --mx and --my. Behind the content, above the glass. */
+  .card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%), rgb(var(--accent-green-rgb) / 0.13), transparent 72%);
+    opacity: 0;
+    transition: opacity 350ms ease;
+    pointer-events: none;
+  }
+  @media (hover: hover) {
+    .card:hover::after {
+      opacity: 1;
+    }
+  }
   a.card:hover,
   button.card:hover,
   .card[data-hover]:hover {
@@ -296,6 +314,12 @@
     outline: 1px solid var(--glass-border);
     outline-offset: -1px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+  /* Inside a card there is only the card's own flat glass to blur: no visible effect, and real work on every frame. */
+  .card .panel,
+  .card .btn-ghost {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   /* Hero or ambient surface (auth panels, full-bleed heroes). */
@@ -348,10 +372,17 @@
     font-weight: 600;
     font-size: 0.875rem;
     letter-spacing: -0.011em;
+    /* a band of light that crosses the button when it is pointed at */
+    background-image: linear-gradient(110deg, transparent 42%, rgb(255 255 255 / 0.38) 50%, transparent 58%);
+    background-size: 260% 100%;
+    background-position: 110% 0;
+    background-repeat: no-repeat;
     transition: opacity 150ms ease, transform 100ms ease;
   }
-  .btn-primary:hover {
-    opacity: 0.88;
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.94;
+    background-position: -10% 0;
+    transition: opacity 150ms ease, transform 100ms ease, background-position 650ms ease;
   }
   .btn-primary:active {
     transform: scale(0.97);
@@ -461,6 +492,31 @@
     background: var(--accent-green);
     color: var(--cta-text);
     font-weight: 600;
+  }
+  .nav-item > svg {
+    transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .nav-item:hover > svg {
+    transform: scale(1.14) rotate(-6deg);
+  }
+  .nav-glider {
+    position: absolute;
+    top: 0;
+    left: 0.75rem;
+    right: 0.75rem;
+    margin: 0 !important;
+    border-radius: 9px;
+    background: var(--accent-green);
+    box-shadow: 0 4px 18px rgb(var(--accent-green-rgb) / 0.28);
+    opacity: 0;
+    transition: translate 380ms cubic-bezier(0.3, 1.25, 0.5, 1), height 200ms ease;
+    pointer-events: none;
+  }
+  .nav-glider[data-ready="true"] {
+    opacity: 1;
+  }
+  .nav-glider[data-ready="true"] ~ div .nav-item.active {
+    background: transparent;
   }
   /* Floating state: an unpinned sidebar that has opened over the page. */
   .sidebar-floating {
@@ -602,6 +658,247 @@
   }
 }
 
+/* ============================================================================
+   Motion. The rules are in docs/design/MOTION.md. Entrances use `translate`, `scale` and `opacity`, not `transform`:
+   hover effects keep `transform` to themselves, and a finished entrance leaves nothing behind.
+   ========================================================================== */
+
+/* --- The logo as a loader ---------------------------------------------------- */
+.pod-core {
+  fill: var(--text-primary);
+}
+.pod-ring-inner .pod-dot {
+  fill: var(--accent-green);
+}
+/* sage turning to blue around the ring */
+.pod-ring-outer .pod-dot {
+  fill: color-mix(in srgb, var(--accent-blue) calc(var(--turn) * 100%), var(--accent-green));
+}
+.pod-dot,
+.pod-core {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pod-ring-outer {
+    animation: podTurn 5.5s linear infinite;
+  }
+  .pod-ring-inner {
+    animation: podTurn 3.4s linear infinite reverse;
+  }
+  .pod-dot {
+    animation: podWave 1.5s ease-in-out infinite;
+    animation-delay: calc(var(--turn) * -1.5s);
+  }
+  .pod-core {
+    animation: podBreathe 1.5s ease-in-out infinite;
+  }
+  .pod-intro .pod-dot {
+    animation: podFlyIn 700ms cubic-bezier(0.2, 0.9, 0.25, 1.15) backwards, podWave 1.5s ease-in-out infinite;
+    animation-delay: calc(var(--i) * 26ms), calc(var(--turn) * -1.5s);
+  }
+}
+/* The small ring keeps fading even with reduced motion: nothing moves, and it is the only sign of work. */
+.pod-spinner circle:not(:first-child) {
+  animation: podFade 960ms linear infinite;
+  animation-delay: calc((var(--i) - 8) * 120ms);
+}
+@keyframes podTurn {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes podWave {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 0.5;
+  }
+}
+@keyframes podBreathe {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 0.82;
+  }
+}
+@keyframes podFlyIn {
+  from {
+    translate: calc(var(--x) * 2) calc(var(--y) * 2);
+    opacity: 0;
+  }
+}
+@keyframes podFade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.15;
+  }
+}
+
+/* Waits a moment before showing: a screen that opens at once should not flash a loader. */
+.splash {
+  animation: appear 300ms ease 150ms backwards;
+}
+.splash-text {
+  animation: appear 500ms ease 700ms backwards;
+}
+.page-skeleton {
+  animation: appear 220ms ease backwards;
+}
+.page-skeleton-pod {
+  animation: appear 300ms ease 350ms backwards;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* --- The line under the top bar ---------------------------------------------- */
+.route-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  overflow-x: clip;
+  opacity: 0;
+  pointer-events: none;
+}
+.route-progress-line {
+  position: relative;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--accent-blue) 55%, var(--accent-green));
+  translate: -100% 0;
+}
+.route-progress-pod {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  margin-top: -10px;
+}
+/* Quick at first, then slower and slower: it never claims to be finished before it is. */
+.route-progress[data-phase="running"] {
+  opacity: 1;
+  transition: opacity 120ms ease 100ms;
+}
+.route-progress[data-phase="running"] .route-progress-line {
+  translate: -6% 0;
+  transition: translate 9s cubic-bezier(0.05, 0.75, 0.15, 1);
+}
+.route-progress[data-phase="done"] {
+  transition: opacity 250ms ease 250ms;
+}
+.route-progress[data-phase="done"] .route-progress-line {
+  translate: 0;
+  transition: translate 250ms ease-out;
+}
+
+/* --- Arriving and scrolling -------------------------------------------------- */
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    scale: 0.95;
+    translate: 0 -4px;
+  }
+}
+@keyframes slideFromLeft {
+  from {
+    translate: -100% 0;
+  }
+}
+@keyframes slideFromRight {
+  from {
+    opacity: 0;
+    translate: 32px 0;
+  }
+}
+@keyframes growUp {
+  from {
+    scale: 1 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Blocks of a screen rise one after another when they arrive. A tab that is opened does the same. */
+  .app-main > .card,
+  .app-main > div:not(.page-skeleton) > *,
+  .auth-main > :last-child {
+    animation: riseIn 460ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .app-main > div > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .app-main > div > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .app-main > div > :nth-child(n + 4) {
+    animation-delay: 180ms;
+  }
+  .skeleton-grow {
+    transform-origin: bottom;
+    animation: shimmer 1.5s linear infinite, growUp 600ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--n) * 40ms) backwards;
+  }
+  /* The menus and panels that open over the page. */
+  .animate-in {
+    animation: popIn 170ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .animate-in.slide-in-from-left {
+    animation: slideFromLeft 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .toast-in {
+    animation: slideFromRight 280ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  /* Cards grow to full size as they are scrolled in. Size only, never see-through: they can be read at every point. */
+  @supports (animation-timeline: view()) {
+    .app-main > div > * .card:not(.card .card) {
+      animation: settleIn linear both;
+      animation-timeline: view();
+      animation-range: entry 0px entry 180px;
+    }
+  }
+  /* Landing page: a light passes along the seven steps. */
+  .loop-step {
+    animation: loopStep 7s ease-in-out calc(var(--i) * 1s) infinite;
+  }
+}
+@keyframes settleIn {
+  from {
+    scale: 0.94;
+  }
+}
+@keyframes loopStep {
+  0%,
+  16%,
+  100% {
+    background-color: var(--fill-tertiary);
+    translate: 0;
+  }
+  8% {
+    background-color: rgb(var(--accent-green-rgb) / 0.22);
+    translate: 0 -3px;
+  }
+}
+
+/* --- The moving background --------------------------------------------------- */
+.living-background {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 /* Film grain and a soft vignette behind every page: they sit under the content (z-index -1) and
    add texture so the glass has something to refract. Neither takes clicks. */
 body::before {
@@ -650,26 +947,6 @@ body::after {
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
-  }
-}
-
-/* Slow ambient drift for the background glow: a barely perceptible 90 s cycle so the app
-   reads as quietly alive. It alternates, so there is no jump at the seam. Off for people who
-   ask for reduced motion. */
-@media (prefers-reduced-motion: no-preference) {
-  body {
-    animation: ambientDrift 90s ease-in-out infinite alternate;
-  }
-}
-@keyframes ambientDrift {
-  0% {
-    background-position: 15% -5%, 85% 95%, 92% 8%, 25% 90%;
-  }
-  50% {
-    background-position: 22% 3%, 78% 87%, 82% 16%, 33% 82%;
-  }
-  100% {
-    background-position: 15% -5%, 85% 95%, 92% 8%, 25% 90%;
   }
 }
 

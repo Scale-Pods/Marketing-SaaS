@@ -5,7 +5,7 @@ import { Bell, Mail, Save } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { saveNotificationPrefsAction } from "@/app/notifications/actions";
+import { saveNotificationPrefsAction } from "@/app/(app)/notifications/actions";
 
 export interface NotificationPref {
   type: string;

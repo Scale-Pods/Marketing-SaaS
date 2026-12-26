@@ -1,7 +1,9 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { JOB_ETA_SECONDS } from "@growth-os/shared";
+import { PodLoader } from "@/components/ui/PodLoader";
 import { useJob } from "@/lib/use-job";
 
 function eta(kind: string, percent: number): string | null {
@@ -34,7 +36,7 @@ export function JobProgress({ jobId, label, onRetry }: JobProgressProps) {
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
         {job.status === "done" && <CheckCircle2 className="h-4 w-4 text-primary" />}
         {job.status === "failed" && <AlertCircle className="h-4 w-4 text-destructive" />}
-        {job.status === "running" && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+        {job.status === "running" && <Spinner className="h-4 w-4 text-primary" />}
         {job.status === "queued" && <Clock className="h-4 w-4 text-muted-foreground" />}
         <span>{label ?? job.kind}</span>
         <span className="ml-auto text-xs font-normal text-muted-foreground capitalize">{job.status}</span>
@@ -42,8 +44,15 @@ export function JobProgress({ jobId, label, onRetry }: JobProgressProps) {
 
       {(job.status === "running" || job.status === "queued" || job.status === "done") && (
         <>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-fill-tertiary" aria-hidden="true">
-            <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${percent}%` }} />
+          {/* the logo rolls along at the head of the line */}
+          <div className="mt-4 h-2 rounded-full bg-fill-tertiary" aria-hidden="true">
+            <div className="relative h-full min-w-3 rounded-full bg-gradient-to-r from-secondary to-primary transition-[width] duration-500" style={{ width: `${percent}%` }}>
+              {job.status !== "done" && (
+                <span className="absolute -right-3 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-background ring-1 ring-primary/30">
+                  <PodLoader className="h-[18px] w-[18px]" />
+                </span>
+              )}
+            </div>
           </div>
           <div className="mt-2 flex justify-between text-xs text-muted-foreground">
             <span>

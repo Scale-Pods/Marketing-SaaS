@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { useCan } from "@/components/Permissions";
-import { refreshAnalyticsAction } from "@/app/analytics/actions";
+import { refreshAnalyticsAction } from "@/app/(app)/analytics/actions";
 import { PlatformBarChart, TrendLineChart } from "./AnalyticsCharts";
 import { PostDrilldownDrawer, type TopPostMetric } from "./PostDrilldownDrawer";
 import { AiInsights, BestTimes, type InsightsData } from "./Insights";

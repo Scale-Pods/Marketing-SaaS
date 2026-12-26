@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, ShieldCheck, Cpu, Layers } from "lucide-react";
 import { HeroPreview } from "./HeroPreview";
 import { LandingVideos } from "./LandingVideos";
+import { Tilt } from "@/components/motion/Tilt";
 import { Reveal } from "@/components/ui/Reveal";
 
 export function LandingHero() {
@@ -82,7 +83,9 @@ export function LandingHero() {
         </div>
 
         <Reveal delay={120}>
-          <HeroPreview />
+          <Tilt>
+            <HeroPreview />
+          </Tilt>
         </Reveal>
       </div>
     </section>

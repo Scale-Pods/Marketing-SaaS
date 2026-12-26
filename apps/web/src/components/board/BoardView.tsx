@@ -7,7 +7,7 @@ import {
   BOARD_FILTERS_EMPTY, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, dueInfo, filterTickets, positionBetween, resolutionOf, ticketKey, ticketStatusName,
   type BoardFilters, type BoardTicket, type TicketStatus,
 } from "@growth-os/shared";
-import { moveTicketAction } from "@/app/board/actions";
+import { moveTicketAction } from "@/app/(app)/board/actions";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";

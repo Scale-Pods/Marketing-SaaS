@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ExternalLink, Send } from "lucide-react";
 import { SITE_KINDS, type SiteKind } from "@growth-os/shared";
 import { JobProgress } from "@/components/JobProgress";
-import { publishBlogAction, showOnWebsiteAction } from "@/app/blog/site-actions";
+import { publishBlogAction, showOnWebsiteAction } from "@/app/(app)/blog/site-actions";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";

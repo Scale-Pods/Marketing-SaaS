@@ -10,6 +10,7 @@ import { GoogleButton } from "@/components/GoogleButton";
 import { AlertCircle, CheckCircle2, ArrowRight } from "lucide-react";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { Spinner } from "@/components/ui/Spinner";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -22,7 +23,7 @@ function SubmitButton() {
     >
       {pending ? (
         <span className="inline-flex items-center gap-2">
-          <span className="w-4 h-4 border-2 border-ctaText border-t-transparent rounded-full animate-spin"></span>
+          <Spinner />
           Creating account...
         </span>
       ) : (

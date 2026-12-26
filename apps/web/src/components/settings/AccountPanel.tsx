@@ -8,8 +8,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { useTheme } from "@/lib/client/theme";
+import { useBackgroundMotion } from "@/lib/client/motion";
 import { logout } from "@/app/auth/actions";
-import { setEmailNotificationsAction, updateMyNameAction } from "@/app/settings/actions";
+import { setEmailNotificationsAction, updateMyNameAction } from "@/app/(app)/settings/actions";
 
 interface AccountPanelProps {
   name: string;
@@ -108,6 +109,7 @@ export function AccountPanel({ name, email, roleLabel, emailNotifications }: Acc
 
 export function AppearancePanel() {
   const [theme, setTheme] = useTheme();
+  const [moving, setMoving] = useBackgroundMotion();
   return (
     <Card className="space-y-3 p-5">
       <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
@@ -129,6 +131,13 @@ export function AppearancePanel() {
           </button>
         ))}
       </div>
+      <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-3 border-t border-border/60 pt-3">
+        <span>
+          <span className="block text-xs font-semibold text-foreground">Moving background</span>
+          <span className="block text-xs text-muted-foreground">Turn it off for a still picture, or to save battery.</span>
+        </span>
+        <input type="checkbox" checked={moving} onChange={(e) => setMoving(e.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+      </label>
     </Card>
   );
 }

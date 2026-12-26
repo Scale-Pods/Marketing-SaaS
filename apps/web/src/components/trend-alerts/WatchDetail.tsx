@@ -12,7 +12,7 @@ import { MetricTile } from "@/components/ui/MetricTile";
 import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
-import { deleteWatchAction, runWatchNowAction, updateWatchAction } from "@/app/trend-alerts/actions";
+import { deleteWatchAction, runWatchNowAction, updateWatchAction } from "@/app/(app)/trend-alerts/actions";
 import { Chip } from "./Chip";
 import { FeedTab, type Coverage, type FilteredItem } from "./FeedTab";
 import { HistoryTab } from "./HistoryTab";

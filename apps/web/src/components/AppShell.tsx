@@ -6,6 +6,8 @@ import { ToastProvider } from "./ui/Toast";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { WorkspaceStatusBanner } from "./WorkspaceStatusBanner";
+import { LivingBackground } from "./motion/LivingBackground";
+import { PointerGlow } from "./motion/PointerGlow";
 import { HelpAssistant } from "./help/HelpAssistant";
 import type { Organization, Brand, Profile, OrgRole } from "@growth-os/db";
 
@@ -44,6 +46,8 @@ export function AppShell({
   return (
     <PermissionsProvider role={userRole} features={features}>
     <ToastProvider>
+    <LivingBackground />
+    <PointerGlow />
     <div className="min-h-screen flex text-foreground transition-colors">
       {/* Sidebar */}
       <Sidebar
@@ -68,7 +72,7 @@ export function AppShell({
           onMobileOpen={() => setMobileOpen(true)}
         />
 
-        <main className="flex-1 max-w-[1680px] w-full mx-auto p-4 pb-24 md:p-8 md:pb-24 space-y-8 relative overflow-x-clip">
+        <main className="app-main flex-1 max-w-[1680px] w-full mx-auto p-4 pb-24 md:p-8 md:pb-24 space-y-8 relative overflow-x-clip">
           <WorkspaceStatusBanner org={currentOrg} role={userRole} />
           {children}
         </main>

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
 import { Chip } from "@/components/trend-alerts/Chip";
-import { startCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { startCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
 
 type SourceKind = "topic" | "trend" | "strategy";
 

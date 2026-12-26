@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { useCan } from "@/components/Permissions";
-import { saveAutomationAction, toggleAutomationAction, trackPostAction } from "@/app/automations/actions";
+import { saveAutomationAction, toggleAutomationAction, trackPostAction } from "@/app/(app)/automations/actions";
 
 export interface AutomationPost {
   id: string;

@@ -21,7 +21,7 @@ import { StudioLookPicker } from "@/components/studio/StudioLookPicker";
 import {
   previewContentBatchAction,
   startContentBatchAction,
-} from "@/app/content/actions";
+} from "@/app/(app)/content/actions";
 
 interface BatchPreviewItem {
   calendarIndex: number;

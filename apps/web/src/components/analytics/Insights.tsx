@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { Clock, Quote, Sparkles, Users } from "lucide-react";
 import { ESTIMATED_CREDITS, INSIGHTS_DAYS, INSIGHTS_MIN_POSTS, INSIGHT_SCORES, bestPostingTimes, type InsightsContent } from "@growth-os/shared";
-import { generateInsightsAction } from "@/app/analytics/actions";
+import { generateInsightsAction } from "@/app/(app)/analytics/actions";
 import { JobProgress } from "@/components/JobProgress";
 import { useCan } from "@/components/Permissions";
 import { Button } from "@/components/ui/Button";

@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/notifications/actions";
+import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/(app)/notifications/actions";
 
 interface NotificationsViewProps {
   notifications: NotificationRow[];

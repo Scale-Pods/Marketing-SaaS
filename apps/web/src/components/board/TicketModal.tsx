@@ -7,7 +7,7 @@ import {
   TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, extractMentions, resolutionOf, splitMentions, ticketActivityText, ticketKey,
   type BoardTicket, type TicketStatus,
 } from "@growth-os/shared";
-import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/board/actions";
+import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/(app)/board/actions";
 import { uploadTicketFile } from "@/lib/client/upload";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";

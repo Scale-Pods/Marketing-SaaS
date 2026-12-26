@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { uploadPostFile } from "@/lib/client/upload";
-import { createManualContentAction } from "@/app/publishing/actions";
+import { createManualContentAction } from "@/app/(app)/publishing/actions";
 import type { Reviewer } from "./types";
 
 const PLATFORMS = [

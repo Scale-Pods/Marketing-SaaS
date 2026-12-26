@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
-import { deleteCarouselAction, renderCarouselAction, startCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { deleteCarouselAction, renderCarouselAction, startCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
 import { DeleteStudioItem } from "@/components/studio/DeleteStudioItem";
 import { CarouselHistory, CAROUSEL_STATUS } from "./CarouselHistory";
 import { CarouselRenderPanel } from "./CarouselRenderPanel";

@@ -4,7 +4,7 @@ import {
   changePlanAction,
   confirmChangeAction,
   startCheckoutAction,
-} from "@/app/settings/billing/actions";
+} from "@/app/(app)/settings/billing/actions";
 
 export type PendingActionResult<T = Record<string, never>> =
   | { ok: true; data: T }

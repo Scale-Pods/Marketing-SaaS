@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Layers, Send, ShieldCheck } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LivingBackground } from "@/components/motion/LivingBackground";
 import { AuthVideos } from "./AuthVideos";
 
 const POINTS = [
@@ -23,6 +24,7 @@ function Logo({ className }: { className: string }) {
 export function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen grid lg:grid-cols-[1.05fr_1fr]">
+      <LivingBackground />
       {/* Over video, so this panel is light-on-dark in both themes: its colours are fixed, not taken from the theme. */}
       <aside className="relative hidden overflow-hidden bg-[#04070D] lg:flex flex-col justify-between p-12">
         <AuthVideos />
@@ -55,7 +57,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
         <p className="relative z-10 text-xs text-white/70">ScalePods Growth OS</p>
       </aside>
 
-      <main className="relative flex flex-col items-center justify-center p-6 sm:p-10">
+      <main className="auth-main relative flex flex-col items-center justify-center p-6 sm:p-10">
         <div className="absolute right-6 top-6 z-20">
           <ThemeToggle />
         </div>

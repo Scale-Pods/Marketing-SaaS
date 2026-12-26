@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { clsx } from "clsx";
@@ -105,6 +105,24 @@ const NAV_GROUPS: NavGroupConfig[] = [
     ],
   },
 ];
+
+/**
+ * The highlight behind the open screen's menu item. It slides from one item to the next. Until it has measured where to
+ * go, the item keeps its own highlight.
+ */
+function ActiveGlider({ place }: { /** Changes whenever the item may have moved. */ place: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+
+  useEffect(() => {
+    const nav = ref.current?.parentElement;
+    const active = nav?.querySelector<HTMLElement>(".nav-item.active");
+    if (!nav || !active) return setBox(null);
+    setBox({ top: active.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop, height: active.offsetHeight });
+  }, [place]);
+
+  return <span ref={ref} aria-hidden="true" className="nav-glider" data-ready={box !== null} style={box ? { translate: `0 ${box.top}px`, height: box.height } : undefined} />;
+}
 
 interface SidebarProps {
   currentOrg: Organization;
@@ -221,7 +239,8 @@ export function Sidebar({
       </div>
 
       {/* Scrolling Nav Groups */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
+      <nav className="relative flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
+        <ActiveGlider place={`${pathname}|${isExpanded}|${filteredGroups.map((g) => g.items.length).join()}`} />
         {filteredGroups.map((group) => (
           <div key={group.header}>
             {isExpanded && (

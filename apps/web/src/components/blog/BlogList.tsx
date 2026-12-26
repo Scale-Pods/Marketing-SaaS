@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { formatDistanceToNowStrict } from "date-fns";
 import { FileText, Trash2 } from "lucide-react";
 import type { BlogPostStatus } from "@growth-os/db";
-import { deleteBlogAction } from "@/app/blog/actions";
+import { deleteBlogAction } from "@/app/(app)/blog/actions";
 import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";

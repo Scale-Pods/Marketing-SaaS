@@ -10,8 +10,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { estimateVideoAction, generateVideoAction, saveVideoToContentAction, updateVideoStoryboardAction } from "@/app/video-studio/actions";
-import { submitForReviewAction } from "@/app/review/actions";
+import { estimateVideoAction, generateVideoAction, saveVideoToContentAction, updateVideoStoryboardAction } from "@/app/(app)/video-studio/actions";
+import { submitForReviewAction } from "@/app/(app)/review/actions";
 import { VideoCostModal } from "./VideoCostModal";
 
 export type VideoAccess = "view" | "edit" | "full";

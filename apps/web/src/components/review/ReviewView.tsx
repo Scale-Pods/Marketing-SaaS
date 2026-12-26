@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { MetricTile } from "@/components/ui/MetricTile";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
-import { decideReviewAction, submitForReviewAction } from "@/app/review/actions";
+import { decideReviewAction, submitForReviewAction } from "@/app/(app)/review/actions";
 import { ImportModal } from "./ImportModal";
 import { ReviewPreviewModal } from "./ReviewPreviewModal";
 import { ReviewTile } from "./ReviewTile";

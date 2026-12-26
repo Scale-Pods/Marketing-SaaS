@@ -6,7 +6,7 @@ import type { StudioJob } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
-import { estimateStudioAction, generateStudioAction, updateStudioDraftAction } from "@/app/studio/actions";
+import { estimateStudioAction, generateStudioAction, updateStudioDraftAction } from "@/app/(app)/studio/actions";
 
 interface StudioBriefEditorProps {
   studioJob: StudioJob;

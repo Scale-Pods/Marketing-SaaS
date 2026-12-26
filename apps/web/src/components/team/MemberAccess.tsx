@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
-import { changeMemberRoleAction, removeMemberAction, setMemberStatusAction, startViewAsAction, transferOwnershipAction } from "@/app/settings/team/actions";
-import { setFeatureLevelAction, setMemberCreditCapAction } from "@/app/settings/team/matrix-actions";
+import { changeMemberRoleAction, removeMemberAction, setMemberStatusAction, startViewAsAction, transferOwnershipAction } from "@/app/(app)/settings/team/actions";
+import { setFeatureLevelAction, setMemberCreditCapAction } from "@/app/(app)/settings/team/matrix-actions";
 import type { TeamMember } from "./types";
 import { ROLES, ROLE_INFO, STATUS_INFO } from "./roles";
 

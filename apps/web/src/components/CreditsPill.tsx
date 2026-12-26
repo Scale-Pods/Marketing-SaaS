@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Coins } from "lucide-react";
 
 /** Shows the workspace's credit balance, read from /api/credits (the server decides what the number is). */
 export function CreditsPill() {
+  // the top bar stays while screens change, so the balance is read again on each one
+  const pathname = usePathname();
   const [balance, setBalance] = useState<number | null>(null);
 
   useEffect(() => {
@@ -21,7 +24,7 @@ export function CreditsPill() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pathname]);
 
   return (
     <Link

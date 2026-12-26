@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { stopViewAsAction } from "@/app/settings/team/actions";
+import { stopViewAsAction } from "@/app/(app)/settings/team/actions";
 
 export function ExitViewAsButton() {
   const router = useRouter();

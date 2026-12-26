@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
-import { deleteContentAction, postNowAction, savePostsAction } from "@/app/publishing/actions";
+import { deleteContentAction, postNowAction, savePostsAction } from "@/app/(app)/publishing/actions";
 import { MediaStage } from "@/components/posts/MediaStage";
 import { PanelNav } from "@/components/posts/PanelNav";
 import type { PostFile } from "@/components/posts/types";

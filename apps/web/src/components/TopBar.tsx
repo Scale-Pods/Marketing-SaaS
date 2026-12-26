@@ -4,6 +4,7 @@ import { Menu, LogOut } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 import { CreditsPill } from "./CreditsPill";
 import { NotificationBell } from "./NotificationBell";
+import { RouteProgress } from "./loading/RouteProgress";
 import { logout } from "@/app/auth/actions";
 import type { Organization, Brand, Profile, OrgRole } from "@growth-os/db";
 
@@ -109,6 +110,7 @@ export function TopBar({
           </form>
         </div>
       </div>
+      <RouteProgress />
     </header>
   );
 }

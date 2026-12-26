@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { createOrganizationAction, type AuthActionResult } from "@/app/auth/actions";
 import { Building2, AlertCircle, ArrowRight } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -13,7 +14,7 @@ function SubmitButton() {
     <button type="submit" disabled={pending} className="btn-primary !w-full !py-2.5 flex items-center justify-center gap-2 text-sm disabled:opacity-50">
       {pending ? (
         <span className="inline-flex items-center gap-2">
-          <span className="w-4 h-4 border-2 border-background border-t-transparent rounded-full animate-spin"></span>
+          <Spinner />
           Creating workspace...
         </span>
       ) : (

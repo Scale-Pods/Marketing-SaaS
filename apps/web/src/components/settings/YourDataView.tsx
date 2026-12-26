@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Clock, Download, Loader2, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Download, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { DELETION_GRACE_DAYS, EXPORT_RETENTION_DAYS } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
-import { cancelDeletionAction, requestDeletionAction, requestExportAction } from "@/app/settings/data/actions";
+import { cancelDeletionAction, requestDeletionAction, requestExportAction } from "@/app/(app)/settings/data/actions";
 
 export interface ExportRowView {
   id: string;
@@ -122,7 +123,7 @@ export function YourDataView({ workspaceName, role, exports, deletionScheduledFo
             {exports.map((e) => (
               <li key={e.id} className="panel flex flex-col gap-2 !p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5 text-sm">
-                  {e.state === "preparing" && <Loader2 className="mt-0.5 h-4 w-4 flex-shrink-0 animate-spin text-primary" />}
+                  {e.state === "preparing" && <Spinner className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />}
                   {e.state === "ready" && <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />}
                   {e.state === "failed" && <XCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-destructive" />}
                   {e.state === "expired" && <Clock className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />}

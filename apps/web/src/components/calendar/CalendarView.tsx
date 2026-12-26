@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, Plus } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Plus } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { localDayKey, monthGrid, postMoment, shiftMonth, suggestedTime } from "@growth-os/shared";
 import { Modal } from "@/components/ui/Modal";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
@@ -198,7 +199,7 @@ export function CalendarView({ posts, month, canManage }: CalendarViewProps) {
 
 /** A square thumbnail of one post, the way the day window lists them. */
 function Tile({ post, at, onOpen }: { post: PostView; at: string; onOpen: () => void }) {
-  const Icon = post.status === "published" ? CheckCircle2 : post.status === "failed" ? AlertCircle : post.status === "publishing" ? Loader2 : Clock;
+  const Icon = post.status === "published" ? CheckCircle2 : post.status === "failed" ? AlertCircle : post.status === "publishing" ? Spinner : Clock;
   return (
     <PostTile
       platform={post.platform}

@@ -6,7 +6,8 @@ import { NodeSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { ListItem } from "@tiptap/extension-list";
 import Placeholder from "@tiptap/extension-placeholder";
-import { Bold, Check, Heading2, Heading3, Image as ImageIcon, Italic, LayoutGrid, Link2, List, ListOrdered, Loader2, Minus, Quote, Redo2, Undo2, X } from "lucide-react";
+import { Bold, Check, Heading2, Heading3, Image as ImageIcon, Italic, LayoutGrid, Link2, List, ListOrdered, Minus, Quote, Redo2, Undo2, X } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { UPLOAD_RULES, blocksToDoc, docToBlocks, safeLink, type BlogBlock, type EditorNode } from "@growth-os/shared";
 import { useToast } from "@/components/ui/Toast";
 import { BlogCards, BlogImage } from "./blog-nodes";
@@ -154,7 +155,7 @@ function Toolbar({ editor, onUpload }: { editor: Editor; onUpload: RichTextProps
       )}
       {uploading && (
         <span role="status" className="ml-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Uploading…
+          <Spinner className="h-3.5 w-3.5" /> Uploading…
         </span>
       )}
       {link !== null && (

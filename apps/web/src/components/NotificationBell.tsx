@@ -7,7 +7,7 @@ import { formatDistanceToNow } from "date-fns";
 import type { NotificationRow } from "@growth-os/db";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/Toast";
-import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/notifications/actions";
+import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/(app)/notifications/actions";
 
 interface NotificationItem {
   id: string;

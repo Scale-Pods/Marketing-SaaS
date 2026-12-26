@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarCheck, Coins, PencilLine, Sparkles, TrendingUp } from "lucide-react";
 import { BLOG_GOALS, BLOG_LENGTHS, BLOG_TONES, ESTIMATED_CREDITS, blogBriefSchema, splitKeywords, type BlogBrief } from "@growth-os/shared";
-import { startBlogDraftAction } from "@/app/blog/actions";
+import { startBlogDraftAction } from "@/app/(app)/blog/actions";
 import { useJob } from "@/lib/use-job";
 import { JobProgress } from "@/components/JobProgress";
 import { Button } from "@/components/ui/Button";

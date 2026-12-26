@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Mail } from "lucide-react";
 import { requestPasswordReset, type AuthActionResult } from "@/app/auth/actions";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { Spinner } from "@/components/ui/Spinner";
 
 function SubmitButton({ disabled }: { disabled: boolean }) {
   const { pending } = useFormStatus();
@@ -13,7 +14,7 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
     <button type="submit" disabled={pending || disabled} className="btn-primary w-full justify-center gap-2 !py-2.5 disabled:opacity-50 text-sm">
       {pending ? (
         <span className="inline-flex items-center gap-2">
-          <span className="w-4 h-4 border-2 border-ctaText border-t-transparent rounded-full animate-spin" />
+          <Spinner />
           Sending link...
         </span>
       ) : (

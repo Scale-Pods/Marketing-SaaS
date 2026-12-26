@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { submitForReviewAction } from "@/app/review/actions";
-import { renderCarouselAction, saveCarouselToContentAction } from "@/app/carousel-studio/actions";
+import { submitForReviewAction } from "@/app/(app)/review/actions";
+import { renderCarouselAction, saveCarouselToContentAction } from "@/app/(app)/carousel-studio/actions";
 import { ExportChoice } from "./ExportChoice";
 
 interface CarouselRenderPanelProps {

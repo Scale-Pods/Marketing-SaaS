@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasScreen } from "./screens";
 import { normalizeWebsite, setupSteps, workspaceSlug } from "../src/setup";
 
 const root = join(fileURLToPath(new URL(".", import.meta.url)), "../../..");
@@ -33,7 +34,7 @@ assert.ok(!setupSteps(none, "editor", []).some((s) => s.id === "channels"), "onl
 assert.ok(!setupSteps(none, "editor", [{ feature: "studio", level: "none" }]).some((s) => s.id === "studio"));
 assert.deepEqual(setupSteps(none, "viewer", []), []);
 assert.deepEqual(setupSteps({ ...none, hasBusinessProfile: true, posts: 2 }, "owner", []).filter((s) => s.done).map((s) => s.id), ["business", "studio"]);
-for (const s of setupSteps(none, "owner", [])) assert.ok(existsSync(join(root, "apps/web/src/app", s.href, "page.tsx")), `no page for ${s.href}`);
+for (const s of setupSteps(none, "owner", [])) assert.ok(hasScreen(s.href), `no page for ${s.href}`);
 
 // ---- a new customer is never handed another company's details ----
 const screens = ["SetupSteps.tsx", "WorkspaceCreationCard.tsx", "page.tsx"].map((f) => readFileSync(join(root, "apps/web/src/app/onboarding", f), "utf8")).join("\n");

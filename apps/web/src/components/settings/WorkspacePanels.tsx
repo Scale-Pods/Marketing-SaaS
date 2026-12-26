@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
-import { renameWorkspaceAction, setWorkspacePauseAction } from "@/app/settings/actions";
+import { renameWorkspaceAction, setWorkspacePauseAction } from "@/app/(app)/settings/actions";
 
 export function WorkspaceNamePanel({ name, facts }: { name: string; facts: { label: string; value: string }[] }) {
   const router = useRouter();

@@ -16,7 +16,7 @@ import { useToast } from "@/components/ui/Toast";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { useCan } from "@/components/Permissions";
-import { retryFailedLeadsAction, retryLeadAction, syncCommentsAction } from "@/app/leads/actions";
+import { retryFailedLeadsAction, retryLeadAction, syncCommentsAction } from "@/app/(app)/leads/actions";
 
 export interface LeadItem {
   id: string;

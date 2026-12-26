@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasScreen } from "./screens";
 import { MANUAL_GROUPS, MANUAL_PROMISES, MANUAL_QUICK_START, MANUAL_WORDS, SCREEN_ACCESS, canOpenScreen, visibleManual } from "../src/manual";
 import { ACCESS_FEATURES } from "../src/team-access";
 
@@ -40,7 +41,7 @@ for (const item of menu) {
   assert.equal(entry.label, item.label);
   assert.equal(entry.href, item.href);
 }
-for (const e of entries) assert.ok(existsSync(join(root, "apps/web/src/app", e.href, "page.tsx")), `no page for ${e.href}`);
+for (const e of entries) assert.ok(hasScreen(e.href), `no page for ${e.href}`);
 for (const s of MANUAL_QUICK_START) assert.ok(entries.some((e) => e.id === s.id), s.id);
 
 // ---- a button named in “quotes” must exist in the app ----

@@ -11,7 +11,7 @@ import {
   createWatchAction,
   estimateWatchAction,
   updateWatchAction,
-} from "@/app/trend-alerts/actions";
+} from "@/app/(app)/trend-alerts/actions";
 import { Chip } from "./Chip";
 import { formatFrequency, SOURCE_HINTS, STRICTNESS, WORKING_SOURCES } from "./watch-utils";
 

@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { useCan } from "@/components/Permissions";
-import { toggleAutomationAction } from "@/app/automations/actions";
+import { toggleAutomationAction } from "@/app/(app)/automations/actions";
 
 export interface SettingsAutomation {
   id: string;

@@ -327,7 +327,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         what: "Your account and how the app looks. Owners and admins also control the workspace here.",
         steps: [
           "Change your name, change your password by email, or sign out.",
-          "Switch between dark and light, and turn email notifications on or off.",
+          "Switch between dark and light, stop the “Moving background”, and turn email notifications on or off.",
           "Owners and admins can rename the workspace, and use the “Safety switches” to pause AI spending or everything going out.",
           "They also find credits and billing, and the security and activity log, from here.",
           "Under “Your data” they download everything as a zip file. Only the owner can delete the workspace, and has 30 days to change their mind.",

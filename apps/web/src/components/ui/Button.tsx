@@ -1,5 +1,6 @@
 import React from "react";
 import { clsx } from "clsx";
+import { Spinner } from "@/components/ui/Spinner";
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "ghost";
@@ -24,7 +25,7 @@ export function Button({
     >
       {loading ? (
         <span className="inline-flex items-center gap-2">
-          <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
+          <Spinner />
           <span>Loading...</span>
         </span>
       ) : (

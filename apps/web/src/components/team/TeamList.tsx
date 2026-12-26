@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { createInvitationAction, revokeInvitationAction } from "@/app/settings/team/actions";
+import { createInvitationAction, revokeInvitationAction } from "@/app/(app)/settings/team/actions";
 import type { TeamMember } from "./types";
 import { ROLES, ROLE_INFO, STATUS_INFO, initials } from "./roles";
 

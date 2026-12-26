@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Loader2, TrendingUp } from "lucide-react";
+import { AlertCircle, TrendingUp } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { clsx } from "clsx";
 import { TREND_PAGE_SIZE, type TrendRange } from "@growth-os/shared";
 import type { TrendSignal } from "@growth-os/db";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { listTrendSignalsAction } from "@/app/trends/actions";
+import { listTrendSignalsAction } from "@/app/(app)/trends/actions";
 import { SignalCard } from "./SignalCard";
 import { sourceColor } from "./trend-sources";
 
@@ -103,9 +104,13 @@ export function SignalList({ query, businessName, showDate, selectedIds, onToggl
 
   if (loading && items.length === 0) {
     return (
-      <div className="card flex flex-col items-center gap-3 p-8 text-center" role="status">
-        <Loader2 className="h-5 w-5 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Loading signals…</p>
+      <div className="card divide-y divide-border/40 p-2" role="status" aria-label="Loading signals">
+        {["w-3/5", "w-2/5", "w-1/2", "w-3/5"].map((width, i) => (
+          <div key={i} className="space-y-2.5 p-4">
+            <div className={`skeleton h-3.5 ${width}`} style={{ animationDelay: `${i * 90}ms` }} />
+            <div className="skeleton h-2.5 w-4/5" style={{ animationDelay: `${i * 90}ms` }} />
+          </div>
+        ))}
       </div>
     );
   }
@@ -174,7 +179,7 @@ export function SignalList({ query, businessName, showDate, selectedIds, onToggl
                 Showing {items.length} of {shownTotal}
               </span>
               <button type="button" onClick={() => void loadMore()} disabled={loadingMore} className="btn-ghost !px-4 !py-2 text-xs">
-                {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {loadingMore && <Spinner className="h-3.5 w-3.5" />}
                 Load {Math.min(TREND_PAGE_SIZE, Math.max(1, shownTotal - items.length))} more
               </button>
             </div>

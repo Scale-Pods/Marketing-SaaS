@@ -15,7 +15,7 @@ import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { NewVideoModal, type CarouselChoice } from "./NewVideoModal";
 import { DeleteStudioItem } from "@/components/studio/DeleteStudioItem";
-import { deleteVideoAction } from "@/app/video-studio/actions";
+import { deleteVideoAction } from "@/app/(app)/video-studio/actions";
 import { VideoWorkPanel, type VideoAccess } from "./VideoWorkPanel";
 
 interface VideoStudioViewProps {

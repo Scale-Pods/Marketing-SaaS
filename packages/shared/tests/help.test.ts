@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasScreen } from "./screens";
 import {
   HELP_SCREENS,
   HELP_TOPICS,
@@ -25,7 +26,7 @@ for (const managers of ["team", "channels", "billing", "data", "security", "plat
 }
 assert.ok(ids("viewer").includes("notifications"));
 assert.ok(!ids("editor", [{ feature: "publishing", level: "none" }]).includes("publishing"));
-for (const s of HELP_SCREENS) assert.ok(existsSync(join(root, "apps/web/src/app", s.href, "page.tsx")), `no page for ${s.href}`);
+for (const s of HELP_SCREENS) assert.ok(hasScreen(s.href), `no page for ${s.href}`);
 for (const t of HELP_TOPICS) for (const s of t.screens) assert.ok(HELP_SCREENS.some((x) => x.id === s), `${t.id} names an unknown screen ${s}`);
 
 // ---- what the assistant is told ----

@@ -6,7 +6,7 @@ import { CheckCircle2, ExternalLink, Globe, KeyRound, Plus, RotateCw, Trash2 } f
 import { formatDistanceToNowStrict } from "date-fns";
 import { SITE_KINDS, type LiveKit, type SiteKind } from "@growth-os/shared";
 import type { BlogSite } from "@growth-os/db";
-import { connectSiteAction, disconnectSiteAction, findSiteAction } from "@/app/blog/site-actions";
+import { connectSiteAction, disconnectSiteAction, findSiteAction } from "@/app/(app)/blog/site-actions";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";

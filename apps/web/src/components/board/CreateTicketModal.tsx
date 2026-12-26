@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, type TicketPriority, type TicketStatus, type TicketType } from "@growth-os/shared";
-import { createTicketAction } from "@/app/board/actions";
+import { createTicketAction } from "@/app/(app)/board/actions";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import type { Person } from "./types";

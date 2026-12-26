@@ -35,7 +35,7 @@ export function HeroPreview() {
             const Icon = step.icon;
             const done = i < 4;
             return (
-              <div key={step.name} className="panel flex flex-col items-center gap-1.5 !px-2 !py-3">
+              <div key={step.name} style={{ "--i": i } as React.CSSProperties} className="loop-step panel flex flex-col items-center gap-1.5 !px-2 !py-3">
                 <Icon className={done ? "h-4 w-4 text-primary" : "h-4 w-4 text-muted-foreground"} />
                 <span className="text-[11px] font-medium text-foreground">{step.name}</span>
                 <span className={done ? "h-1 w-8 rounded-full bg-primary/60" : "h-1 w-8 rounded-full bg-fill-primary"} />

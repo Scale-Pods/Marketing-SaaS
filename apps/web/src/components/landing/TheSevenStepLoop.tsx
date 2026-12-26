@@ -74,6 +74,8 @@ const STEPS: StepItem[] = [
 export function TheSevenStepLoop() {
   return (
     <section id="loop" className="py-20 md:py-28 relative">
+      {/* the moving background fades in below the video instead of being cut off by it */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-[1] h-56 bg-gradient-to-b from-background to-transparent" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-16">

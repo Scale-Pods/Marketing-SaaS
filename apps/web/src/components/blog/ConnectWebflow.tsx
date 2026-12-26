@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { WEBFLOW_PARTS, webflowMappingProblem, type WebflowField, type WebflowMapping } from "@growth-os/shared";
-import { connectWebflowAction, webflowFieldsAction, webflowSiteAction } from "@/app/blog/site-actions";
+import { connectWebflowAction, webflowFieldsAction, webflowSiteAction } from "@/app/(app)/blog/site-actions";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 

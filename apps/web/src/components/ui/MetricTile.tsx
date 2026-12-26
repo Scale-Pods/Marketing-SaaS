@@ -1,5 +1,6 @@
 import React from "react";
 import { clsx } from "clsx";
+import { CountUp } from "./CountUp";
 
 interface MetricTileProps extends React.HTMLAttributes<HTMLDivElement> {
   label: string;
@@ -43,7 +44,7 @@ export function MetricTile({
       </div>
 
       <div className="relative z-[1] text-2xl md:text-3xl font-light tabular-nums tracking-tightest text-foreground">
-        {value}
+        <CountUp value={value} />
       </div>
       {subtext && (
         <div className="relative z-[1] mt-1 text-[11px] text-muted-foreground">{subtext}</div>

@@ -23,7 +23,7 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { renderCarouselAction, updateCarouselOutlineAction } from "@/app/carousel-studio/actions";
+import { renderCarouselAction, updateCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
 import { ExportChoice } from "./ExportChoice";
 
 interface CarouselSlideEditorProps {

@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import type { SocialAccount, Brand } from "@growth-os/db";
 import { PLATFORM_LIMITS, platformSummary, type PlatformKey } from "@growth-os/shared";
-import { checkChannelAction } from "@/app/settings/channels/actions";
+import { checkChannelAction } from "@/app/(app)/settings/channels/actions";
 
 interface ChannelsClientProps {
   brands: Brand[];
