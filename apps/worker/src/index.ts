@@ -271,8 +271,15 @@ async function main() {
     log.info("consuming queue", { queue: name });
   }
 
+  // "I am running", for the Platform screen. A failure is logged and never stops the work it rides with.
+  const heartbeat = async () => {
+    const { error } = await db.rpc("worker_heartbeat");
+    if (error) log.warn("could not record the heartbeat", { error: error.message });
+  };
+
   // Rescue: every minute, fail running jobs with no heartbeat and give their credits back.
   await boss.work(QUEUE_NAMES.SYSTEM_RESCUE, workOptions(QUEUE_NAMES.SYSTEM_RESCUE), async () => {
+    await heartbeat();
     const { data, error } = await db.rpc("rescue_stuck_jobs", { p_minutes: RESCUE_AFTER_MINUTES });
     if (error) throw new Error(`rescue failed: ${error.message}`);
     if (typeof data === "number" && data > 0) log.warn("rescued stuck jobs", { count: data });
@@ -533,6 +540,7 @@ async function main() {
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
 
+  await heartbeat();
   log.info("worker ready", { queues: JOB_QUEUES.filter((q) => isJobQueue(q) && HANDLERS[q]) });
 }
 

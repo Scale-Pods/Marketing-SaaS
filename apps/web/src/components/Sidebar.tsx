@@ -34,6 +34,7 @@ import {
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { BrandSwitcher } from "./BrandSwitcher";
 import type { Organization, Brand, OrgRole } from "@growth-os/db";
+import { canOpenScreen } from "@growth-os/shared";
 
 interface NavItemConfig {
   key: string;
@@ -158,15 +159,8 @@ export function Sidebar({
 
   // Filter navigation items by user role and permissions
   const filteredGroups = NAV_GROUPS.map((group) => {
-    const items = group.items.filter((item) => {
-      // Everyone has their own settings (account, appearance, notifications); the workspace parts are gated on the page.
-      if (item.key === "dashboard" || item.key === "manual" || item.key === "settings") return true;
-      if (item.key === "team" || item.key === "platform" || item.key === "channels") {
-        return userRole === "owner" || userRole === "admin";
-      }
-      const match = features.find((f) => f.feature === item.key);
-      return !match || match.level !== "none";
-    });
+    // The same rule the manual uses (SCREEN_ACCESS in @growth-os/shared).
+    const items = group.items.filter((item) => canOpenScreen(item.key, userRole, features));
     return { ...group, items };
   }).filter((g) => g.items.length > 0);
 

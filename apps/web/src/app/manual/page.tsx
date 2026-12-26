@@ -1,7 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ManualClient } from "@/components/manual/ManualClient";
+import { ManualView } from "@/components/manual/ManualView";
 
 export const dynamic = "force-dynamic";
 
@@ -19,12 +19,8 @@ export default async function ManualPage() {
       userRole={ctx.role}
       features={ctx.features}
     >
-      <PageHeader
-        title="User"
-        serifWord="manual"
-        subtitle="Complete guide to Marketing Growth OS: navigation directory, post lifecycles, and key terminology."
-      />
-      <ManualClient />
+      <PageHeader title="How to use" serifWord="Growth OS" subtitle="What each screen is for, and the steps to use it." />
+      <ManualView role={ctx.role} features={ctx.features} />
     </AppShell>
   );
 }

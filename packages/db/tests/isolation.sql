@@ -475,7 +475,7 @@ declare
   r record;
   v_n int;
   -- tables without org_id on purpose (documented)
-  v_global text[] := array['profiles','plan_limits','plans','organizations','ai_cost_table','webhook_receipts'];
+  v_global text[] := array['profiles','plan_limits','plans','organizations','ai_cost_table','webhook_receipts','system_heartbeats'];
   -- org_id nullable on purpose (audit trail survives org deletion)
   v_nullable_ok text[] := array['audit_log'];
 begin
@@ -4492,6 +4492,29 @@ begin
   select * into res from isolation_test.try('b_owner', format('select public.touch_membership(%L)', v_a));
   select count(*) into v_n from public.memberships where org_id = v_a and user_id = isolation_test.id('b_owner');
   perform isolation_test.record('team', 'touch_membership', 'outsider', 'changes nothing in another workspace', v_n = 0, 'rows=' || v_n);
+end;
+$$;
+
+-- Platform screen: the worker's heartbeat is written by the server only; people get the time and nothing else ----------
+do $$
+declare
+  res record; v_at timestamptz; v_n int; f text;
+begin
+  delete from public.system_heartbeats;
+  perform isolation_test.record('platform', 'worker_heartbeat', 'authenticated', 'cannot execute, the server can',
+    not has_function_privilege('authenticated', 'public.worker_heartbeat()', 'execute') and not has_function_privilege('anon', 'public.worker_heartbeat()', 'execute')
+    and has_function_privilege('service_role', 'public.worker_heartbeat()', 'execute'));
+  perform isolation_test.record('platform', 'worker_last_seen', 'anon', 'cannot execute', not has_function_privilege('anon', 'public.worker_last_seen()', 'execute'));
+  perform public.worker_heartbeat();
+  perform public.worker_heartbeat();
+  select count(*) into v_n from public.system_heartbeats;
+  perform isolation_test.record('platform', 'worker_heartbeat', 'postgres', 'one row, however often', v_n = 1, 'rows=' || v_n);
+  select * into res from isolation_test.try('a_owner', 'do $x$ begin if public.worker_last_seen() is null then raise exception ''no time''; end if; end $x$');
+  perform isolation_test.record('platform', 'worker_last_seen', 'owner', 'reads the time', res.state is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_owner', 'select * from public.system_heartbeats');
+  perform isolation_test.record('platform', 'system_heartbeats', 'owner', 'cannot read the table', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', 'update public.system_heartbeats set beat_at = now() - interval ''1 day''');
+  perform isolation_test.record('platform', 'system_heartbeats', 'owner', 'cannot write it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
 end;
 $$;
 

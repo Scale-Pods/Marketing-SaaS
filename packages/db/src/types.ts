@@ -1956,6 +1956,8 @@ export type Database = {
       request_data_export: { Args: { p_org: string }; Returns: string };
       request_workspace_deletion: { Args: { p_org: string; p_confirm_name: string }; Returns: string };
       cancel_workspace_deletion: { Args: { p_org: string }; Returns: undefined };
+      worker_heartbeat: { Args: Record<string, never>; Returns: undefined };
+      worker_last_seen: { Args: Record<string, never>; Returns: string | null };
       set_workspace_pause: { Args: { p_org: string; p_what: "ai" | "publishing"; p_paused: boolean }; Returns: undefined };
       track_instagram_post: {
         Args: { p_org: string; p_user: string; p_account: string; p_post_id: string; p_url: string; p_caption: string; p_keywords: string[]; p_close: boolean; p_message: string; p_link: string | null; p_reply: string | null };

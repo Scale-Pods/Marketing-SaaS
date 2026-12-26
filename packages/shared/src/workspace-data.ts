@@ -98,6 +98,7 @@ export const EXPORT_EXCLUDED: Readonly<Record<string, string>> = {
   analytics_sync_state: "internal scheduling state",
   board_counters: "internal numbering of board tasks",
   data_exports: "a list of earlier exports",
+  system_heartbeats: "when the background worker last reported in; belongs to no workspace",
 };
 
 /** A workspace id as it appears in a storage path. Anything else is refused before it can reach a delete call. */
