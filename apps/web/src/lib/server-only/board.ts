@@ -1,6 +1,6 @@
 import "server-only";
-import type { BoardTicket } from "@growth-os/shared";
-import type { Project, Ticket, TicketActivity, TicketAttachment, TicketComment, TicketTime } from "@growth-os/db";
+import { fileType, type BoardTicket } from "@growth-os/shared";
+import type { Project, Ticket, TicketActivity, TicketAttachment, TicketComment, TicketTime, TicketVersionRow } from "@growth-os/db";
 import type { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { loadTeamGroups } from "@/lib/server-only/team";
@@ -26,6 +26,8 @@ export const toBoardTicket = (t: Ticket): BoardTicket => ({
   startDate: t.start_date,
   dueDate: t.due_date,
   acceptedAt: t.accepted_at,
+  deliveredAt: t.delivered_at,
+  contentItemId: t.content_item_id,
   rejectionNote: t.rejection_note,
   projectId: t.project_id,
   format: t.format,
@@ -74,25 +76,46 @@ export async function loadBoard(ctx: Context, options: { projectId?: string; wan
     if (!found) missing = true;
     else {
       // Asked for by themselves: the list may hold another brand's tasks, or only the newest ones.
-      const [comments, activity, files, time, parts, parent] = await Promise.all([
+      const [comments, activity, files, time, parts, parent, versions, posts] = await Promise.all([
         supabase.from("ticket_comments").select("*").eq("org_id", org.id).eq("ticket_id", found.id).order("created_at"),
         supabase.from("ticket_activity").select("*").eq("org_id", org.id).eq("ticket_id", found.id).order("created_at", { ascending: false }).limit(100),
         supabase.from("ticket_attachments").select("*").eq("org_id", org.id).eq("ticket_id", found.id).order("created_at"),
         supabase.from("ticket_time").select("*").eq("org_id", org.id).eq("ticket_id", found.id).order("day", { ascending: false }).order("created_at", { ascending: false }).limit(500),
         supabase.from("tickets").select("*").eq("org_id", org.id).eq("parent_id", found.id).order("number"),
         found.parent_id ? supabase.from("tickets").select("number, title").eq("org_id", org.id).eq("id", found.parent_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+        supabase.from("ticket_versions").select("*").eq("org_id", org.id).eq("ticket_id", found.id).order("number", { ascending: false }),
+        // The posts a task can be linked to: the newest of its brand (or of any, for a task of no brand).
+        (() => {
+          const q = supabase.from("content_items").select("id, title, type, status").eq("org_id", org.id).neq("status", "archived");
+          return (found.brand_id ? q.eq("brand_id", found.brand_id) : q).order("created_at", { ascending: false }).limit(100);
+        })(),
       ]);
-      if (comments.error || activity.error || files.error || time.error || parts.error || parent.error) throw new Error("That task could not be loaded.");
+      if (comments.error || activity.error || files.error || time.error || parts.error || parent.error || versions.error || posts.error) throw new Error("That task could not be loaded.");
+      const named = (c: { title: string | null; type: string }) => c.title || `Untitled ${c.type}`;
+      let post = (posts.data ?? []).find((c) => c.id === found.content_item_id) ?? null;
+      if (found.content_item_id && !post) {
+        const older = await supabase.from("content_items").select("id, title, type, status").eq("org_id", org.id).eq("id", found.content_item_id).maybeSingle();
+        if (older.error) throw new Error("That task could not be loaded.");
+        post = older.data;
+      }
       const attachments = (files.data ?? []) as TicketAttachment[];
       const urls = await signMediaPaths(org.id, attachments.map((a) => a.path));
+      const stored = (a: TicketAttachment) => ({ id: a.id, name: a.name, type: fileType(a.content_type), view: a.path ? urls[a.path] ?? null : null, download: `/api/files/download?from=task&id=${a.id}` });
       detail = {
         ticket: toBoardTicket(found),
         parent: parent.data ? { number: parent.data.number, title: parent.data.title } : null,
         subtasks: ((parts.data ?? []) as Ticket[]).map(toBoardTicket),
         time: ((time.data ?? []) as TicketTime[]).map((e) => ({ id: e.id, userId: e.user_id, minutes: e.minutes, day: e.day, note: e.note })),
-        comments: ((comments.data ?? []) as TicketComment[]).map((c) => ({ id: c.id, authorId: c.author_id, body: c.body, at: c.created_at })),
+        comments: ((comments.data ?? []) as TicketComment[]).map((c) => ({ id: c.id, authorId: c.author_id, body: c.body, at: c.created_at, versionId: c.version_id })),
+        versions: ((versions.data ?? []) as TicketVersionRow[]).map((v) => ({
+          id: v.id, number: v.number, note: v.note, createdBy: v.created_by, createdAt: v.created_at,
+          decision: v.decision, decisionNote: v.decision_note, decidedBy: v.decided_by, decidedAt: v.decided_at,
+          files: attachments.filter((a) => a.version_id === v.id).sort((a, b) => a.created_at.localeCompare(b.created_at)).map(stored),
+        })),
+        post: post ? { id: post.id, title: named(post), status: post.status } : null,
+        posts: (posts.data ?? []).map((c) => ({ id: c.id, title: named(c) })),
         activity: ((activity.data ?? []) as TicketActivity[]).map((a) => ({ id: a.id, actorId: a.actor_id, action: a.action, detail: a.detail as Record<string, unknown>, at: a.created_at })),
-        attachments: attachments.map((a) => ({ id: a.id, name: a.name, href: a.link_url ?? (a.path ? urls[a.path] ?? null : null), isLink: Boolean(a.link_url), addedBy: a.uploaded_by })),
+        attachments: attachments.filter((a) => !a.version_id).map((a) => ({ id: a.id, name: a.name, href: a.link_url ?? (a.path ? urls[a.path] ?? null : null), isLink: Boolean(a.link_url), addedBy: a.uploaded_by })),
       };
     }
   }

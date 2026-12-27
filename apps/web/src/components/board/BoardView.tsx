@@ -333,6 +333,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
                           {under !== undefined && <span className="mb-1 block text-[11px] tabular-nums text-muted-foreground">↳ part of {ticketKey(under)}</span>}
                           <span className="line-clamp-3 block text-[13px] leading-snug text-foreground">{t.title}</span>
                           {t.rejectionNote && t.status !== "done" && <span className="mt-1.5 block"><Badge tone="orange">Sent back</Badge></span>}
+                          {t.deliveredAt && <span className="mt-1.5 block"><Badge tone="green">Delivered</Badge></span>}
                           {t.dueDate && (
                             <span className={`mt-1.5 block text-[11px] ${due?.urgent ? "text-[var(--accent-orange)]" : "text-muted-foreground"}`}>{due ? due.label : shortDate(t.dueDate)}</span>
                           )}

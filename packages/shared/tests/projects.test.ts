@@ -4,7 +4,7 @@ import { BOARD_FILTERS_EMPTY, createTicketSchema, filterTickets, projectProgress
 const uuid = "11111111-1111-4111-8111-111111111111";
 const ticket = (over: Partial<BoardTicket>): BoardTicket => ({
   id: uuid, number: 1, title: "t", description: "", type: "task", priority: "medium", status: "backlog", position: 1, brandId: null, reporterId: null,
-  assigneeId: null, reviewerId: null, startDate: null, dueDate: null, acceptedAt: null, rejectionNote: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",
+  assigneeId: null, reviewerId: null, startDate: null, dueDate: null, acceptedAt: null, deliveredAt: null, contentItemId: null, rejectionNote: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",
   projectId: null, format: null, size: null, source: null, parentId: null, estimateMinutes: null, loggedMinutes: 0, progress: 0, ...over,
 });
 

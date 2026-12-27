@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Link2, Paperclip, Pencil, Send, Trash2, Undo2 } from "lucide-react";
 import {
   TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, extractMentions, formatDuration, parseDuration, resolutionOf, splitMentions, taskPercent, ticketActivityText, ticketKey,
   type BoardTicket, type TicketStatus, TICKET_FORMATS, TICKET_SIZES, TICKET_SOURCES } from "@growth-os/shared";
-import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/(app)/board/actions";
+import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, linkCreativeAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/(app)/board/actions";
 import { uploadTicketFile } from "@/lib/client/upload";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -15,6 +16,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Avatar, Priority, TypeDot } from "./parts";
 import { Subtasks, TimeLog } from "./TaskParts";
+import { Versions } from "./Versions";
 import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
 interface TicketModalProps {
@@ -44,7 +46,9 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [tab, setTab] = useState<"comments" | "files" | "time" | "history">("comments");
+  const [picked, setTab] = useState<"versions" | "comments" | "files" | "time" | "history" | null>(null);
+  // A task with work to look at opens on it.
+  const tab = picked ?? (detail?.versions.length ? "versions" : "comments");
   const [editing, setEditing] = useState<{ title: string; description: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [comment, setComment] = useState("");
@@ -200,7 +204,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
           {!ticket.parentId && <Subtasks ticket={ticket} subtasks={subtasks} people={people} canAdd={canAdd} onOpen={onOpen} />}
 
           <div className="flex flex-wrap gap-1 border-b border-border/60 pb-2" role="tablist">
-            {([["comments", "Comments", detail?.comments.length], ["files", "Files", detail?.attachments.length], ["time", "Time", ticket.loggedMinutes ? formatDuration(ticket.loggedMinutes) : 0], ["history", "History", 0]] as const).map(([id, name, count]) => (
+            {([["versions", "Versions", detail?.versions.length], ["comments", "Comments", detail?.comments.length], ["files", "Files", detail?.attachments.length], ["time", "Time", ticket.loggedMinutes ? formatDuration(ticket.loggedMinutes) : 0], ["history", "History", 0]] as const).map(([id, name, count]) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-3 py-1.5 text-xs font-medium ${tab === id ? "bg-[var(--fill-secondary)] text-foreground" : "text-muted-foreground"}`}>
                 {name}{count ? ` (${count})` : ""}
               </button>
@@ -209,6 +213,8 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
 
           {!detail ? (
             <p role="status" className="text-sm text-muted-foreground">Loading…</p>
+          ) : tab === "versions" ? (
+            <Versions ticket={ticket} detail={detail} people={people} brandId={ticket.brandId ?? brands[0]?.id} meId={meId} canChange={canChange} canComment={canAdd} decides={decides} manage={manage} />
           ) : tab === "comments" ? (
             <div className="space-y-3">
               {detail.comments.length === 0 && <p className="text-sm text-muted-foreground">No comments yet.</p>}
@@ -217,7 +223,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                   <li key={c.id} className="flex gap-2.5">
                     <Avatar person={person(c.authorId)} size={26} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground"><strong className="text-foreground">{person(c.authorId)?.name ?? "Someone"}</strong> · <When at={c.at} /></p>
+                      <p className="text-xs text-muted-foreground"><strong className="text-foreground">{person(c.authorId)?.name ?? "Someone"}</strong> · <When at={c.at} />{c.versionId && ` · on V${detail.versions.find((v) => v.id === c.versionId)?.number ?? "?"}`}</p>
                       <p className="whitespace-pre-wrap break-words text-sm text-foreground">
                         {splitMentions(c.body, people).map((part, i) => (part.mention ? <strong key={i} className="text-[var(--accent-green)]">{part.text}</strong> : <span key={i}>{part.text}</span>))}
                       </p>
@@ -251,7 +257,15 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                       ))}
                     </ul>
                   )}
-                  <textarea ref={box} aria-label="Add a comment" className="input !text-sm" rows={2} maxLength={2000} placeholder="Add a comment. Type @ to mention someone." value={comment} onChange={(e) => setComment(e.target.value)} />
+                  <textarea ref={box} aria-label="Add a comment" className="input !text-sm" rows={2} maxLength={2000} placeholder="Add a comment. Type @ to mention someone, or paste a screenshot." value={comment} onChange={(e) => setComment(e.target.value)} onPaste={(e) => {
+                    const image = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
+                    if (!image) return;
+                    e.preventDefault();
+                    // Kept with the task's files, and named in what is being written.
+                    const name = `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${image.type.split("/")[1]}`;
+                    void upload(new File([image], name, { type: image.type }));
+                    setComment((c) => `${c}${c && !c.endsWith(" ") ? " " : ""}(${name} in Files) `);
+                  }} />
                   <div className="flex justify-end">
                     <Button type="submit" loading={isPending} disabled={!comment.trim()} className={button}>Comment</Button>
                   </div>
@@ -314,7 +328,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                   <Avatar person={person(a.actorId)} size={22} />
                   <p className="min-w-0 text-muted-foreground">
                     <strong className="text-foreground">{person(a.actorId)?.name ?? "Someone"}</strong> {ticketActivityText(a, (id) => person(id)?.name ?? "someone")}
-                    <span className="block text-[11px]"><When at={a.at} /></span>
+                    <span className="block text-[11px]"><When at={a.at} />{a.action === "version" && <button type="button" onClick={() => setTab("versions")} className="ml-2 font-semibold text-primary underline">Show</button>}</span>
                   </p>
                 </li>
               ))}
@@ -397,6 +411,18 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
               ) : projects.find((p) => p.id === ticket.projectId)?.name ?? "No project"}
             </Field>
           )}
+          {(detail?.post || (canChange && (detail?.posts.length ?? 0) > 0)) && (
+            <Field label="Post in Creative Review">
+              {canChange && detail ? (
+                <select aria-label="Post in Creative Review" className={small} value={detail.post?.id ?? ""} disabled={isPending} onChange={(e) => run(() => linkCreativeAction({ ticketId: ticket.id, itemId: e.target.value || null }))}>
+                  <option value="">None</option>
+                  {detail.post && !detail.posts.some((c) => c.id === detail.post!.id) && <option value={detail.post.id}>{detail.post.title}</option>}
+                  {detail.posts.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                </select>
+              ) : detail?.post?.title}
+              {detail?.post && <Link href={`/review?item=${detail.post.id}`} className="mt-1 block text-xs font-semibold text-primary underline">Open it ({detail.post.status.replace("_", " ")})</Link>}
+            </Field>
+          )}
           <Field label="Format">
             {canChange ? (
               <input aria-label="Format" className={small} list="edit-formats" maxLength={40} value={format} onChange={(e) => setFormat(e.target.value)} onBlur={() => format.trim() !== (ticket.format ?? "") && change({ format: format.trim() || null })} />
@@ -433,7 +459,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
       <ConfirmDialog
         open={deleting}
         title={`Delete ${ticketKey(ticket.number)}?`}
-        message={`Its comments, files, time and history go with it. This cannot be undone.${subtasks.length ? " Its subtasks stay on the Board as tasks of their own." : ""}`}
+        message={`Its versions, comments, files, time and history go with it. This cannot be undone.${subtasks.length ? " Its subtasks stay on the Board as tasks of their own." : ""}`}
         confirmLabel="Delete for good"
         destructive
         busy={isPending}

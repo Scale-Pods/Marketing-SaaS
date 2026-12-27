@@ -25,8 +25,10 @@ export async function deleteStudioItem(
   const prefix = `org/${ctx.orgId}/brand/${item.brandId}/${item.kind}/${item.id}/`;
   if (item.contentItemId) return { filesKept: true, filesFailed: false };
   const used = await ctx.supabase.from("content_item_media").select("id").eq("org_id", ctx.orgId).like("path", `${prefix}%`).limit(1);
+  // A post's earlier pictures are kept too.
+  const earlier = await ctx.supabase.from("content_media_history").select("id").eq("org_id", ctx.orgId).like("path", `${prefix}%`).limit(1);
   // When in doubt, keep the files: a leftover file is harmless, a broken saved post is not.
-  if (used.error || used.data.length) return { filesKept: true, filesFailed: false };
+  if (used.error || used.data.length || earlier.error || earlier.data.length) return { filesKept: true, filesFailed: false };
   try {
     await deleteFolder(prefix);
     return { filesKept: false, filesFailed: false };

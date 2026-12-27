@@ -2,7 +2,7 @@ import { AppError } from "./errors";
 
 const MB = 1024 * 1024;
 
-export type UploadKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image" | "ticket-file";
+export type UploadKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image" | "ticket-file" | "ticket-video";
 
 interface Rule {
   maxBytes: number;
@@ -26,6 +26,8 @@ export const UPLOAD_RULES: Record<UploadKind, Rule> = {
   "blog-image": { maxBytes: 20 * MB, types: IMAGE_TYPES },
   /** Added to a task on the team board. */
   "ticket-file": { maxBytes: 25 * MB, types: [...IMAGE_TYPES, "application/pdf"] },
+  /** A video version of a task's work. */
+  "ticket-video": { maxBytes: 200 * MB, types: ["video/mp4", "video/quicktime"] },
   "post-video": { maxBytes: 200 * MB, types: ["video/mp4", "video/quicktime"] },
   pdf: { maxBytes: 100 * MB, types: ["application/pdf"] },
 };

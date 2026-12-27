@@ -63,8 +63,8 @@ export async function uploadBrandFile(kind: BrandUploadKind, file: File, brandId
 export const uploadPostFile = (file: File, brandId: string) =>
   uploadChecked(file, brandId, file.type.startsWith("video/") ? "post-video" : file.type === "application/pdf" ? "pdf" : "post-image");
 
-/** Upload a picture or PDF for a task on the team board. Returns where it was stored, which is what gets attached. */
-export const uploadTicketFile = (file: File, brandId: string) => uploadChecked(file, brandId, "ticket-file", true);
+/** Upload a file for a task on the team board. Returns where it was stored, which is what gets attached. A video can only be part of a version. */
+export const uploadTicketFile = (file: File, brandId: string) => uploadChecked(file, brandId, file.type.startsWith("video/") ? "ticket-video" : "ticket-file", true);
 
 /** Upload a picture for a blog post. Returns the id of the checked upload. */
 export const uploadBlogImage = (file: File, brandId: string) => uploadChecked(file, brandId, "blog-image");

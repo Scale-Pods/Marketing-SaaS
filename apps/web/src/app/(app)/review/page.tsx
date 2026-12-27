@@ -2,7 +2,7 @@ import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { ReviewView } from "@/components/review/ReviewView";
 import type { ReviewAttachment, ReviewCommentItem, ReviewContentItem } from "@/components/review/types";
-import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, ContentItemMedia } from "@growth-os/db";
+import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, ContentItemMedia, ContentMediaHistory } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +46,17 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       list.push(m);
       mediaByItem.set(m.content_item_id, list);
       pathsToSign.push(m.path, m.thumb_path);
+    }
+  }
+
+  const earlierByItem = new Map<string, ContentMediaHistory[]>();
+  if (itemIds.length > 0) {
+    const { data: history, error } = await supabase.from("content_media_history").select("*").eq("org_id", org.id).in("content_item_id", itemIds).order("number").order("position").limit(1000);
+    // Without them a replaced picture would look as though there never was another.
+    if (error) throw new Error(`Earlier versions could not be loaded: ${error.message}`);
+    for (const m of (history ?? []) as ContentMediaHistory[]) {
+      earlierByItem.set(m.content_item_id, [...(earlierByItem.get(m.content_item_id) ?? []), m]);
+      pathsToSign.push(m.path);
     }
   }
 
@@ -134,6 +145,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const items: ReviewContentItem[] = rawItems.map((item) => ({
     ...item,
     media: mediaByItem.get(item.id) ?? [],
+    earlier: earlierByItem.get(item.id) ?? [],
     sentBackNote: sentBackNotes.get(item.id) ?? null,
     reviewerName: (item.reviewer_id && names.get(item.reviewer_id)) || null,
     sentByName: (item.submitted_by && names.get(item.submitted_by)) || null,

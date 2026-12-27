@@ -460,6 +460,8 @@ insert into public.ticket_comments (org_id, ticket_id, body) select t.org_id, t.
 insert into public.ticket_activity (org_id, ticket_id, action) select t.org_id, t.id, 'created' from public.tickets t;
 insert into public.ticket_attachments (org_id, ticket_id, link_url, name) select t.org_id, t.id, 'https://example.com/secret', 'secret link' from public.tickets t;
 insert into public.ticket_time (org_id, ticket_id, minutes, day, note) select t.org_id, t.id, 30, current_date, 'secret note' from public.tickets t;
+insert into public.ticket_versions (org_id, ticket_id, number, note) select t.org_id, t.id, 1, 'secret version' from public.tickets t;
+insert into public.content_media_history (org_id, content_item_id, number, position, kind, path) select c.org_id, c.id, 1, 0, 'image', 'org/' || c.org_id || '/earlier.jpg' from public.content_items c;
 insert into public.tickets (org_id, number, title, position, parent_id)
   select t.org_id, 900, 'secret subtask', 2000, t.id from public.tickets t;
 
@@ -4242,7 +4244,7 @@ begin
 
   foreach f in array array[
     'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date,uuid,text,text,text,uuid,integer,date)', 'public.board_update_ticket(uuid,jsonb)',
-    'public.board_move_ticket(uuid,text,double precision,text)', 'public.board_delete_ticket(uuid)', 'public.board_add_comment(uuid,text,uuid[])',
+    'public.board_move_ticket(uuid,text,double precision,text)', 'public.board_delete_ticket(uuid)', 'public.board_add_comment(uuid,text,uuid[],uuid)', 'public.board_add_version(uuid,text,text[],text[],boolean)', 'public.board_delete_version(uuid)', 'public.board_deliver_ticket(uuid,boolean)', 'public.board_link_creative(uuid,uuid)',
     'public.board_add_attachment(uuid,text,text,text)', 'public.board_remove_attachment(uuid)', 'public.board_people(uuid)'
   ] loop
     perform isolation_test.record('board', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
@@ -5610,6 +5612,134 @@ begin
   perform isolation_test.record('planning', 'board_update_ticket', 'j_viewer', 'view access cannot change it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
   select * into res from isolation_test.try('b_owner', format(v_change, v_other, '{"start_date": null}'));
   perform isolation_test.record('planning', 'board_update_ticket', 'b_owner', 'nor can another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
+-- Versions of a task's work, delivery, the link to a post, and earlier pictures (org F again) ---------------------------
+do $$
+declare
+  v_f uuid; v_brand uuid; v_owner uuid; v_editor uuid; v_viewer uuid; v_t uuid; v_t2 uuid; v_v1 uuid; v_v2 uuid; v_v3 uuid;
+  v_item uuid; v_a_item uuid; v_count int; v_file uuid; res record; f text;
+  v_p1 text; v_p2 text; v_video text; v_foreign text; v_wrong text;
+  v_add text := 'select public.board_add_version(%L, %L, array[%L]::text[], array[''work.png'']::text[], %L)';
+  v_move text := 'select public.board_move_ticket(%L, %L, null, %L)';
+begin
+  v_owner := isolation_test.id('j_owner'); v_editor := isolation_test.id('j_editor'); v_viewer := isolation_test.id('j_viewer');
+  select id into v_f from public.organizations where slug = 'iso-org-f';
+  select id into v_brand from public.brands where org_id = v_f order by created_at limit 1;
+  v_p1 := 'org/' || v_f || '/brand/none/ticket-file/one.png';
+  v_p2 := 'org/' || v_f || '/brand/none/ticket-file/two.png';
+  v_video := 'org/' || v_f || '/brand/none/ticket-video/clip.mp4';
+  v_wrong := 'org/' || v_f || '/brand/none/post-image/post.png';
+  v_foreign := 'org/' || isolation_test.id('org_a') || '/brand/none/ticket-file/theirs.png';
+  insert into public.media_assets (org_id, path, kind, content_type, size_bytes) values
+    (v_f, v_p1, 'ticket-file', 'image/png', 100), (v_f, v_p2, 'ticket-file', 'image/png', 100), (v_f, v_video, 'ticket-video', 'video/mp4', 100000000),
+    (v_f, v_wrong, 'post-image', 'image/png', 100), (isolation_test.id('org_a'), v_foreign, 'ticket-file', 'image/png', 100);
+  select * into res from isolation_test.try('j_owner', format('select public.board_create_ticket(%L, ''Banner'', '''', ''design'', ''medium'', ''in_progress'', null, %L, %L, null)', v_f, v_editor, v_owner));
+  select id into v_t from public.tickets where org_id = v_f and title = 'Banner';
+  select * into res from isolation_test.try('j_owner', format('select public.board_create_ticket(%L, ''Not theirs'', '''', ''design'', ''medium'', ''in_progress'', null, %L, %L, null)', v_f, v_owner, v_owner));
+  select id into v_t2 from public.tickets where org_id = v_f and title = 'Not theirs';
+
+  -- who may add one, and with what
+  foreach f in array array['j_viewer', 'b_owner', 'anon'] loop
+    select * into res from isolation_test.try(f, format(v_add, v_t, '', v_p1, false));
+    perform isolation_test.record('versions', 'board_add_version', f, 'cannot add a version', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_editor', format(v_add, v_t2, '', v_p1, false));
+  perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'not on someone else''s task', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array[v_foreign, v_wrong, 'org/' || v_f || '/brand/none/ticket-file/never.png'] loop
+    select * into res from isolation_test.try('j_editor', format(v_add, v_t, '', f, false));
+    perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'only an uploaded task file of this workspace', res.state = '22023', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('j_editor', format('select public.board_add_version(%L, '''', ''{}''::text[], ''{}''::text[], false)', v_t));
+  perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'needs a file', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('j_editor', format(v_add, v_t, 'first cut', v_p1, true));
+  select id into v_v1 from public.ticket_versions where ticket_id = v_t and number = 1;
+  perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'positive control: V1, sent to be checked', res.state is null and v_v1 is not null
+    and exists (select 1 from public.tickets where id = v_t and status = 'in_review')
+    and exists (select 1 from public.ticket_attachments where version_id = v_v1 and path = v_p1 and name = 'work.png'), res.msg);
+
+  -- the checker's decision is written on the version
+  select * into res from isolation_test.try('j_owner', format(v_move, v_t, 'in_progress', 'bigger logo'));
+  perform isolation_test.record('versions', 'ticket_versions', 'j_owner', 'sending back marks the version, with the note', res.state is null
+    and exists (select 1 from public.ticket_versions where id = v_v1 and decision = 'sent_back' and decision_note = 'bigger logo' and decided_by = v_owner), res.msg);
+  select * into res from isolation_test.try('j_editor', format(v_add, v_t, 'bigger', v_p2, true));
+  select id into v_v2 from public.ticket_versions where ticket_id = v_t and number = 2;
+  perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'the next one is V2', res.state is null and v_v2 is not null, res.msg);
+
+  select * into res from isolation_test.try('j_owner', format('select public.board_deliver_ticket(%L, true)', v_t));
+  perform isolation_test.record('versions', 'board_deliver_ticket', 'j_owner', 'nothing is delivered before it is accepted', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format(v_move, v_t, 'done', null));
+  perform isolation_test.record('versions', 'ticket_versions', 'j_owner', 'accepting marks the newest, and the earlier stays sent back', res.state is null
+    and exists (select 1 from public.ticket_versions where id = v_v2 and decision = 'accepted')
+    and exists (select 1 from public.ticket_versions where id = v_v1 and decision = 'sent_back'), res.msg);
+  select * into res from isolation_test.try('j_editor', format(v_add, v_t, '', v_video, false));
+  perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'finished work takes no more versions', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array['j_editor', 'j_viewer', 'b_owner', 'anon'] loop
+    select * into res from isolation_test.try(f, format('select public.board_deliver_ticket(%L, true)', v_t));
+    perform isolation_test.record('versions', 'board_deliver_ticket', f, 'cannot deliver', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_owner', format('select public.board_deliver_ticket(%L, true)', v_t));
+  perform isolation_test.record('versions', 'board_deliver_ticket', 'j_owner', 'the checker delivers', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and delivered_at is not null and delivered_by = v_owner), res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_move, v_t, 'in_progress', null));
+  perform isolation_test.record('versions', 'tickets', 'j_owner', 'reopening takes the delivery back and keeps the history', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and delivered_at is null and delivered_by is null)
+    and exists (select 1 from public.ticket_versions where id = v_v2 and decision = 'accepted'), res.msg);
+
+  -- videos, removing, and feedback
+  select * into res from isolation_test.try('j_editor', format(v_add, v_t, 'as a clip', v_video, false));
+  select id into v_v3 from public.ticket_versions where ticket_id = v_t and number = 3;
+  perform isolation_test.record('versions', 'board_add_version', 'j_editor', 'a video is a version too', res.state is null and v_v3 is not null
+    and exists (select 1 from public.tickets where id = v_t and status = 'in_progress'), res.msg);
+  select id into v_file from public.ticket_attachments where version_id = v_v3;
+  select * into res from isolation_test.try('j_owner', format('select public.board_remove_attachment(%L)', v_file));
+  perform isolation_test.record('versions', 'board_remove_attachment', 'j_owner', 'a version''s file stays with it', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format('select public.board_delete_version(%L)', v_v2));
+  perform isolation_test.record('versions', 'board_delete_version', 'j_owner', 'a decided version is kept', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array['j_viewer', 'b_owner', 'anon'] loop
+    select * into res from isolation_test.try(f, format('select public.board_delete_version(%L)', v_v3));
+    perform isolation_test.record('versions', 'board_delete_version', f, 'cannot remove one', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_editor', format('select public.board_add_comment(%L, ''about V1'', ''{}''::uuid[], %L)', v_t, v_v1));
+  perform isolation_test.record('versions', 'board_add_comment', 'j_editor', 'feedback on a version', res.state is null
+    and exists (select 1 from public.ticket_comments where ticket_id = v_t and version_id = v_v1), res.msg);
+  select * into res from isolation_test.try('j_owner', format('select public.board_add_comment(%L, ''wrong task'', ''{}''::uuid[], %L)', v_t2, v_v1));
+  perform isolation_test.record('versions', 'board_add_comment', 'j_owner', 'not on another task''s version', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_editor', format('select public.board_delete_version(%L)', v_v3));
+  perform isolation_test.record('versions', 'board_delete_version', 'j_editor', 'a wrong upload can be removed', res.state is null
+    and not exists (select 1 from public.ticket_attachments where id = v_file), res.msg);
+  select * into res from isolation_test.try('j_owner', format('insert into public.ticket_versions (org_id, ticket_id, number) values (%L, %L, 9)', v_f, v_t));
+  perform isolation_test.record('versions', 'ticket_versions', 'j_owner', 'no direct writes', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('versions', 'ticket_versions', 'j_viewer', 'board view reads them',
+    isolation_test.count_as('j_viewer', format('select count(*) from public.ticket_versions where ticket_id = %L', v_t)) = 2);
+
+  -- a task's post
+  insert into public.content_items (org_id, brand_id, type, title) values (v_f, v_brand, 'image', 'Banner post') returning id into v_item;
+  select id into v_a_item from public.content_items where org_id = isolation_test.id('org_a') limit 1;
+  select * into res from isolation_test.try('j_editor', format('select public.board_link_creative(%L, %L)', v_t, v_item));
+  perform isolation_test.record('versions', 'board_link_creative', 'j_editor', 'a task names its post', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and content_item_id = v_item), res.msg);
+  select * into res from isolation_test.try('j_owner', format('select public.board_link_creative(%L, %L)', v_t, v_a_item));
+  perform isolation_test.record('versions', 'board_link_creative', 'j_owner', 'never another workspace''s post', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_viewer', format('select public.board_link_creative(%L, null)', v_t));
+  perform isolation_test.record('versions', 'board_link_creative', 'j_viewer', 'view access cannot change it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- replaced pictures are kept
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values
+    (v_f, v_item, 0, 'image', 'org/' || v_f || '/first-a.jpg'), (v_f, v_item, 1, 'image', 'org/' || v_f || '/first-b.jpg');
+  delete from public.content_item_media where content_item_id = v_item;
+  insert into public.content_item_media (org_id, content_item_id, position, kind, path) values (v_f, v_item, 0, 'image', 'org/' || v_f || '/second.jpg');
+  delete from public.content_item_media where content_item_id = v_item;
+  select count(*) into v_count from public.content_media_history where content_item_id = v_item;
+  perform isolation_test.record('versions', 'content_media_history', 'postgres', 'each replaced set is numbered and kept', v_count = 3
+    and (select count(*) from public.content_media_history where content_item_id = v_item and number = 1) = 2
+    and (select path from public.content_media_history where content_item_id = v_item and number = 2) like '%second.jpg', v_count::text);
+  delete from public.content_items where id = v_item;
+  perform isolation_test.record('versions', 'content_media_history', 'postgres', 'deleting the post takes its history, and the task stays',
+    not exists (select 1 from public.content_media_history where content_item_id = v_item)
+    and exists (select 1 from public.tickets where id = v_t and content_item_id is null and org_id = v_f));
 end;
 $$;
 

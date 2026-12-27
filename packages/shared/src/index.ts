@@ -38,6 +38,7 @@ export * from "./webflow-fields";
 export * from "./board";
 export * from "./projects";
 export * from "./planning";
+export * from "./versions";
 export * from "./workspace-data";
 export * from "./manual";
 export * from "./help";

@@ -302,7 +302,7 @@ export type AiUsage = {
   created_at: string;
 };
 
-export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image" | "ticket-file";
+export type MediaKind = "logo" | "post-image" | "post-video" | "pdf" | "reference-image" | "brand-cover" | "brand-asset" | "blog-image" | "ticket-file" | "ticket-video";
 export type MediaAsset = {
   id: string;
   /** The file name the person chose, for display only. */
@@ -866,6 +866,9 @@ export type Ticket = {
   logged_minutes: number;
   progress: number;
   start_date: string | null;
+  delivered_at: string | null;
+  delivered_by: string | null;
+  content_item_id: string | null;
 };
 export type Project = {
   id: string;
@@ -883,7 +886,21 @@ export type Project = {
   created_at: string;
   updated_at: string;
 };
-export type TicketComment = { id: string; org_id: string; ticket_id: string; author_id: string | null; body: string; mentions: string[]; created_at: string };
+export type TicketComment = { id: string; org_id: string; ticket_id: string; author_id: string | null; body: string; mentions: string[]; created_at: string; version_id: string | null };
+export type TicketVersionRow = {
+  id: string;
+  org_id: string;
+  ticket_id: string;
+  number: number;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  decision: "accepted" | "sent_back" | null;
+  decision_note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+};
+export type ContentMediaHistory = { id: string; org_id: string; content_item_id: string; number: number; position: number; kind: "image" | "video" | "pdf"; path: string; replaced_at: string };
 export type TicketActivity = { id: string; org_id: string; ticket_id: string; actor_id: string | null; action: string; detail: Json; created_at: string };
 export type TicketTime = {
   id: string;
@@ -907,6 +924,7 @@ export type TicketAttachment = {
   size_bytes: number | null;
   uploaded_by: string | null;
   created_at: string;
+  version_id: string | null;
 };
 
 export type ContentItemStatus = "draft" | "ready" | "in_review" | "approved" | "rejected" | "scheduled" | "published" | "archived";
@@ -1949,6 +1967,8 @@ export type Database = {
       ticket_activity: { Row: TicketActivity; Insert: never; Update: never; Relationships: [] };
       ticket_attachments: { Row: TicketAttachment; Insert: never; Update: never; Relationships: [] };
       ticket_time: { Row: TicketTime; Insert: never; Update: never; Relationships: [] };
+      ticket_versions: { Row: TicketVersionRow; Insert: never; Update: never; Relationships: [] };
+      content_media_history: { Row: ContentMediaHistory; Insert: never; Update: never; Relationships: [] };
       content_attachments: {
         Row: ContentAttachment;
         Insert: Partial<ContentAttachment> & { org_id: string; content_item_id: string; name: string };
@@ -2182,6 +2202,10 @@ export type Database = {
       };
       board_log_time: { Args: { p_ticket: string; p_minutes: number; p_day: string; p_note?: string }; Returns: string };
       board_delete_time: { Args: { p_entry: string }; Returns: undefined };
+      board_add_version: { Args: { p_ticket: string; p_note: string; p_paths: string[]; p_names: string[]; p_send?: boolean }; Returns: string };
+      board_delete_version: { Args: { p_version: string }; Returns: undefined };
+      board_deliver_ticket: { Args: { p_ticket: string; p_delivered: boolean }; Returns: undefined };
+      board_link_creative: { Args: { p_ticket: string; p_item: string | null }; Returns: undefined };
       save_project: {
         Args: { p_org: string; p_id: string | null; p_brand: string; p_name: string; p_brief: string; p_goals: string; p_status: string; p_lead: string | null; p_team: string | null; p_start: string | null; p_due: string | null };
         Returns: string;
@@ -2190,7 +2214,7 @@ export type Database = {
       board_update_ticket: { Args: { p_ticket: string; p_changes: Json }; Returns: undefined };
       board_move_ticket: { Args: { p_ticket: string; p_status: string; p_position?: number | null; p_note?: string | null }; Returns: undefined };
       board_delete_ticket: { Args: { p_ticket: string }; Returns: undefined };
-      board_add_comment: { Args: { p_ticket: string; p_body: string; p_mentions?: string[] }; Returns: string };
+      board_add_comment: { Args: { p_ticket: string; p_body: string; p_mentions?: string[]; p_version?: string | null }; Returns: string };
       board_add_attachment: { Args: { p_ticket: string; p_name: string; p_path?: string | null; p_link?: string | null }; Returns: string };
       board_remove_attachment: { Args: { p_attachment: string }; Returns: undefined };
       board_people: { Args: { p_org: string }; Returns: { user_id: string; full_name: string; avatar_url: string | null; level: number }[] };

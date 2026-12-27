@@ -31,6 +31,7 @@ const FEATURE_FOR_KIND: Record<UploadKind, string> = {
   "post-image": "studio",
   "blog-image": "blog",
   "ticket-file": "board",
+  "ticket-video": "board",
   "reference-image": "studio",
   "post-video": "studio",
   pdf: "studio",

@@ -99,6 +99,8 @@ export function ReviewPreviewModal({
   const [linkUrl, setLinkUrl] = useState("");
   const [uploading, setUploading] = useState(false);
   const [slide, setSlide] = useState(0);
+  // The earlier version shown beside the present one, for this post.
+  const [compared, setCompared] = useState<{ item: string; number: number } | null>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
 
@@ -149,6 +151,9 @@ export function ReviewPreviewModal({
   if (!item) return null;
 
   const media = item.media;
+  const earlierNumbers = [...new Set(item.earlier.map((m) => m.number))];
+  const newest = (earlierNumbers.at(-1) ?? 0) + 1;
+  const beside = compared?.item === item.id && earlierNumbers.includes(compared.number) ? compared.number : null;
   const index = Math.min(slide, Math.max(0, media.length - 1));
   const current = media[index] ?? null;
   const currentUrl = current ? signedUrls[current.path] ?? (current.thumb_path ? signedUrls[current.thumb_path] : undefined) : undefined;
@@ -288,7 +293,23 @@ export function ReviewPreviewModal({
       <div className="flex max-h-[90vh] flex-col md:flex-row">
         {/* The creative */}
         <div className="relative flex min-h-[200px] min-w-0 shrink-0 items-center justify-center overflow-hidden bg-black md:min-h-[520px] md:flex-1 md:shrink">
-          {current?.kind === "video" && currentUrl ? (
+          {beside !== null ? (
+            <div className="grid w-full grid-cols-2 gap-1">
+              {([[`V${beside}`, item.earlier.filter((m) => m.number === beside)], [`V${newest} (now)`, media]] as const).map(([label, files]) => {
+                const file = files[Math.min(index, files.length - 1)];
+                const url = file ? signedUrls[file.path] : undefined;
+                return (
+                  <figure key={label} className="flex min-w-0 flex-col items-center gap-1 p-1">
+                    <figcaption className="text-[11px] font-semibold text-white/80">{label}</figcaption>
+                    {!url ? <p className="p-4 text-center text-xs text-white/70">Not available</p>
+                      : file!.kind === "video" ? <video src={url} controls preload="metadata" className="max-h-[80vh] w-full object-contain" />
+                      : file!.kind === "pdf" ? <a href={url} target="_blank" rel="noopener noreferrer" className="p-6 text-xs font-semibold text-white underline">Open the PDF</a>
+                      : <img src={url} alt={`${item.title ?? "Post"}, ${label}`} className="max-h-[80vh] w-full object-contain" />}
+                  </figure>
+                );
+              })}
+            </div>
+          ) : current?.kind === "video" && currentUrl ? (
             <video key={currentUrl} src={currentUrl} controls preload="metadata" className="max-h-[40vh] w-full object-contain md:max-h-[90vh]" />
           ) : current?.kind === "pdf" && currentUrl ? (
             <a href={currentUrl} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center gap-2 p-10 text-sm font-semibold text-white">
@@ -358,6 +379,20 @@ export function ReviewPreviewModal({
             )}
             {status === "ready" && access.stepNames.length > 0 && (
               <p className="text-xs text-muted-foreground">Approval goes in order: {access.stepNames.join(" → ")}.</p>
+            )}
+
+            {earlierNumbers.length > 0 && (
+              <div className="space-y-2">
+                <h3 className={heading}>Versions ({newest})</h3>
+                <p className="text-xs text-muted-foreground">This is V{newest}. Pick an earlier one to see it beside this.</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {earlierNumbers.map((n) => (
+                    <button key={n} type="button" aria-pressed={beside === n} onClick={() => setCompared(beside === n ? null : { item: item.id, number: n })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${beside === n ? "border-[var(--accent-green)] text-foreground" : "border-border text-muted-foreground"}`}>
+                      V{n}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             <div className="space-y-2">

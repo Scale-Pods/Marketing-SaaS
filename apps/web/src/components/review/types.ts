@@ -1,4 +1,4 @@
-import type { ContentItem, ContentItemMedia } from "@growth-os/db";
+import type { ContentItem, ContentItemMedia, ContentMediaHistory } from "@growth-os/db";
 import type { ReviewItemState, ReviewViewer } from "@growth-os/shared";
 import type { BadgeTone } from "@/components/ui/Badge";
 
@@ -59,6 +59,8 @@ export interface ReviewStep {
 
 export interface ReviewContentItem extends ContentItem {
   media: ContentItemMedia[];
+  /** The files it had before they were replaced, oldest version first. */
+  earlier: ContentMediaHistory[];
   /** The note from the last time it was sent back, while it is still sent back. */
   sentBackNote: string | null;
   reviewerName: string | null;

@@ -52,6 +52,10 @@ export interface BoardTicket {
   dueDate: string | null;
   /** When it was accepted as done. */
   acceptedAt: string | null;
+  /** When the finished work was handed over. */
+  deliveredAt: string | null;
+  /** The post in Creative Review this task is about. */
+  contentItemId: string | null;
   rejectionNote: string | null;
   projectId: string | null;
   /** The brief: what is being made, at what size, and where the request came from. */
@@ -258,6 +262,9 @@ export function ticketActivityText(a: { action: string; detail: Record<string, u
     case "accepted": return "accepted it";
     case "sent_back": return `sent it back: “${String(d.note ?? "")}”`;
     case "edited": return "changed its details";
+    case "version": return `added version ${String(d.number ?? "")}`;
+    case "delivered": return "marked it as delivered";
+    case "undelivered": return "took back the delivery";
     default: return a.action;
   }
 }
@@ -308,7 +315,7 @@ export const logTimeSchema = z
 
 export const moveTicketSchema = z.object({ ticketId: uuid, status, position: z.number().finite().nullable(), note: z.string().trim().max(1000).optional() }).strict();
 
-export const ticketCommentSchema = z.object({ ticketId: uuid, body: z.string().trim().min(1, "Write something first.").max(2000), mentions: z.array(uuid).max(10) }).strict();
+export const ticketCommentSchema = z.object({ ticketId: uuid, body: z.string().trim().min(1, "Write something first.").max(2000), mentions: z.array(uuid).max(10), versionId: uuid.optional() }).strict();
 
 export const ticketAttachmentSchema = z
   .object({

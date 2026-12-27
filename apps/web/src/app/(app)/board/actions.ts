@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, createTicketSchema, logTimeSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
+import { AppError, addVersionSchema, createTicketSchema, logTimeSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
 import type { Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 
@@ -25,6 +25,7 @@ async function assertHere(ctx: OrgContext, ticketId: string) {
 }
 
 const done = () => {
+  revalidatePath("/files");
   revalidatePath("/board");
   revalidatePath("/projects", "layout");
   return {};
@@ -110,8 +111,41 @@ export const removeTimeAction = withOrgAction({ feature: FEATURE, level: "edit",
 
 export const addTicketCommentAction = withOrgAction({ feature: FEATURE, level: "edit", input: ticketCommentSchema }, async (ctx, i) => {
   await assertHere(ctx, i.ticketId);
-  const { error } = await ctx.supabase.rpc("board_add_comment", { p_ticket: i.ticketId, p_body: i.body, p_mentions: i.mentions });
+  const { error } = await ctx.supabase.rpc("board_add_comment", { p_ticket: i.ticketId, p_body: i.body, p_mentions: i.mentions, p_version: i.versionId ?? null });
   if (error) throw dbFailure(ctx, "comment failed", error);
+  return done();
+});
+
+export const addVersionAction = withOrgAction(
+  { feature: FEATURE, level: "edit", input: addVersionSchema },
+  async (ctx, { ticketId, note, files, send }) => {
+    await assertHere(ctx, ticketId);
+    if (files.some((f) => !f.path.startsWith(`org/${ctx.orgId}/`))) throw new AppError("FORBIDDEN", "That file does not belong to this workspace.", 403);
+    const { error } = await ctx.supabase.rpc("board_add_version", { p_ticket: ticketId, p_note: note, p_paths: files.map((f) => f.path), p_names: files.map((f) => f.name), p_send: send });
+    if (error) throw dbFailure(ctx, "add version failed", error);
+    return done();
+  },
+);
+
+export const deleteVersionAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ versionId: uuid }).strict() }, async (ctx, i) => {
+  const { data } = await ctx.supabase.from("ticket_versions").select("id").eq("id", i.versionId).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That version was not found.", 404);
+  const { error } = await ctx.supabase.rpc("board_delete_version", { p_version: i.versionId });
+  if (error) throw dbFailure(ctx, "remove version failed", error);
+  return done();
+});
+
+export const deliverTicketAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ ticketId: uuid, delivered: z.boolean() }).strict() }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("board_deliver_ticket", { p_ticket: i.ticketId, p_delivered: i.delivered });
+  if (error) throw dbFailure(ctx, "deliver failed", error);
+  return done();
+});
+
+export const linkCreativeAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ ticketId: uuid, itemId: uuid.nullable() }).strict() }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("board_link_creative", { p_ticket: i.ticketId, p_item: i.itemId });
+  if (error) throw dbFailure(ctx, "link post failed", error);
   return done();
 });
 

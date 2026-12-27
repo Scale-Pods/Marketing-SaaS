@@ -28,7 +28,7 @@ assert.equal(resolutionOf({ status: "in_progress", rejectionNote: null }), "Open
 // ---- filters ----
 const one: BoardTicket = {
   id: "1", number: 1, title: "Design the launch poster", description: "for Diwali", type: "design", priority: "high", status: "in_progress",
-  position: 1000, brandId: null, reporterId: "r", assigneeId: "me", reviewerId: null, startDate: null, dueDate: "2026-12-28", acceptedAt: null, rejectionNote: null,
+  position: 1000, brandId: null, reporterId: "r", assigneeId: "me", reviewerId: null, startDate: null, dueDate: "2026-12-28", acceptedAt: null, deliveredAt: null, contentItemId: null, rejectionNote: null,
   createdAt: "2026-12-24T10:00:00.000Z", updatedAt: "2026-12-24T10:00:00.000Z",
   projectId: null, format: null, size: null, source: null, parentId: null, estimateMinutes: null, loggedMinutes: 0, progress: 0,
 };
