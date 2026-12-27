@@ -28,9 +28,8 @@ interface Props {
   onOpen: (n: number) => void;
 }
 
-/** The table view: grouped, ordered, and with subtasks tucked under their parent. */
-export function TicketList({ tickets, person, projects, group, sorts, percent, numbers, today, onOpen }: Props) {
-  const [closed, setClosed] = useState<string[]>([]);
+/** Tasks under the headings chosen, keeping the order they came in. */
+export function groupTickets(tickets: BoardTicket[], group: Group, person: (id: string | null) => Person | undefined, projects: BoardProject[]) {
   const label = (t: BoardTicket) =>
     group === "status" ? ticketStatusName(t.status)
     : group === "project" ? projects.find((p) => p.id === t.projectId)?.name ?? "No project"
@@ -41,8 +40,15 @@ export function TicketList({ tickets, person, projects, group, sorts, percent, n
     : "";
   // Columns, priorities and types read in their own order; people and projects alphabetically.
   const fixed: string[] | null = group === "status" ? TICKET_STATUSES.map((s) => s.name) : group === "priority" ? Object.values(TICKET_PRIORITIES) : group === "type" ? Object.values(TICKET_TYPES) : null;
+  const names = [...new Set(tickets.map(label))].sort((a, b) => (fixed ? fixed.indexOf(a) - fixed.indexOf(b) : a.localeCompare(b)));
+  return names.map((name) => ({ name, members: tickets.filter((t) => label(t) === name) }));
+}
+
+/** The table view: grouped, ordered, and with subtasks tucked under their parent. */
+export function TicketList({ tickets, person, projects, group, sorts, percent, numbers, today, onOpen }: Props) {
+  const [closed, setClosed] = useState<string[]>([]);
   const sorted = sortTickets(tickets, sorts, (id) => person(id)?.name ?? null);
-  const names = [...new Set(sorted.map(label))].sort((a, b) => (fixed ? fixed.indexOf(a) - fixed.indexOf(b) : a.localeCompare(b)));
+  const groups = groupTickets(sorted, group, person, projects);
 
   if (tickets.length === 0) return <p className="rounded-xl border border-dashed border-border/60 py-16 text-center text-sm text-muted-foreground">No tasks here.</p>;
   const heads = ["Task", "Assignee", "Priority", "Column", "Done", "Time", "Due", "Outcome", "Reporter", "Created", "Updated"];
@@ -52,8 +58,7 @@ export function TicketList({ tickets, person, projects, group, sorts, percent, n
         <thead className="bg-[var(--fill-tertiary)] text-[11px] uppercase tracking-wide text-muted-foreground">
           <tr>{heads.map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr>
         </thead>
-        {names.map((name) => {
-          const members = sorted.filter((t) => label(t) === name);
+        {groups.map(({ name, members }) => {
           const rows = treeRows(members);
           return (
             <tbody key={name || "all"} className="divide-y divide-border/40 border-t border-border/40">

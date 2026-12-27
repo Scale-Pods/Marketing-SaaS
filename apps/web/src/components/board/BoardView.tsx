@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { KanbanSquare, List, Plus, Search, X } from "lucide-react";
+import { CalendarDays, GanttChart, KanbanSquare, List, Plus, Search, X } from "lucide-react";
 import {
-  BOARD_FILTERS_EMPTY, TICKET_PRIORITIES, TICKET_SORTS, TICKET_STATUSES, TICKET_TYPES, dueInfo, filterTickets, formatDuration, percentByTask, positionBetween,
+  BOARD_FILTERS_EMPTY, TICKET_PRIORITIES, TICKET_SORTS, TICKET_STATUSES, TICKET_TYPES, dueInfo, filterTickets, formatDuration, movedDates, percentByTask, positionBetween,
   ticketKey, ticketStatusName, type BoardFilters, type BoardTicket, type TicketSort, type TicketStatus,
 } from "@growth-os/shared";
-import { moveTicketAction } from "@/app/(app)/board/actions";
+import { moveTicketAction, updateTicketAction } from "@/app/(app)/board/actions";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
@@ -18,7 +18,12 @@ import { TicketModal } from "./TicketModal";
 import { MultiSelect } from "./MultiSelect";
 import { GROUPS, TicketList, type Group } from "./TicketList";
 import { localToday, shortDate } from "./dates";
+import { TaskTimeline } from "./TaskTimeline";
+import { TaskCalendar } from "./TaskCalendar";
 import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
+
+const VIEWS = [["board", "Board", KanbanSquare], ["list", "List", List], ["timeline", "Timeline", GanttChart], ["calendar", "Calendar", CalendarDays]] as const;
+type View = (typeof VIEWS)[number][0];
 
 interface BoardViewProps {
   tickets: BoardTicket[];
@@ -44,12 +49,13 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
   const [, startTransition] = useTransition();
   const [shown, setShown] = useState(tickets);
   useEffect(() => setShown(tickets), [tickets]);
-  const [view, setView] = useState<"board" | "list">("board");
+  const [view, setView] = useState<View>("board");
   const [filters, setFilters] = useState<BoardFilters>(BOARD_FILTERS_EMPTY);
   const [group, setGroup] = useState<Group>("none");
   const [sorts, setSorts] = useState<TicketSort[]>(["updated"]);
   const [teamId, setTeamId] = useState("");
-  const [creating, setCreating] = useState(false);
+  // Open when set; a day chosen on the calendar fills the due date.
+  const [creating, setCreating] = useState<{ due?: string } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<TicketStatus | null>(null);
   const [sendingBack, setSendingBack] = useState<{ ticket: BoardTicket; status: TicketStatus; position: number | null } | null>(null);
@@ -58,7 +64,8 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
   useEffect(() => {
     setToday(localToday());
     try {
-      if (window.localStorage.getItem("board-view") === "list") setView("list");
+      const kept = VIEWS.find(([id]) => id === window.localStorage.getItem("board-view"));
+      if (kept) setView(kept[0]);
       const order = JSON.parse(window.localStorage.getItem("board-order") ?? "null") as { group?: string; sorts?: string[] } | null;
       if (order?.group && order.group in GROUPS) setGroup(order.group as Group);
       const chosen = (order?.sorts ?? []).filter((k): k is TicketSort => k in TICKET_SORTS).slice(0, 3);
@@ -67,7 +74,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
       /* storage can be switched off */
     }
   }, []);
-  const choose = (v: "board" | "list") => {
+  const choose = (v: View) => {
     setView(v);
     try {
       window.localStorage.setItem("board-view", v);
@@ -143,6 +150,21 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
     });
   }
 
+  /** Dragged to another day on the calendar. It moves at once and goes back if that is refused. */
+  function reschedule(ticket: BoardTicket, day: string) {
+    const dates = movedDates(ticket, day);
+    const before = shown;
+    setShown(shown.map((t) => (t.id === ticket.id ? { ...t, ...dates } : t)));
+    startTransition(async () => {
+      const res = await updateTicketAction({ ticketId: ticket.id, changes: dates });
+      if (!res.ok) {
+        setShown(before);
+        return notify(res.error.message, "error");
+      }
+      router.refresh();
+    });
+  }
+
   /** Dropped on a column (at its end) or on a card (just above it). */
   function drop(status: TicketStatus, above?: BoardTicket) {
     const ticket = shown.find((t) => t.id === dragId);
@@ -186,14 +208,14 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
         </button>
         <div className="ml-auto flex items-center gap-2">
           <div className="flex rounded-xl bg-[var(--fill-tertiary)] p-0.5">
-            {([["board", "Board", KanbanSquare], ["list", "List", List]] as const).map(([id, name, Icon]) => (
-              <button key={id} type="button" aria-pressed={view === id} onClick={() => choose(id)} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${view === id ? "bg-[var(--fill-secondary)] text-foreground" : "text-muted-foreground"}`}>
-                <Icon className="h-3.5 w-3.5" />{name}
+            {VIEWS.map(([id, name, Icon]) => (
+              <button key={id} type="button" aria-pressed={view === id} aria-label={name} onClick={() => choose(id)} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${view === id ? "bg-[var(--fill-secondary)] text-foreground" : "text-muted-foreground"}`}>
+                <Icon className="h-3.5 w-3.5" /><span className="hidden sm:inline">{name}</span>
               </button>
             ))}
           </div>
           {level !== "view" && (
-            <Button type="button" onClick={() => setCreating(true)} className="min-h-[36px] !px-3.5 text-xs"><Plus className="h-4 w-4" />New task</Button>
+            <Button type="button" onClick={() => setCreating({})} className="min-h-[36px] !px-3.5 text-xs"><Plus className="h-4 w-4" />New task</Button>
           )}
         </div>
       </div>
@@ -236,7 +258,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
         )}
         <span className="ml-auto text-muted-foreground">{visible.length === shown.length ? `${shown.length} task${shown.length === 1 ? "" : "s"}` : `${visible.length} of ${shown.length} tasks`}</span>
       </div>
-      {view === "list" && (
+      {(view === "list" || view === "timeline") && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <label className="flex items-center gap-1.5">
             Group by
@@ -244,7 +266,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
               {Object.entries(GROUPS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
-          {[0, 1, 2].filter((place) => place <= sorts.length).map((place) => (
+          {view === "list" && [0, 1, 2].filter((place) => place <= sorts.length).map((place) => (
             <label key={place} className="flex items-center gap-1.5">
               {place === 0 ? "Sort by" : "then by"}
               <select aria-label={place === 0 ? "Sort by" : `Then by ${place}`} className={select} value={sorts[place] ?? ""} onChange={(e) => sortBy(place, e.target.value as TicketSort | "")}>
@@ -342,6 +364,10 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
             );
           })}
         </div>
+      ) : view === "timeline" ? (
+        today && <TaskTimeline tickets={visible} person={person} projects={projects} group={group} percent={percent} today={today} onOpen={open} />
+      ) : view === "calendar" ? (
+        today && <TaskCalendar tickets={visible} today={today} canChange={canChange} onAdd={level !== "view" ? (due) => setCreating({ due }) : undefined} onMove={reschedule} onOpen={open} />
       ) : (
         <TicketList tickets={visible} person={person} projects={projects} group={group} sorts={sorts} percent={percent} numbers={numbers} today={today} onOpen={open} />
       )}
@@ -352,12 +378,13 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
           brands={brands}
           projects={projects}
           projectId={projectId}
+          due={creating.due}
           activeBrandId={activeBrandId}
           meId={meId}
           canAssignOthers={level === "full"}
-          onClose={() => setCreating(false)}
+          onClose={() => setCreating(null)}
           onCreated={(n) => {
-            setCreating(false);
+            setCreating(null);
             router.refresh();
             if (n) notify(`${ticketKey(n)} created.`, "success");
           }}

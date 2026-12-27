@@ -7,7 +7,7 @@ import {
 const uuid = "11111111-1111-4111-8111-111111111111";
 const task = (id: string, over: Partial<BoardTicket> = {}): BoardTicket => ({
   id, number: Number(id) || 1, title: `task ${id}`, description: "", type: "task", priority: "medium", status: "backlog", position: 1, brandId: null,
-  reporterId: null, assigneeId: null, reviewerId: null, dueDate: null, rejectionNote: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",
+  reporterId: null, assigneeId: null, reviewerId: null, startDate: null, dueDate: null, acceptedAt: null, rejectionNote: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",
   projectId: null, format: null, size: null, source: null, parentId: null, estimateMinutes: null, loggedMinutes: 0, progress: 0, ...over,
 });
 

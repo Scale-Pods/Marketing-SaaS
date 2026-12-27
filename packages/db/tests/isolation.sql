@@ -4241,7 +4241,7 @@ begin
   delete from public.notifications where org_id = v_a;
 
   foreach f in array array[
-    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date,uuid,text,text,text,uuid,integer)', 'public.board_update_ticket(uuid,jsonb)',
+    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date,uuid,text,text,text,uuid,integer,date)', 'public.board_update_ticket(uuid,jsonb)',
     'public.board_move_ticket(uuid,text,double precision,text)', 'public.board_delete_ticket(uuid)', 'public.board_add_comment(uuid,text,uuid[])',
     'public.board_add_attachment(uuid,text,text,text)', 'public.board_remove_attachment(uuid)', 'public.board_people(uuid)'
   ] loop
@@ -5591,6 +5591,25 @@ begin
   foreach f in array array['public.board_log_time(uuid,integer,date,text)', 'public.board_delete_time(uuid)'] loop
     perform isolation_test.record('parts', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
   end loop;
+
+  -- when work begins
+  select * into res from isolation_test.try('j_owner', format('select public.board_create_ticket(%L, ''Planned'', '''', ''task'', ''medium'', ''backlog'', null, null, null, ''2027-01-10'', p_start => ''2027-01-05'')', v_f));
+  select id into v_other from public.tickets where org_id = v_f and title = 'Planned';
+  perform isolation_test.record('planning', 'board_create_ticket', 'j_owner', 'positive control: a task with a start date', res.state is null
+    and exists (select 1 from public.tickets where id = v_other and start_date = '2027-01-05' and due_date = '2027-01-10'), res.msg);
+  select * into res from isolation_test.try('j_owner', format('select public.board_create_ticket(%L, ''Backwards'', '''', ''task'', ''medium'', ''backlog'', null, null, null, ''2027-01-01'', p_start => ''2027-01-02'')', v_f));
+  perform isolation_test.record('planning', 'board_create_ticket', 'j_owner', 'work cannot begin after it is due', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array['{"start_date": "2027-01-11"}', '{"due_date": "2027-01-04"}'] loop
+    select * into res from isolation_test.try('j_owner', format(v_change, v_other, f));
+    perform isolation_test.record('planning', 'board_update_ticket', 'j_owner', 'refuses ' || f, res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_owner', format(v_change, v_other, '{"start_date": "2027-02-01", "due_date": "2027-02-03"}'));
+  perform isolation_test.record('planning', 'board_update_ticket', 'j_owner', 'both dates move together', res.state is null
+    and exists (select 1 from public.tickets where id = v_other and start_date = '2027-02-01' and due_date = '2027-02-03'), res.msg);
+  select * into res from isolation_test.try('j_viewer', format(v_change, v_other, '{"start_date": null}'));
+  perform isolation_test.record('planning', 'board_update_ticket', 'j_viewer', 'view access cannot change it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format(v_change, v_other, '{"start_date": null}'));
+  perform isolation_test.record('planning', 'board_update_ticket', 'b_owner', 'nor can another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
 end;
 $$;
 

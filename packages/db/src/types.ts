@@ -865,6 +865,7 @@ export type Ticket = {
   estimate_minutes: number | null;
   logged_minutes: number;
   progress: number;
+  start_date: string | null;
 };
 export type Project = {
   id: string;
@@ -2176,7 +2177,7 @@ export type Database = {
       blog_live_read: { Args: { p_key_hash: string; p_slug?: string }; Returns: Json };
       blog_live_picture: { Args: { p_site: string; p_asset: string }; Returns: string | null };
       board_create_ticket: {
-        Args: { p_org: string; p_title: string; p_description: string; p_type: string; p_priority: string; p_status: string; p_brand: string | null; p_assignee: string | null; p_reviewer: string | null; p_due: string | null; p_project?: string | null; p_format?: string | null; p_size?: string | null; p_source?: string | null; p_parent?: string | null; p_estimate?: number | null };
+        Args: { p_org: string; p_title: string; p_description: string; p_type: string; p_priority: string; p_status: string; p_brand: string | null; p_assignee: string | null; p_reviewer: string | null; p_due: string | null; p_project?: string | null; p_format?: string | null; p_size?: string | null; p_source?: string | null; p_parent?: string | null; p_estimate?: number | null; p_start?: string | null };
         Returns: string;
       };
       board_log_time: { Args: { p_ticket: string; p_minutes: number; p_day: string; p_note?: string }; Returns: string };

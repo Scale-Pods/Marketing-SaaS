@@ -47,7 +47,11 @@ export interface BoardTicket {
   reporterId: string | null;
   assigneeId: string | null;
   reviewerId: string | null;
+  /** When work on it is planned to begin; never after the due date. */
+  startDate: string | null;
   dueDate: string | null;
+  /** When it was accepted as done. */
+  acceptedAt: string | null;
   rejectionNote: string | null;
   projectId: string | null;
   /** The brief: what is being made, at what size, and where the request came from. */
@@ -268,6 +272,7 @@ const words = {
   type: z.enum(Object.keys(TICKET_TYPES) as [TicketType, ...TicketType[]]),
   priority: z.enum(Object.keys(TICKET_PRIORITIES) as [TicketPriority, ...TicketPriority[]]),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "That date is not valid.").nullable(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "That date is not valid.").nullable().optional(),
   brandId: uuid.nullable(),
   projectId: uuid.nullable().optional(),
   format: z.string().trim().max(40).nullable().optional(),
@@ -281,7 +286,8 @@ const links = z.array(z.string().trim().max(500).regex(/^https:\/\/\S+$/, "A lin
 
 export const createTicketSchema = z
   .object({ ...words, status: status.exclude(["done"]), assigneeId: person, reviewerId: person, links })
-  .strict();
+  .strict()
+  .refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, "The start date has to be on or before the due date.");
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
 
 export const ticketChangesSchema = z

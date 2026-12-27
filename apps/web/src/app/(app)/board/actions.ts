@@ -48,6 +48,7 @@ export const createTicketAction = withOrgAction({ feature: FEATURE, level: "edit
     p_source: i.source ?? null,
     p_parent: i.parentId ?? null,
     p_estimate: i.estimateMinutes ?? null,
+    p_start: i.startDate ?? null,
   });
   if (error) throw dbFailure(ctx, "create task failed", error);
   // The task exists now: a reference link that cannot be added is reported, never swallowed.
@@ -70,7 +71,7 @@ export const updateTicketAction = withOrgAction(
     await assertHere(ctx, i.ticketId);
     const c = changes.data;
     const columns: Record<string, Json> = {};
-    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id", projectId: "project_id", format: "format", size: "size", source: "source", parentId: "parent_id", estimateMinutes: "estimate_minutes", progress: "progress" } as const;
+    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", startDate: "start_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id", projectId: "project_id", format: "format", size: "size", source: "source", parentId: "parent_id", estimateMinutes: "estimate_minutes", progress: "progress" } as const;
     for (const [key, column] of Object.entries(names)) if (key in c) columns[column] = c[key as keyof typeof c] ?? null;
     const { error } = await ctx.supabase.rpc("board_update_ticket", { p_ticket: i.ticketId, p_changes: columns });
     if (error) throw dbFailure(ctx, "update task failed", error);

@@ -12,6 +12,7 @@ import {
   Target,
   Wand2,
   Clapperboard,
+  Gauge,
   Film,
   CheckSquare,
   CalendarDays,
@@ -91,6 +92,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
     items: [
       { key: "projects", label: "Projects", href: "/projects", icon: FolderKanban },
       { key: "board", label: "Board", href: "/board", icon: KanbanSquare },
+      { key: "workload", label: "Workload", href: "/workload", icon: Gauge },
     ],
   },
   {

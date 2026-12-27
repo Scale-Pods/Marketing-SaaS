@@ -12,6 +12,8 @@ import Link from "next/link";
 import { setupSteps, type SetupFacts } from "@growth-os/shared";
 import { GettingStarted } from "@/components/dashboard/GettingStarted";
 import { Sparkles, Target, Plus } from "lucide-react";
+import { loadOpenWork } from "@/lib/server-only/planning";
+import { TeamStrip } from "@/components/planning/TeamStrip";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +113,8 @@ async function loadSetup({ supabase, org }: Ctx): Promise<SetupFacts | null> {
 export default async function DashboardPage() {
   const ctx = await getAppContext();
   const { org, brand } = ctx;
-  const [loaded, setup] = await Promise.all([loadDashboard(ctx), loadSetup(ctx)]);
+  const seesBoard = ctx.features.some((f) => f.feature === "board" && f.level !== "none");
+  const [loaded, setup, work] = await Promise.all([loadDashboard(ctx), loadSetup(ctx), seesBoard ? loadOpenWork(ctx) : null]);
   const steps = setup ? setupSteps(setup, ctx.role, ctx.features) : [];
   const isSample = !loaded.hasActivity;
   const data = isSample ? sampleDashboard() : loaded.data;
@@ -150,6 +153,13 @@ export default async function DashboardPage() {
       <div className="mt-6">
         <DashboardMetrics data={data} />
       </div>
+
+      {/* The team's own tasks: always real, never sample figures. */}
+      {work && (
+        <div className="mt-4">
+          <TeamStrip tickets={work.tickets} people={work.people} />
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-4 mt-4">
         <ThisWeekStrip week={data.week} />

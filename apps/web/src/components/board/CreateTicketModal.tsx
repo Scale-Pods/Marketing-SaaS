@@ -15,6 +15,8 @@ interface CreateProps {
   projects: BoardProject[];
   /** The project page's own project, chosen already. */
   projectId?: string;
+  /** The day chosen on the calendar. */
+  due?: string;
   activeBrandId: string | null;
   meId: string;
   canAssignOthers: boolean;
@@ -22,7 +24,7 @@ interface CreateProps {
   onCreated: (number: number | null) => void;
 }
 
-export function CreateTicketModal({ people, brands, projects, projectId: fromPage, activeBrandId, meId, canAssignOthers, onClose, onCreated }: CreateProps) {
+export function CreateTicketModal({ people, brands, projects, projectId: fromPage, due: fromDay, activeBrandId, meId, canAssignOthers, onClose, onCreated }: CreateProps) {
   const [isPending, startTransition] = useTransition();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -32,7 +34,8 @@ export function CreateTicketModal({ people, brands, projects, projectId: fromPag
   const [assigneeId, setAssigneeId] = useState(canAssignOthers ? "" : meId);
   // Someone who cannot accept their own work is offered a person with full access.
   const [reviewerId, setReviewerId] = useState(canAssignOthers ? meId : (people.find((p) => p.level === 3 && p.userId !== meId)?.userId ?? meId));
-  const [dueDate, setDueDate] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [dueDate, setDueDate] = useState(fromDay ?? "");
   const [brandId, setBrandId] = useState(activeBrandId ?? "");
   const [projectId, setProjectId] = useState(fromPage ?? "");
   const [format, setFormat] = useState("");
@@ -57,10 +60,11 @@ export function CreateTicketModal({ people, brands, projects, projectId: fromPag
       if (refs.some((l) => !l.startsWith("https://"))) return setError("A link has to start with https://.");
       const minutes = estimate.trim() ? parseDuration(estimate) : null;
       if (estimate.trim() && !minutes) return setError("Write the estimate like 2h, 45m or 1h 30m.");
+      if (startDate && dueDate && startDate > dueDate) return setError("The start date has to be on or before the due date.");
       const res = await createTicketAction({
         title, description, type, priority, status, brandId: brandId || null, assigneeId: assigneeId || null, reviewerId: reviewerId || null, dueDate: dueDate || null,
         projectId: projectId || null, format: format.trim() || null, size: size.trim() || null, source: source || null,
-        links: refs, estimateMinutes: minutes,
+        links: refs, estimateMinutes: minutes, startDate: startDate || null,
       });
       if (res.ok) {
         if (res.data.problem) notify(`Task created, but a link was not added: ${res.data.problem}`, "error");
@@ -121,6 +125,10 @@ export function CreateTicketModal({ people, brands, projects, projectId: fromPag
             <select className={input} value={status} onChange={(e) => setStatus(e.target.value as Exclude<TicketStatus, "done">)}>
               {TICKET_STATUSES.filter((s) => s.id !== "done").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
+          </label>
+          <label className={field}>
+            <span className="label">Start date (optional)</span>
+            <input type="date" className={input} max={dueDate || undefined} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </label>
           <label className={field}>
             <span className="label">Due date (optional)</span>

@@ -52,6 +52,8 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
   const [uploading, setUploading] = useState(false);
   const [due, setDue] = useState(ticket.dueDate ?? "");
   useEffect(() => setDue(ticket.dueDate ?? ""), [ticket.dueDate]);
+  const [start, setStart] = useState(ticket.startDate ?? "");
+  useEffect(() => setStart(ticket.startDate ?? ""), [ticket.startDate]);
   const [format, setFormat] = useState(ticket.format ?? "");
   useEffect(() => setFormat(ticket.format ?? ""), [ticket.format]);
   const [size, setSize] = useState(ticket.size ?? "");
@@ -82,6 +84,16 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
       return notify("Write the estimate like 2h, 45m or 1h 30m.", "error");
     }
     change({ estimateMinutes: minutes });
+  };
+  /** Saved when the field is left, not while the year is half typed. A start after the due date is put back. */
+  const saveDates = () => {
+    if ((start === (ticket.startDate ?? "") && due === (ticket.dueDate ?? "")) || (start && start < "2000-01-01") || (due && due < "2000-01-01")) return;
+    if (start && due && start > due) {
+      setStart(ticket.startDate ?? "");
+      setDue(ticket.dueDate ?? "");
+      return notify("The start date has to be on or before the due date.", "error");
+    }
+    change({ startDate: start || null, dueDate: due || null });
   };
   // "@" and what has been typed since, while it is still one word.
   const typing = /(?:^|\s)@([^\s@]*)$/.exec(comment)?.[1];
@@ -337,6 +349,11 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
               </select>
             ) : TICKET_TYPES[ticket.type]}
           </Field>
+          <Field label="Start date">
+            {canChange ? (
+              <input type="date" aria-label="Start date" className={small} value={start} onChange={(e) => setStart(e.target.value)} onBlur={saveDates} />
+            ) : ticket.startDate ?? "None"}
+          </Field>
           <Field label="Due date">
             {canChange ? (
               <input
@@ -345,8 +362,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                 className={small}
                 value={due}
                 onChange={(e) => setDue(e.target.value)}
-                // Saved when the field is left, not while the year is half typed.
-                onBlur={() => due !== (ticket.dueDate ?? "") && (!due || due >= "2000-01-01") && change({ dueDate: due || null })}
+                onBlur={saveDates}
               />
             ) : ticket.dueDate ?? "None"}
           </Field>
