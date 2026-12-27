@@ -54,6 +54,13 @@ export interface BoardTicket {
   format: string | null;
   size: string | null;
   source: string | null;
+  /** Set on a subtask. One level only. */
+  parentId: string | null;
+  estimateMinutes: number | null;
+  /** The total of its time entries. */
+  loggedMinutes: number;
+  /** 0 to 100, as last said. See taskPercent for what is shown. */
+  progress: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -84,19 +91,23 @@ export function dueInfo(due: string | null, today: string): { days: number; labe
 
 export interface BoardFilters {
   search: string;
-  /** A person, "none" for nobody, or empty for everyone. */
-  assigneeId: string;
-  reporterId: string;
-  priority: TicketPriority | "";
-  type: TicketType | "";
-  /** A project, "none" for tasks outside one, or empty for all. */
-  projectId: string;
+  // Several of one kind widen the list; different kinds narrow it. Empty means everything.
+  /** People, or "none" for nobody. */
+  assigneeIds: string[];
+  reporterIds: string[];
+  priorities: TicketPriority[];
+  types: TicketType[];
+  statuses: TicketStatus[];
+  /** Projects, or "none" for tasks outside one. */
+  projectIds: string[];
   dateField: "created" | "due";
   range: "all" | "7" | "30" | "custom";
   from: string;
   to: string;
 }
-export const BOARD_FILTERS_EMPTY: BoardFilters = { search: "", assigneeId: "", reporterId: "", priority: "", type: "", projectId: "", dateField: "created", range: "all", from: "", to: "" };
+export const BOARD_FILTERS_EMPTY: BoardFilters = {
+  search: "", assigneeIds: [], reporterIds: [], priorities: [], types: [], statuses: [], projectIds: [], dateField: "created", range: "all", from: "", to: "",
+};
 
 export function filterTickets<T extends BoardTicket>(tickets: T[], f: BoardFilters, now: Date): T[] {
   const q = f.search.trim().toLowerCase();
@@ -104,17 +115,106 @@ export function filterTickets<T extends BoardTicket>(tickets: T[], f: BoardFilte
   // "Last 7 days" of creation looks back; of due dates it looks both ways, so what is late or coming up shows.
   const back = f.range === "7" || f.range === "30" ? day(new Date(now.getTime() - Number(f.range) * DAY)) : f.range === "custom" ? f.from : "";
   const ahead = f.range === "custom" ? f.to : f.dateField === "due" && (f.range === "7" || f.range === "30") ? day(new Date(now.getTime() + Number(f.range) * DAY)) : "";
+  const among = (chosen: readonly string[], value: string | null) => chosen.length === 0 || chosen.includes(value ?? "none");
   return tickets.filter((t) => {
-    if (f.assigneeId && (f.assigneeId === "none" ? t.assigneeId !== null : t.assigneeId !== f.assigneeId)) return false;
-    if (f.reporterId && t.reporterId !== f.reporterId) return false;
-    if (f.priority && t.priority !== f.priority) return false;
-    if (f.type && t.type !== f.type) return false;
-    if (f.projectId && (f.projectId === "none" ? t.projectId !== null : t.projectId !== f.projectId)) return false;
+    if (!among(f.assigneeIds, t.assigneeId) || !among(f.reporterIds, t.reporterId) || !among(f.projectIds, t.projectId)) return false;
+    if (!among(f.priorities, t.priority) || !among(f.types, t.type) || !among(f.statuses, t.status)) return false;
     if (back || ahead) {
       const when = f.dateField === "due" ? t.dueDate : t.createdAt.slice(0, 10);
       if (!when || (back && when < back) || (ahead && when > ahead)) return false;
     }
     return !q || ticketKey(t.number).toLowerCase() === q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q);
+  });
+}
+
+// ---- how far along, and how long ----
+
+/** A finished task is 100; one with subtasks is their average; otherwise what was last said. */
+export function taskPercent(t: Pick<BoardTicket, "status" | "progress">, subtasks: readonly Pick<BoardTicket, "status" | "progress">[]): number {
+  if (t.status === "done") return 100;
+  if (subtasks.length === 0) return t.progress;
+  return Math.round(subtasks.reduce((sum, s) => sum + (s.status === "done" ? 100 : s.progress), 0) / subtasks.length);
+}
+
+export function percentByTask(tickets: readonly Pick<BoardTicket, "id" | "parentId" | "status" | "progress">[]): Map<string, number> {
+  const children = new Map<string, Pick<BoardTicket, "status" | "progress">[]>();
+  for (const t of tickets) if (t.parentId) children.set(t.parentId, [...(children.get(t.parentId) ?? []), t]);
+  return new Map(tickets.map((t) => [t.id, taskPercent(t, children.get(t.id) ?? [])]));
+}
+
+export function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
+}
+
+/** Time as people write it: "2" or "1.5" (hours), "1h 30m", "45m". Null when it is not understood. */
+export function parseDuration(text: string): number | null {
+  const s = text.trim().toLowerCase();
+  const hours = /^(\d+(?:\.\d+)?)\s*(?:(?:h|hr|hrs|hour|hours)(?:\s*(\d+)\s*(?:m|min|mins|minutes)?)?)?$/.exec(s);
+  const only = /^(\d+)\s*(?:m|min|mins|minute|minutes)$/.exec(s);
+  const total = hours ? Math.round(Number(hours[1]) * 60) + Number(hours[2] ?? 0) : only ? Number(only[1]) : 0;
+  return total > 0 ? total : null;
+}
+
+// ---- order, and subtasks under their parent ----
+
+/** The ways a list can be ordered. Up to three are applied, in turn. */
+export const TICKET_SORTS = {
+  updated: "Recently changed",
+  created: "Newest first",
+  oldest: "Oldest first",
+  due: "Due soonest",
+  due_late: "Due latest",
+  priority: "Most urgent",
+  priority_low: "Least urgent",
+  status: "Column",
+  assignee: "Assignee A–Z",
+  title: "Title A–Z",
+  progress: "Least done",
+  time: "Most time logged",
+} as const;
+export type TicketSort = keyof typeof TICKET_SORTS;
+
+export function sortTickets<T extends BoardTicket>(tickets: readonly T[], sorts: TicketSort[], personName: (userId: string | null) => string | null): T[] {
+  const percent = percentByTask(tickets);
+  const urgency = Object.keys(TICKET_PRIORITIES);
+  const column = TICKET_STATUSES.map((s) => s.id) as string[];
+  const text = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  // What has no date or nobody goes last, whichever way round the rest is.
+  const blankLast = (a: string | null, b: string | null, way: 1 | -1) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : way * text(a, b));
+  const by: Record<TicketSort, (a: T, b: T) => number> = {
+    updated: (a, b) => text(b.updatedAt, a.updatedAt),
+    created: (a, b) => text(b.createdAt, a.createdAt),
+    oldest: (a, b) => text(a.createdAt, b.createdAt),
+    due: (a, b) => blankLast(a.dueDate, b.dueDate, 1),
+    due_late: (a, b) => blankLast(a.dueDate, b.dueDate, -1),
+    priority: (a, b) => urgency.indexOf(a.priority) - urgency.indexOf(b.priority),
+    priority_low: (a, b) => urgency.indexOf(b.priority) - urgency.indexOf(a.priority),
+    status: (a, b) => column.indexOf(a.status) - column.indexOf(b.status),
+    assignee: (a, b) => blankLast(personName(a.assigneeId), personName(b.assigneeId), 1),
+    title: (a, b) => text(a.title, b.title),
+    progress: (a, b) => (percent.get(a.id) ?? 0) - (percent.get(b.id) ?? 0),
+    time: (a, b) => b.loggedMinutes - a.loggedMinutes,
+  };
+  return [...tickets].sort((a, b) => {
+    for (const key of sorts) {
+      const d = by[key](a, b);
+      if (d) return d;
+    }
+    return a.number - b.number;
+  });
+}
+
+/** Each subtask directly under its parent, when the parent is in the list; otherwise where it already was. */
+export function treeRows<T extends Pick<BoardTicket, "id" | "parentId">>(tickets: readonly T[]): { ticket: T; depth: 0 | 1; children: number }[] {
+  const ids = new Set(tickets.map((t) => t.id));
+  const under = (t: T) => t.parentId !== null && ids.has(t.parentId);
+  const children = new Map<string, T[]>();
+  for (const t of tickets) if (under(t)) children.set(t.parentId!, [...(children.get(t.parentId!) ?? []), t]);
+  return tickets.filter((t) => !under(t)).flatMap((t) => {
+    const own = children.get(t.id) ?? [];
+    return [{ ticket: t, depth: 0 as const, children: own.length }, ...own.map((c) => ({ ticket: c, depth: 1 as const, children: 0 }))];
   });
 }
 
@@ -173,6 +273,8 @@ const words = {
   format: z.string().trim().max(40).nullable().optional(),
   size: z.string().trim().max(40).nullable().optional(),
   source: z.enum(Object.keys(TICKET_SOURCES) as [TicketSource, ...TicketSource[]]).nullable().optional(),
+  parentId: uuid.nullable().optional(),
+  estimateMinutes: z.number().int().min(1, "An estimate is at least a minute.").max(60000, "That estimate is too long.").nullable().optional(),
 };
 
 const links = z.array(z.string().trim().max(500).regex(/^https:\/\/\S+$/, "A link has to start with https://.")).max(5, "Add at most 5 links.").optional();
@@ -183,11 +285,20 @@ export const createTicketSchema = z
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
 
 export const ticketChangesSchema = z
-  .object({ ...words, assigneeId: person, reviewerId: person, reporterId: person })
+  .object({ ...words, assigneeId: person, reviewerId: person, reporterId: person, progress: z.number().int().min(0).max(100) })
   .partial()
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Nothing to change.");
 export type TicketChanges = z.infer<typeof ticketChangesSchema>;
+
+export const logTimeSchema = z
+  .object({
+    ticketId: uuid,
+    minutes: z.number().int().min(1).max(1440, "Log 24 hours at most at a time."),
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "That date is not valid."),
+    note: z.string().trim().max(200),
+  })
+  .strict();
 
 export const moveTicketSchema = z.object({ ticketId: uuid, status, position: z.number().finite().nullable(), note: z.string().trim().max(1000).optional() }).strict();
 

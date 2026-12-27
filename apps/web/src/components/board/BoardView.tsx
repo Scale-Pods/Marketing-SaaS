@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { KanbanSquare, List, Plus, Search, X } from "lucide-react";
 import {
-  BOARD_FILTERS_EMPTY, TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, dueInfo, filterTickets, positionBetween, resolutionOf, ticketKey, ticketStatusName,
-  type BoardFilters, type BoardTicket, type TicketStatus,
+  BOARD_FILTERS_EMPTY, TICKET_PRIORITIES, TICKET_SORTS, TICKET_STATUSES, TICKET_TYPES, dueInfo, filterTickets, formatDuration, percentByTask, positionBetween,
+  ticketKey, ticketStatusName, type BoardFilters, type BoardTicket, type TicketSort, type TicketStatus,
 } from "@growth-os/shared";
 import { moveTicketAction } from "@/app/(app)/board/actions";
 import { Badge } from "@/components/ui/Badge";
@@ -15,6 +15,9 @@ import { Avatar, Priority, TypeDot } from "./parts";
 import { CreateTicketModal } from "./CreateTicketModal";
 import { SendBackModal } from "./SendBackModal";
 import { TicketModal } from "./TicketModal";
+import { MultiSelect } from "./MultiSelect";
+import { GROUPS, TicketList, type Group } from "./TicketList";
+import { localToday, shortDate } from "./dates";
 import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
 interface BoardViewProps {
@@ -35,14 +38,6 @@ interface BoardViewProps {
   full: boolean;
 }
 
-const GROUPS = { none: "Nothing", status: "Column", assignee: "Assignee", reporter: "Reporter", priority: "Priority", type: "Type" } as const;
-type Group = keyof typeof GROUPS;
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** The same on the server and in the browser. */
-export const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
-export const localToday = () => new Date().toLocaleDateString("en-CA");
-
 export function BoardView({ tickets, people, brands, teams, projects, projectId, activeBrandId, meId, level, detail, missing, full }: BoardViewProps) {
   const router = useRouter();
   const { notify } = useToast();
@@ -52,6 +47,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
   const [view, setView] = useState<"board" | "list">("board");
   const [filters, setFilters] = useState<BoardFilters>(BOARD_FILTERS_EMPTY);
   const [group, setGroup] = useState<Group>("none");
+  const [sorts, setSorts] = useState<TicketSort[]>(["updated"]);
   const [teamId, setTeamId] = useState("");
   const [creating, setCreating] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -63,6 +59,10 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
     setToday(localToday());
     try {
       if (window.localStorage.getItem("board-view") === "list") setView("list");
+      const order = JSON.parse(window.localStorage.getItem("board-order") ?? "null") as { group?: string; sorts?: string[] } | null;
+      if (order?.group && order.group in GROUPS) setGroup(order.group as Group);
+      const chosen = (order?.sorts ?? []).filter((k): k is TicketSort => k in TICKET_SORTS).slice(0, 3);
+      if (chosen.length) setSorts(chosen);
     } catch {
       /* storage can be switched off */
     }
@@ -74,6 +74,23 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
     } catch {
       /* storage can be switched off */
     }
+  };
+
+  /** How the list is grouped and ordered is remembered on this device. */
+  const arrange = (nextGroup: Group, nextSorts: TicketSort[]) => {
+    setGroup(nextGroup);
+    setSorts(nextSorts);
+    try {
+      window.localStorage.setItem("board-order", JSON.stringify({ group: nextGroup, sorts: nextSorts }));
+    } catch {
+      /* storage can be switched off */
+    }
+  };
+  /** Choosing for one place drops what came after it if that is now a repeat. */
+  const sortBy = (place: number, key: TicketSort | "") => {
+    const next = sorts.slice(0, place);
+    if (key) next.push(key, ...sorts.slice(place + 1).filter((k) => k !== key && !next.includes(k)));
+    arrange(group, next);
   };
 
   const wanted = Number(useSearchParams().get("ticket")) || null;
@@ -95,6 +112,13 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
     const team = teams.find((t) => t.id === teamId);
     return team ? found.filter((t) => t.assigneeId !== null && team.memberIds.includes(t.assigneeId)) : found;
   }, [shown, filters, teams, teamId]);
+  const percent = useMemo(() => percentByTask(shown), [shown]);
+  const numbers = useMemo(() => new Map(shown.map((t) => [t.id, t.number])), [shown]);
+  const parts = useMemo(() => {
+    const of = new Map<string, { done: number; total: number }>();
+    for (const t of shown) if (t.parentId) of.set(t.parentId, { total: (of.get(t.parentId)?.total ?? 0) + 1, done: (of.get(t.parentId)?.done ?? 0) + (t.status === "done" ? 1 : 0) });
+    return of;
+  }, [shown]);
   const set = <K extends keyof BoardFilters>(key: K, value: BoardFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
   const filtering = teamId !== "" || JSON.stringify(filters) !== JSON.stringify(BOARD_FILTERS_EMPTY);
 
@@ -137,6 +161,8 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
   // The list first: it shows a move at once. A task of another brand is only in the details.
   const selected = wanted ? (shown.find((t) => t.number === wanted) ?? (detail?.ticket.number === wanted ? detail.ticket : undefined)) : undefined;
   const select = "input !w-auto !py-1.5 !text-xs";
+  const mine = filters.assigneeIds.length === 1 && filters.assigneeIds[0] === meId;
+  const named = (o: Record<string, string>) => Object.entries(o).map(([id, name]) => ({ id, name }));
 
   return (
     <div className="space-y-4">
@@ -147,15 +173,15 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
         </div>
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Show one person's tasks">
           {workers.map((p) => {
-            const on = filters.assigneeId === p.userId;
+            const on = filters.assigneeIds.includes(p.userId);
             return (
-              <button key={p.userId} type="button" aria-pressed={on} title={p.name} aria-label={p.name} onClick={() => set("assigneeId", on ? "" : p.userId)} className={`rounded-full p-0.5 transition-opacity ${on ? "ring-2 ring-[var(--accent-green)]" : "opacity-70 hover:opacity-100"}`}>
+              <button key={p.userId} type="button" aria-pressed={on} title={p.name} aria-label={p.name} onClick={() => set("assigneeIds", on ? filters.assigneeIds.filter((x) => x !== p.userId) : [...filters.assigneeIds, p.userId])} className={`rounded-full p-0.5 transition-opacity ${on ? "ring-2 ring-[var(--accent-green)]" : "opacity-70 hover:opacity-100"}`}>
                 <Avatar person={p} size={28} />
               </button>
             );
           })}
         </div>
-        <button type="button" aria-pressed={filters.assigneeId === meId} onClick={() => set("assigneeId", filters.assigneeId === meId ? "" : meId)} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${filters.assigneeId === meId ? "border-[var(--accent-green)] bg-[var(--fill-secondary)] text-foreground" : "border-border text-muted-foreground"}`}>
+        <button type="button" aria-pressed={mine} onClick={() => set("assigneeIds", mine ? [] : [meId])} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${mine ? "border-[var(--accent-green)] bg-[var(--fill-secondary)] text-foreground" : "border-border text-muted-foreground"}`}>
           Assigned to me
         </button>
         <div className="ml-auto flex items-center gap-2">
@@ -173,31 +199,19 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <select aria-label="Reporter" className={select} value={filters.reporterId} onChange={(e) => set("reporterId", e.target.value)}>
-          <option value="">Any reporter</option>
-          {people.map((p) => <option key={p.userId} value={p.userId}>{p.name}</option>)}
-        </select>
+        <MultiSelect label="Column" options={TICKET_STATUSES.map((c) => ({ id: c.id, name: c.name }))} value={filters.statuses} onChange={(v) => set("statuses", v as BoardFilters["statuses"])} />
+        <MultiSelect label="Priority" options={named(TICKET_PRIORITIES)} value={filters.priorities} onChange={(v) => set("priorities", v as BoardFilters["priorities"])} />
+        <MultiSelect label="Type" options={named(TICKET_TYPES)} value={filters.types} onChange={(v) => set("types", v as BoardFilters["types"])} />
         {!projectId && projects.length > 0 && (
-          <select aria-label="Project" className={select} value={filters.projectId} onChange={(e) => set("projectId", e.target.value)}>
-            <option value="">Any project</option>
-            <option value="none">No project</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          <MultiSelect label="Project" options={[{ id: "none", name: "No project" }, ...projects.map((p) => ({ id: p.id, name: p.name }))]} value={filters.projectIds} onChange={(v) => set("projectIds", v)} />
         )}
+        <MultiSelect label="Reporter" options={people.map((p) => ({ id: p.userId, name: p.name }))} value={filters.reporterIds} onChange={(v) => set("reporterIds", v)} />
         {teams.length > 0 && (
           <select aria-label="Team" className={select} value={teamId} onChange={(e) => setTeamId(e.target.value)}>
             <option value="">Any team</option>
             {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         )}
-        <select aria-label="Priority" className={select} value={filters.priority} onChange={(e) => set("priority", e.target.value as BoardFilters["priority"])}>
-          <option value="">Any priority</option>
-          {Object.entries(TICKET_PRIORITIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-        <select aria-label="Type" className={select} value={filters.type} onChange={(e) => set("type", e.target.value as BoardFilters["type"])}>
-          <option value="">Any type</option>
-          {Object.entries(TICKET_TYPES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
         <select aria-label="Which date" className={select} value={filters.dateField} onChange={(e) => set("dateField", e.target.value as BoardFilters["dateField"])}>
           <option value="created">Created</option>
           <option value="due">Due</option>
@@ -215,14 +229,6 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
             <input type="date" aria-label="To" className={select} value={filters.to} onChange={(e) => set("to", e.target.value)} />
           </>
         )}
-        {view === "list" && (
-          <label className="flex items-center gap-1.5 text-muted-foreground">
-            Group by
-            <select className={select} value={group} onChange={(e) => setGroup(e.target.value as Group)}>
-              {Object.entries(GROUPS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
-          </label>
-        )}
         {filtering && (
           <button type="button" onClick={() => { setFilters(BOARD_FILTERS_EMPTY); setTeamId(""); }} className="inline-flex items-center gap-1 font-semibold text-muted-foreground hover:text-foreground">
             <X className="h-3.5 w-3.5" />Clear
@@ -230,6 +236,25 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
         )}
         <span className="ml-auto text-muted-foreground">{visible.length === shown.length ? `${shown.length} task${shown.length === 1 ? "" : "s"}` : `${visible.length} of ${shown.length} tasks`}</span>
       </div>
+      {view === "list" && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-1.5">
+            Group by
+            <select className={select} value={group} onChange={(e) => arrange(e.target.value as Group, sorts)}>
+              {Object.entries(GROUPS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          {[0, 1, 2].filter((place) => place <= sorts.length).map((place) => (
+            <label key={place} className="flex items-center gap-1.5">
+              {place === 0 ? "Sort by" : "then by"}
+              <select aria-label={place === 0 ? "Sort by" : `Then by ${place}`} className={select} value={sorts[place] ?? ""} onChange={(e) => sortBy(place, e.target.value as TicketSort | "")}>
+                {(place > 0 || !sorts[0]) && <option value="">Nothing more</option>}
+                {Object.entries(TICKET_SORTS).filter(([id]) => !sorts.slice(0, place).includes(id as TicketSort)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
       {full && <p role="note" className="panel !p-3 text-xs text-muted-foreground">Showing the {shown.length} tasks changed most recently.</p>}
 
       {view === "board" ? (
@@ -261,6 +286,9 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
                   {cards.map((t) => {
                     const due = today && t.status !== "done" ? dueInfo(t.dueDate, today) : null;
                     const movable = canChange(t);
+                    const own = parts.get(t.id);
+                    const done = percent.get(t.id) ?? 0;
+                    const under = t.parentId ? numbers.get(t.parentId) : undefined;
                     return (
                       <li
                         key={t.id}
@@ -280,10 +308,21 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
                         }}
                       >
                         <button type="button" onClick={() => open(t.number)} className={`card w-full !p-2.5 text-left transition-opacity ${dragId === t.id ? "opacity-40" : "hover:opacity-90"} ${movable ? "cursor-grab" : ""}`}>
+                          {under !== undefined && <span className="mb-1 block text-[11px] tabular-nums text-muted-foreground">↳ part of {ticketKey(under)}</span>}
                           <span className="line-clamp-3 block text-[13px] leading-snug text-foreground">{t.title}</span>
                           {t.rejectionNote && t.status !== "done" && <span className="mt-1.5 block"><Badge tone="orange">Sent back</Badge></span>}
                           {t.dueDate && (
                             <span className={`mt-1.5 block text-[11px] ${due?.urgent ? "text-[var(--accent-orange)]" : "text-muted-foreground"}`}>{due ? due.label : shortDate(t.dueDate)}</span>
+                          )}
+                          {t.status !== "done" && (own || done > 0 || t.loggedMinutes > 0 || t.estimateMinutes) && (
+                            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums text-muted-foreground">
+                              {own && <span>{own.done}/{own.total} subtasks</span>}
+                              {done > 0 && <span>{done}%</span>}
+                              {(t.loggedMinutes > 0 || t.estimateMinutes) && <span>{formatDuration(t.loggedMinutes)}{t.estimateMinutes ? ` / ${formatDuration(t.estimateMinutes)}` : ""}</span>}
+                            </span>
+                          )}
+                          {t.status !== "done" && done > 0 && (
+                            <span aria-hidden className="mt-1 block h-1 overflow-hidden rounded-full bg-[var(--fill-secondary)]"><span className="block h-full bg-[var(--accent-green)]" style={{ width: `${done}%` }} /></span>
                           )}
                           <span className="mt-2 flex items-center justify-between gap-2">
                             <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground"><TypeDot type={t.type} />{ticketKey(t.number)}</span>
@@ -304,7 +343,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
           })}
         </div>
       ) : (
-        <TicketList tickets={visible} person={person} group={group} today={today} onOpen={open} />
+        <TicketList tickets={visible} person={person} projects={projects} group={group} sorts={sorts} percent={percent} numbers={numbers} today={today} onOpen={open} />
       )}
 
       {creating && (
@@ -332,6 +371,8 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
           people={people}
           brands={brands}
           projects={projects}
+          tickets={shown}
+          onOpen={open}
           meId={meId}
           level={level}
           onClose={close}
@@ -346,66 +387,6 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
           onSend={(note) => move(sendingBack.ticket, sendingBack.status, sendingBack.position, note)}
         />
       )}
-    </div>
-  );
-}
-
-function TicketList({ tickets, person, group, today, onOpen }: { tickets: BoardTicket[]; person: (id: string | null) => Person | undefined; group: Group; today: string | null; onOpen: (n: number) => void }) {
-  const label = (t: BoardTicket) =>
-    group === "status" ? ticketStatusName(t.status)
-    : group === "assignee" ? person(t.assigneeId)?.name ?? "Nobody"
-    : group === "reporter" ? person(t.reporterId)?.name ?? "Unknown"
-    : group === "priority" ? TICKET_PRIORITIES[t.priority]
-    : group === "type" ? TICKET_TYPES[t.type]
-    : "";
-  // Columns, priorities and types read in their own order; people alphabetically.
-  const fixed: string[] | null = group === "status" ? TICKET_STATUSES.map((s) => s.name) : group === "priority" ? Object.values(TICKET_PRIORITIES) : group === "type" ? Object.values(TICKET_TYPES) : null;
-  const sorted = [...tickets].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-  const names = [...new Set(sorted.map(label))].sort((a, b) => (fixed ? fixed.indexOf(a) - fixed.indexOf(b) : a.localeCompare(b)));
-
-  if (tickets.length === 0) return <p className="rounded-xl border border-dashed border-border/60 py-16 text-center text-sm text-muted-foreground">No tasks here.</p>;
-  const heads = ["Task", "Assignee", "Reporter", "Priority", "Column", "Outcome", "Created", "Updated", "Due"];
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border/60">
-      <table className="w-full min-w-[900px] text-left text-sm">
-        <thead className="bg-[var(--fill-tertiary)] text-[11px] uppercase tracking-wide text-muted-foreground">
-          <tr>{heads.map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr>
-        </thead>
-        {names.map((name) => (
-          <tbody key={name || "all"} className="divide-y divide-border/40 border-t border-border/40">
-            {group !== "none" && (
-              <tr>
-                <th colSpan={heads.length} scope="rowgroup" className="bg-[var(--fill-tertiary)]/60 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {name} ({sorted.filter((t) => label(t) === name).length})
-                </th>
-              </tr>
-            )}
-            {sorted.filter((t) => label(t) === name).map((t) => {
-              const due = today && t.status !== "done" ? dueInfo(t.dueDate, today) : null;
-              const outcome = resolutionOf(t);
-              return (
-                <tr key={t.id} onClick={() => onOpen(t.number)} className="cursor-pointer hover:bg-[var(--fill-tertiary)]/40">
-                  <td className="max-w-[320px] px-3 py-2">
-                    <button type="button" className="flex w-full items-center gap-2 text-left text-foreground">
-                      <TypeDot type={t.type} />
-                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{ticketKey(t.number)}</span>
-                      <span className="truncate">{t.title}</span>
-                    </button>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-foreground"><span className="flex items-center gap-1.5"><Avatar person={person(t.assigneeId)} size={18} />{person(t.assigneeId)?.name ?? "Nobody"}</span></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{person(t.reporterId)?.name ?? "–"}</td>
-                  <td className="px-3 py-2"><Priority value={t.priority} label /></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{ticketStatusName(t.status)}</td>
-                  <td className="px-3 py-2"><Badge tone={outcome === "Done" ? "green" : outcome === "Sent back" ? "orange" : "grey"}>{outcome}</Badge></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-muted-foreground">{shortDate(t.createdAt)}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-muted-foreground">{shortDate(t.updatedAt)}</td>
-                  <td className={`whitespace-nowrap px-3 py-2 text-xs tabular-nums ${due?.urgent ? "text-[var(--accent-orange)]" : "text-muted-foreground"}`}>{t.dueDate ? due?.label ?? shortDate(t.dueDate) : "–"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        ))}
-      </table>
     </div>
   );
 }

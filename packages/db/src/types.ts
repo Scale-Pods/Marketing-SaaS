@@ -861,6 +861,10 @@ export type Ticket = {
   format: string | null;
   size: string | null;
   source: "app" | "whatsapp" | "email" | "call" | "meeting" | "other" | null;
+  parent_id: string | null;
+  estimate_minutes: number | null;
+  logged_minutes: number;
+  progress: number;
 };
 export type Project = {
   id: string;
@@ -880,6 +884,17 @@ export type Project = {
 };
 export type TicketComment = { id: string; org_id: string; ticket_id: string; author_id: string | null; body: string; mentions: string[]; created_at: string };
 export type TicketActivity = { id: string; org_id: string; ticket_id: string; actor_id: string | null; action: string; detail: Json; created_at: string };
+export type TicketTime = {
+  id: string;
+  org_id: string;
+  ticket_id: string;
+  user_id: string | null;
+  minutes: number;
+  day: string;
+  note: string;
+  created_at: string;
+};
+
 export type TicketAttachment = {
   id: string;
   org_id: string;
@@ -1932,6 +1947,7 @@ export type Database = {
       ticket_comments: { Row: TicketComment; Insert: never; Update: never; Relationships: [] };
       ticket_activity: { Row: TicketActivity; Insert: never; Update: never; Relationships: [] };
       ticket_attachments: { Row: TicketAttachment; Insert: never; Update: never; Relationships: [] };
+      ticket_time: { Row: TicketTime; Insert: never; Update: never; Relationships: [] };
       content_attachments: {
         Row: ContentAttachment;
         Insert: Partial<ContentAttachment> & { org_id: string; content_item_id: string; name: string };
@@ -2160,9 +2176,11 @@ export type Database = {
       blog_live_read: { Args: { p_key_hash: string; p_slug?: string }; Returns: Json };
       blog_live_picture: { Args: { p_site: string; p_asset: string }; Returns: string | null };
       board_create_ticket: {
-        Args: { p_org: string; p_title: string; p_description: string; p_type: string; p_priority: string; p_status: string; p_brand: string | null; p_assignee: string | null; p_reviewer: string | null; p_due: string | null; p_project?: string | null; p_format?: string | null; p_size?: string | null; p_source?: string | null };
+        Args: { p_org: string; p_title: string; p_description: string; p_type: string; p_priority: string; p_status: string; p_brand: string | null; p_assignee: string | null; p_reviewer: string | null; p_due: string | null; p_project?: string | null; p_format?: string | null; p_size?: string | null; p_source?: string | null; p_parent?: string | null; p_estimate?: number | null };
         Returns: string;
       };
+      board_log_time: { Args: { p_ticket: string; p_minutes: number; p_day: string; p_note?: string }; Returns: string };
+      board_delete_time: { Args: { p_entry: string }; Returns: undefined };
       save_project: {
         Args: { p_org: string; p_id: string | null; p_brand: string; p_name: string; p_brief: string; p_goals: string; p_status: string; p_lead: string | null; p_team: string | null; p_start: string | null; p_due: string | null };
         Returns: string;

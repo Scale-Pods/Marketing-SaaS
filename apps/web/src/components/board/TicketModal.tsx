@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Link2, Paperclip, Pencil, Send, Trash2, Undo2 } from "lucide-react";
 import {
-  TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, extractMentions, resolutionOf, splitMentions, ticketActivityText, ticketKey,
+  TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, extractMentions, formatDuration, parseDuration, resolutionOf, splitMentions, taskPercent, ticketActivityText, ticketKey,
   type BoardTicket, type TicketStatus, TICKET_FORMATS, TICKET_SIZES, TICKET_SOURCES } from "@growth-os/shared";
 import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/(app)/board/actions";
 import { uploadTicketFile } from "@/lib/client/upload";
@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Avatar, Priority, TypeDot } from "./parts";
+import { Subtasks, TimeLog } from "./TaskParts";
 import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
 interface TicketModalProps {
@@ -23,6 +24,9 @@ interface TicketModalProps {
   people: Person[];
   brands: { id: string; name: string }[];
   projects: BoardProject[];
+  /** The tasks on screen: what a subtask can be made part of. */
+  tickets: BoardTicket[];
+  onOpen: (n: number) => void;
   meId: string;
   level: BoardLevel;
   onClose: () => void;
@@ -36,11 +40,11 @@ function When({ at }: { at: string }) {
   return <time dateTime={at}>{text}</time>;
 }
 
-export function TicketModal({ ticket, detail, people, brands, projects, meId, level, onClose, onMove }: TicketModalProps) {
+export function TicketModal({ ticket, detail, people, brands, projects, tickets, onOpen, meId, level, onClose, onMove }: TicketModalProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [tab, setTab] = useState<"comments" | "files" | "history">("comments");
+  const [tab, setTab] = useState<"comments" | "files" | "time" | "history">("comments");
   const [editing, setEditing] = useState<{ title: string; description: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [comment, setComment] = useState("");
@@ -52,6 +56,9 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
   useEffect(() => setFormat(ticket.format ?? ""), [ticket.format]);
   const [size, setSize] = useState(ticket.size ?? "");
   useEffect(() => setSize(ticket.size ?? ""), [ticket.size]);
+  const asEstimate = ticket.estimateMinutes ? formatDuration(ticket.estimateMinutes) : "";
+  const [estimate, setEstimate] = useState(asEstimate);
+  useEffect(() => setEstimate(asEstimate), [asEstimate]);
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -62,6 +69,20 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
   const canAdd = level !== "view";
   const decides = canChange && (manage || ticket.reviewerId === meId);
   const outcome = resolutionOf(ticket);
+  // Until the details arrive, what the list already holds.
+  const subtasks = detail?.subtasks ?? tickets.filter((t) => t.parentId === ticket.id);
+  const parent = detail?.parent ?? tickets.find((t) => t.id === ticket.parentId) ?? null;
+  const percent = taskPercent(ticket, subtasks);
+  const parents = tickets.filter((t) => t.parentId === null && t.id !== ticket.id);
+  const saveEstimate = () => {
+    if (estimate.trim() === asEstimate) return;
+    const minutes = estimate.trim() ? parseDuration(estimate) : null;
+    if (estimate.trim() && !minutes) {
+      setEstimate(asEstimate);
+      return notify("Write the estimate like 2h, 45m or 1h 30m.", "error");
+    }
+    change({ estimateMinutes: minutes });
+  };
   // "@" and what has been typed since, while it is still one word.
   const typing = /(?:^|\s)@([^\s@]*)$/.exec(comment)?.[1];
   const suggestions = typing === undefined ? [] : people.filter((p) => p.userId !== meId && p.name.toLowerCase().includes(typing.toLowerCase())).slice(0, 5);
@@ -116,6 +137,11 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
             <span className="flex items-center gap-1.5"><TypeDot type={ticket.type} />{TICKET_TYPES[ticket.type]}</span>
             <Priority value={ticket.priority} label />
           </p>
+          {ticket.parentId && parent && (
+            <button type="button" onClick={() => onOpen(parent.number)} className="block text-left text-xs font-semibold text-primary underline">
+              Part of {ticketKey(parent.number)} · {parent.title}
+            </button>
+          )}
           {ticket.rejectionNote && ticket.status !== "done" && (
             <p className="flex gap-2 rounded-xl border border-[var(--accent-orange)]/40 bg-[rgb(var(--accent-orange-rgb)/0.12)] px-3 py-2.5 text-sm text-[var(--accent-orange)]">
               <Undo2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
@@ -159,8 +185,10 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{ticket.description || "No details."}</p>
           )}
 
-          <div className="flex gap-1 border-b border-border/60 pb-2" role="tablist">
-            {([["comments", "Comments", detail?.comments.length], ["files", "Files", detail?.attachments.length], ["history", "History", 0]] as const).map(([id, name, count]) => (
+          {!ticket.parentId && <Subtasks ticket={ticket} subtasks={subtasks} people={people} canAdd={canAdd} onOpen={onOpen} />}
+
+          <div className="flex flex-wrap gap-1 border-b border-border/60 pb-2" role="tablist">
+            {([["comments", "Comments", detail?.comments.length], ["files", "Files", detail?.attachments.length], ["time", "Time", ticket.loggedMinutes ? formatDuration(ticket.loggedMinutes) : 0], ["history", "History", 0]] as const).map(([id, name, count]) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-3 py-1.5 text-xs font-medium ${tab === id ? "bg-[var(--fill-secondary)] text-foreground" : "text-muted-foreground"}`}>
                 {name}{count ? ` (${count})` : ""}
               </button>
@@ -218,6 +246,8 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
                 </form>
               )}
             </div>
+          ) : tab === "time" ? (
+            <TimeLog ticketId={ticket.id} entries={detail.time} people={people} meId={meId} canAdd={canAdd} manage={manage} />
           ) : tab === "files" ? (
             <div className="space-y-3">
               {detail.attachments.length === 0 && <p className="text-sm text-muted-foreground">No files or links yet.</p>}
@@ -320,9 +350,30 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
               />
             ) : ticket.dueDate ?? "None"}
           </Field>
+          <Field label="Done">
+            {ticket.status === "done" ? "100% (accepted)" : subtasks.length > 0 ? `${percent}% from its subtasks` : canChange ? (
+              <select aria-label="Done" className={small} value={ticket.progress} disabled={isPending} onChange={(e) => change({ progress: Number(e.target.value) })}>
+                {[...new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ticket.progress])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}%</option>)}
+              </select>
+            ) : `${ticket.progress}%`}
+          </Field>
+          <Field label="Estimate">
+            {canChange ? (
+              <input aria-label="Estimate" className={small} placeholder="e.g. 4h" value={estimate} onChange={(e) => setEstimate(e.target.value)} onBlur={saveEstimate} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+            ) : asEstimate || "Not said"}
+          </Field>
+          {canChange && subtasks.length === 0 && (parents.length > 0 || ticket.parentId) && (
+            <Field label="Part of">
+              <select aria-label="Part of" className={small} value={ticket.parentId ?? ""} disabled={isPending} onChange={(e) => change({ parentId: e.target.value || null })}>
+                <option value="">Nothing, a task of its own</option>
+                {ticket.parentId && !parents.some((t) => t.id === ticket.parentId) && <option value={ticket.parentId}>{parent ? `${ticketKey(parent.number)} · ${parent.title}` : "Another task"}</option>}
+                {parents.map((t) => <option key={t.id} value={t.id}>{ticketKey(t.number)} · {t.title}</option>)}
+              </select>
+            </Field>
+          )}
           {projects.length > 0 && (
             <Field label="Project">
-              {canChange ? (
+              {canChange && !ticket.parentId ? (
                 <select aria-label="Project" className={small} value={ticket.projectId ?? ""} disabled={isPending} onChange={(e) => change({ projectId: e.target.value || null })}>
                   <option value="">No project</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -352,7 +403,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
           </Field>
           {brands.length > 1 && (
             <Field label="Brand">
-              {canChange ? (
+              {canChange && !ticket.parentId ? (
                 <select aria-label="Brand" className={small} value={ticket.brandId ?? ""} disabled={isPending} onChange={(e) => change({ brandId: e.target.value || null })}>
                   <option value="">No particular brand</option>
                   {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -366,7 +417,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, meId, le
       <ConfirmDialog
         open={deleting}
         title={`Delete ${ticketKey(ticket.number)}?`}
-        message="Its comments, files and history go with it. This cannot be undone."
+        message={`Its comments, files, time and history go with it. This cannot be undone.${subtasks.length ? " Its subtasks stay on the Board as tasks of their own." : ""}`}
         confirmLabel="Delete for good"
         destructive
         busy={isPending}

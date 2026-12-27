@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, createTicketSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
+import { AppError, createTicketSchema, logTimeSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
 import type { Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 
@@ -46,6 +46,8 @@ export const createTicketAction = withOrgAction({ feature: FEATURE, level: "edit
     p_format: i.format ?? null,
     p_size: i.size ?? null,
     p_source: i.source ?? null,
+    p_parent: i.parentId ?? null,
+    p_estimate: i.estimateMinutes ?? null,
   });
   if (error) throw dbFailure(ctx, "create task failed", error);
   // The task exists now: a reference link that cannot be added is reported, never swallowed.
@@ -68,7 +70,7 @@ export const updateTicketAction = withOrgAction(
     await assertHere(ctx, i.ticketId);
     const c = changes.data;
     const columns: Record<string, Json> = {};
-    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id", projectId: "project_id", format: "format", size: "size", source: "source" } as const;
+    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id", projectId: "project_id", format: "format", size: "size", source: "source", parentId: "parent_id", estimateMinutes: "estimate_minutes", progress: "progress" } as const;
     for (const [key, column] of Object.entries(names)) if (key in c) columns[column] = c[key as keyof typeof c] ?? null;
     const { error } = await ctx.supabase.rpc("board_update_ticket", { p_ticket: i.ticketId, p_changes: columns });
     if (error) throw dbFailure(ctx, "update task failed", error);
@@ -87,6 +89,21 @@ export const deleteTicketAction = withOrgAction({ feature: FEATURE, level: "full
   await assertHere(ctx, i.ticketId);
   const { error } = await ctx.supabase.rpc("board_delete_ticket", { p_ticket: i.ticketId });
   if (error) throw dbFailure(ctx, "delete task failed", error);
+  return done();
+});
+
+export const logTimeAction = withOrgAction({ feature: FEATURE, level: "edit", input: logTimeSchema }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("board_log_time", { p_ticket: i.ticketId, p_minutes: i.minutes, p_day: i.day, p_note: i.note });
+  if (error) throw dbFailure(ctx, "log time failed", error);
+  return done();
+});
+
+export const removeTimeAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ entryId: uuid }).strict() }, async (ctx, i) => {
+  const { data } = await ctx.supabase.from("ticket_time").select("id").eq("id", i.entryId).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That time entry was not found.", 404);
+  const { error } = await ctx.supabase.rpc("board_delete_time", { p_entry: i.entryId });
+  if (error) throw dbFailure(ctx, "remove time failed", error);
   return done();
 });
 

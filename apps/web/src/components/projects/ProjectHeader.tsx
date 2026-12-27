@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
-import { PROJECT_STATUSES, projectProgress, type BoardTicket } from "@growth-os/shared";
+import { PROJECT_STATUSES, formatDuration, projectProgress, type BoardTicket } from "@growth-os/shared";
 import type { Project } from "@growth-os/db";
 import { deleteProjectAction } from "@/app/(app)/projects/actions";
 import { Badge } from "@/components/ui/Badge";
@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
-import { localToday, shortDate } from "@/components/board/BoardView";
+import { localToday, shortDate } from "@/components/board/dates";
 import { ProjectForm, type ProjectChoices } from "./ProjectForm";
 import { STATUS_TONE } from "./ProjectsView";
 import { Progress } from "./Progress";
@@ -86,6 +86,12 @@ export function ProjectHeader({ project, tasks, canManage, ...choices }: Props) 
             {progress.percent}% <span className="text-xs font-normal text-muted-foreground">done</span>
           </p>
           <Progress percent={progress.percent} label="Project progress" />
+          {(progress.estimateMinutes > 0 || progress.loggedMinutes > 0) && (
+            <p className="text-xs text-muted-foreground">
+              {formatDuration(progress.loggedMinutes)} logged
+              {progress.estimateMinutes > 0 && ` of ${formatDuration(progress.estimateMinutes)} estimated`}
+            </p>
+          )}
           <dl className="grid grid-cols-4 gap-2 text-center">
             {counts.map((c) => (
               <div key={c.label} className="panel !p-2">

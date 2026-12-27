@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { localToday } from "@/components/board/BoardView";
+import { localToday } from "@/components/board/dates";
 import { Avatar } from "@/components/board/parts";
 import { ProjectForm, type ProjectChoices } from "./ProjectForm";
 import { Progress } from "./Progress";
@@ -19,7 +19,7 @@ export const STATUS_TONE = { active: "green", on_hold: "orange", done: "blue", a
 
 interface Props extends ProjectChoices {
   projects: Project[];
-  tasks: { projectId: string; status: BoardTicket["status"]; dueDate: string | null }[];
+  tasks: (Pick<BoardTicket, "id" | "parentId" | "status" | "dueDate" | "progress" | "estimateMinutes" | "loggedMinutes"> & { projectId: string })[];
   activeBrandId: string | null;
   canManage: boolean;
 }

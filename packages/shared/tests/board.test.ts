@@ -30,6 +30,7 @@ const one: BoardTicket = {
   id: "1", number: 1, title: "Design the launch poster", description: "for Diwali", type: "design", priority: "high", status: "in_progress",
   position: 1000, brandId: null, reporterId: "r", assigneeId: "me", reviewerId: null, dueDate: "2026-12-28", rejectionNote: null,
   createdAt: "2026-12-24T10:00:00.000Z", updatedAt: "2026-12-24T10:00:00.000Z",
+  projectId: null, format: null, size: null, source: null, parentId: null, estimateMinutes: null, loggedMinutes: 0, progress: 0,
 };
 const two: BoardTicket = { ...one, id: "2", number: 2, title: "Write captions", description: "", type: "copy", priority: "low", assigneeId: null, reporterId: "me", dueDate: null, createdAt: "2026-11-01T10:00:00.000Z" };
 const now = new Date("2026-12-25T12:00:00.000Z");
@@ -37,11 +38,15 @@ const ids = (f: Partial<typeof BOARD_FILTERS_EMPTY>) => filterTickets([one, two]
 assert.deepEqual(ids({}), ["1", "2"]);
 assert.deepEqual(ids({ search: "diwali" }), ["1"]);
 assert.deepEqual(ids({ search: "t-2" }), ["2"]);
-assert.deepEqual(ids({ assigneeId: "me" }), ["1"]);
-assert.deepEqual(ids({ assigneeId: "none" }), ["2"]);
-assert.deepEqual(ids({ reporterId: "me" }), ["2"]);
-assert.deepEqual(ids({ priority: "low" }), ["2"]);
-assert.deepEqual(ids({ type: "design" }), ["1"]);
+assert.deepEqual(ids({ assigneeIds: ["me"] }), ["1"]);
+assert.deepEqual(ids({ assigneeIds: ["none"] }), ["2"]);
+assert.deepEqual(ids({ assigneeIds: ["me", "none"] }), ["1", "2"], "several of one kind widen");
+assert.deepEqual(ids({ reporterIds: ["me"] }), ["2"]);
+assert.deepEqual(ids({ priorities: ["low"] }), ["2"]);
+assert.deepEqual(ids({ priorities: ["low", "high"] }), ["1", "2"]);
+assert.deepEqual(ids({ types: ["design"] }), ["1"]);
+assert.deepEqual(ids({ statuses: ["done"] }), []);
+assert.deepEqual(ids({ statuses: ["in_progress"], types: ["copy"] }), ["2"], "different kinds narrow");
 assert.deepEqual(ids({ range: "7" }), ["1"]);
 assert.deepEqual(ids({ range: "30", dateField: "due" }), ["1"], "a task with no due date is left out when filtering by due date");
 assert.deepEqual(ids({ range: "custom", from: "2026-11-01", to: "2026-11-30" }), ["2"]);

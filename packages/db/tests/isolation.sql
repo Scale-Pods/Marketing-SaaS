@@ -459,6 +459,9 @@ insert into public.tickets (org_id, number, title, position)
 insert into public.ticket_comments (org_id, ticket_id, body) select t.org_id, t.id, 'secret comment' from public.tickets t;
 insert into public.ticket_activity (org_id, ticket_id, action) select t.org_id, t.id, 'created' from public.tickets t;
 insert into public.ticket_attachments (org_id, ticket_id, link_url, name) select t.org_id, t.id, 'https://example.com/secret', 'secret link' from public.tickets t;
+insert into public.ticket_time (org_id, ticket_id, minutes, day, note) select t.org_id, t.id, 30, current_date, 'secret note' from public.tickets t;
+insert into public.tickets (org_id, number, title, position, parent_id)
+  select t.org_id, 900, 'secret subtask', 2000, t.id from public.tickets t;
 
 -- Analytics insights fixtures
 insert into public.analytics_insights (org_id, brand_id, posts_analyzed, period_from, period_to, content)
@@ -4238,7 +4241,7 @@ begin
   delete from public.notifications where org_id = v_a;
 
   foreach f in array array[
-    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date,uuid,text,text,text)', 'public.board_update_ticket(uuid,jsonb)',
+    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date,uuid,text,text,text,uuid,integer)', 'public.board_update_ticket(uuid,jsonb)',
     'public.board_move_ticket(uuid,text,double precision,text)', 'public.board_delete_ticket(uuid)', 'public.board_add_comment(uuid,text,uuid[])',
     'public.board_add_attachment(uuid,text,text,text)', 'public.board_remove_attachment(uuid)', 'public.board_people(uuid)'
   ] loop
@@ -5459,6 +5462,134 @@ begin
 
   foreach f in array array['public.save_project(uuid,uuid,uuid,text,text,text,text,uuid,uuid,date,date)', 'public.delete_project(uuid,uuid)'] loop
     perform isolation_test.record('projects', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
+  end loop;
+end;
+$$;
+
+-- Subtasks, estimates, time logged and how far along (org F and its people, from the projects rules above) ------------
+do $$
+declare
+  v_f uuid; v_brand uuid; v_brand2 uuid; v_brand3 uuid; v_owner uuid; v_editor uuid; v_viewer uuid; v_p uuid; v_p3 uuid;
+  v_main uuid; v_sub uuid; v_other uuid; v_entry uuid; v_owner_entry uuid; v_a_task uuid; res record; f text;
+  v_new text := 'select public.board_create_ticket(%L, %L, '''', ''task'', ''medium'', ''backlog'', %L, null, null, null, %L, null, null, null, %L, %L)';
+  v_change text := 'select public.board_update_ticket(%L, %L::jsonb)';
+  v_log text := 'select public.board_log_time(%L, %L, %L, %L)';
+begin
+  v_owner := isolation_test.id('j_owner'); v_editor := isolation_test.id('j_editor'); v_viewer := isolation_test.id('j_viewer');
+  select id into v_f from public.organizations where slug = 'iso-org-f';
+  select id into v_brand from public.brands where org_id = v_f and name <> 'Second brand' limit 1;
+  select id into v_brand2 from public.brands where org_id = v_f and name = 'Second brand';
+  update public.feature_access set level = 'view' where org_id = v_f and user_id = v_viewer and feature = 'board';
+  select id into v_a_task from public.tickets where org_id = isolation_test.id('org_a') and number = 1;
+  insert into public.projects (org_id, brand_id, name) values (v_f, v_brand, 'Parts') returning id into v_p;
+  select * into res from isolation_test.try('j_owner', format(v_new, v_f, 'Main', v_brand, v_p, null, 120));
+  select id into v_main from public.tickets where org_id = v_f and title = 'Main' and estimate_minutes = 120;
+  perform isolation_test.record('parts', 'board_create_ticket', 'j_owner', 'positive control: a task with an estimate', res.state is null and v_main is not null, res.msg);
+
+  -- subtasks
+  select * into res from isolation_test.try('j_editor', format(v_new, v_f, 'Piece', v_brand2, null, v_main, null));
+  select id into v_sub from public.tickets where org_id = v_f and title = 'Piece';
+  perform isolation_test.record('parts', 'board_create_ticket', 'j_editor', 'a subtask takes its parent''s brand and project', res.state is null
+    and exists (select 1 from public.tickets where id = v_sub and parent_id = v_main and brand_id = v_brand and project_id = v_p), res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_new, v_f, 'Deeper', null, null, v_sub, null));
+  perform isolation_test.record('parts', 'board_create_ticket', 'j_owner', 'no subtask of a subtask', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format(v_new, v_f, 'Under theirs', null, null, v_a_task, null));
+  perform isolation_test.record('parts', 'board_create_ticket', 'j_owner', 'not under another workspace''s task', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format(v_new, v_f, 'Loose', v_brand, null, null, null));
+  select id into v_other from public.tickets where org_id = v_f and title = 'Loose';
+  foreach f in array array[
+    format(v_change, v_main, jsonb_build_object('parent_id', v_other)),
+    format(v_change, v_other, jsonb_build_object('parent_id', v_other)),
+    format(v_change, v_other, jsonb_build_object('parent_id', v_sub)),
+    format(v_change, v_other, jsonb_build_object('parent_id', v_a_task)),
+    format(v_change, v_sub, jsonb_build_object('brand_id', v_brand2)),
+    format(v_change, v_sub, jsonb_build_object('project_id', null))
+  ] loop
+    select * into res from isolation_test.try('j_owner', f);
+    perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'refuses a loop, a second level, another workspace, and moving a subtask away from its parent', res.state = '22023', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('j_owner', format(v_change, v_other, jsonb_build_object('parent_id', v_main)));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'an existing task can become a subtask', res.state is null
+    and exists (select 1 from public.tickets where id = v_other and parent_id = v_main and project_id = v_p and brand_id = v_brand), res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_change, v_other, jsonb_build_object('parent_id', null)));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'and stand on its own again', res.state is null
+    and exists (select 1 from public.tickets where id = v_other and parent_id is null and project_id = v_p), res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_change, v_main, jsonb_build_object('brand_id', v_brand2)));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'moving the parent''s brand takes its subtasks', res.state is null
+    and exists (select 1 from public.tickets where id = v_sub and brand_id = v_brand2 and project_id is null and parent_id = v_main), res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_change, v_main, jsonb_build_object('project_id', v_p)));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'so does moving it into a project', res.state is null
+    and exists (select 1 from public.tickets where id = v_sub and brand_id = v_brand and project_id = v_p), res.msg);
+  select * into res from isolation_test.try('j_owner', format('select public.save_project(%L, %L, %L, ''Parts'', '''', '''', ''active'', null, null, null, null)', v_f, v_p, v_brand2));
+  perform isolation_test.record('parts', 'save_project', 'j_owner', 'a project''s new brand reaches tasks and subtasks', res.state is null
+    and (select count(*) from public.tickets where id in (v_main, v_sub) and brand_id = v_brand2 and project_id = v_p) = 2, res.msg);
+
+  -- a deleted brand does not empty its projects
+  insert into public.brands (org_id, name) values (v_f, 'Passing brand') returning id into v_brand3;
+  select * into res from isolation_test.try('j_owner', format('select public.save_project(%L, %L, %L, ''Parts'', '''', '''', ''active'', null, null, null, null)', v_f, v_p, v_brand3));
+  delete from public.brands where id = v_brand3;
+  perform isolation_test.record('parts', 'brands', 'postgres', 'deleting a brand leaves its tasks in their project',
+    (select count(*) from public.tickets where id in (v_main, v_sub) and brand_id is null and project_id = v_p) = 2);
+
+  -- estimate and how far along
+  select * into res from isolation_test.try('j_owner', format(v_change, v_main, '{"estimate_minutes": 90, "progress": 40}'));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'sets the estimate and how far along', res.state is null
+    and exists (select 1 from public.tickets where id = v_main and estimate_minutes = 90 and progress = 40), res.msg);
+  foreach f in array array['{"progress": 101}', '{"progress": -1}', '{"estimate_minutes": 0}', '{"estimate_minutes": 60001}'] loop
+    select * into res from isolation_test.try('j_owner', format(v_change, v_main, f));
+    perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'refuses ' || f, res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_editor', format(v_change, v_main, '{"progress": 90}'));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_editor', 'not on someone else''s task', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format(v_change, v_main, '{"logged_minutes": 5}'));
+  perform isolation_test.record('parts', 'board_update_ticket', 'j_owner', 'the total cannot be typed in', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+
+  -- time
+  select * into res from isolation_test.try('j_editor', format(v_log, v_main, 90, current_date, 'first cut'));
+  select id into v_entry from public.ticket_time where ticket_id = v_main and user_id = v_editor and minutes = 90;
+  perform isolation_test.record('parts', 'board_log_time', 'j_editor', 'an editor logs their own time', res.state is null and v_entry is not null
+    and (select logged_minutes from public.tickets where id = v_main) = 90, res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_log, v_main, 30, current_date, ''));
+  select id into v_owner_entry from public.ticket_time where ticket_id = v_main and user_id = v_owner;
+  perform isolation_test.record('parts', 'board_log_time', 'j_owner', 'times add up', res.state is null and (select logged_minutes from public.tickets where id = v_main) = 120, res.msg);
+  foreach f in array array['j_viewer', 'b_owner', 'anon'] loop
+    select * into res from isolation_test.try(f, format(v_log, v_main, 10, current_date, ''));
+    perform isolation_test.record('parts', 'board_log_time', f, 'cannot log time', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  foreach f in array array[
+    format(v_log, v_main, 0, current_date, ''), format(v_log, v_main, 1441, current_date, ''), format(v_log, v_main, 10, current_date + 5, '')
+  ] loop
+    select * into res from isolation_test.try('j_owner', f);
+    perform isolation_test.record('parts', 'board_log_time', 'j_owner', 'refuses nothing, more than a day, and the future', res.state = '22023', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  foreach f in array array[
+    format('insert into public.ticket_time (org_id, ticket_id, minutes, day) values (%L, %L, 5, current_date)', v_f, v_main),
+    format('update public.ticket_time set minutes = 1 where org_id = %L', v_f),
+    format('delete from public.ticket_time where org_id = %L', v_f)
+  ] loop
+    select * into res from isolation_test.try('j_owner', f);
+    perform isolation_test.record('parts', 'ticket_time', 'j_owner', 'no direct writes: ' || left(f, 20), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  perform isolation_test.record('parts', 'ticket_time', 'j_viewer', 'board view can read the entries',
+    isolation_test.count_as('j_viewer', format('select count(*) from public.ticket_time where org_id = %L', v_f)) = 2);
+  perform isolation_test.record('parts', 'ticket_time', 'b_owner', 'another workspace reads none',
+    isolation_test.count_as('b_owner', format('select count(*) from public.ticket_time where org_id = %L', v_f)) = 0);
+  foreach f in array array['j_editor', 'b_owner', 'j_viewer'] loop
+    select * into res from isolation_test.try(f, format('select public.board_delete_time(%L)', v_owner_entry));
+    perform isolation_test.record('parts', 'board_delete_time', f, 'cannot remove someone else''s time', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_editor', format('select public.board_delete_time(%L)', v_entry));
+  perform isolation_test.record('parts', 'board_delete_time', 'j_editor', 'removes their own, and the total drops', res.state is null
+    and (select logged_minutes from public.tickets where id = v_main) = 30, res.msg);
+
+  -- deleting the parent keeps the subtasks
+  select * into res from isolation_test.try('j_owner', format('select public.board_delete_ticket(%L)', v_main));
+  perform isolation_test.record('parts', 'board_delete_ticket', 'j_owner', 'its subtasks stay as tasks, its time goes', res.state is null
+    and exists (select 1 from public.tickets where id = v_sub and parent_id is null)
+    and not exists (select 1 from public.ticket_time where ticket_id = v_main), res.msg);
+
+  foreach f in array array['public.board_log_time(uuid,integer,date,text)', 'public.board_delete_time(uuid)'] loop
+    perform isolation_test.record('parts', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
   end loop;
 end;
 $$;

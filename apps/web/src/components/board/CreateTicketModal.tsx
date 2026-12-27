@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { TICKET_FORMATS, TICKET_PRIORITIES, TICKET_SIZES, TICKET_SOURCES, TICKET_STATUSES, TICKET_TYPES, type TicketPriority, type TicketSource, type TicketStatus, type TicketType } from "@growth-os/shared";
+import { TICKET_FORMATS, TICKET_PRIORITIES, TICKET_SIZES, TICKET_SOURCES, TICKET_STATUSES, TICKET_TYPES, parseDuration, type TicketPriority, type TicketSource, type TicketStatus, type TicketType } from "@growth-os/shared";
 import { createTicketAction } from "@/app/(app)/board/actions";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -39,6 +39,7 @@ export function CreateTicketModal({ people, brands, projects, projectId: fromPag
   const [size, setSize] = useState("");
   const [source, setSource] = useState<TicketSource | "">("");
   const [links, setLinks] = useState("");
+  const [estimate, setEstimate] = useState("");
   const { notify } = useToast();
   // Brand and project are asked separately; a project is always for one brand.
   const forBrand = projects.filter((p) => (p.status === "active" || p.status === "on_hold" || p.id === fromPage) && (!brandId || p.brandId === brandId || p.brandId === null));
@@ -54,10 +55,12 @@ export function CreateTicketModal({ people, brands, projects, projectId: fromPag
       const refs = links.split(/\s+/).filter(Boolean);
       // Said here in plain words; the server checks the same rule again.
       if (refs.some((l) => !l.startsWith("https://"))) return setError("A link has to start with https://.");
+      const minutes = estimate.trim() ? parseDuration(estimate) : null;
+      if (estimate.trim() && !minutes) return setError("Write the estimate like 2h, 45m or 1h 30m.");
       const res = await createTicketAction({
         title, description, type, priority, status, brandId: brandId || null, assigneeId: assigneeId || null, reviewerId: reviewerId || null, dueDate: dueDate || null,
         projectId: projectId || null, format: format.trim() || null, size: size.trim() || null, source: source || null,
-        links: refs,
+        links: refs, estimateMinutes: minutes,
       });
       if (res.ok) {
         if (res.data.problem) notify(`Task created, but a link was not added: ${res.data.problem}`, "error");
@@ -145,7 +148,11 @@ export function CreateTicketModal({ people, brands, projects, projectId: fromPag
 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-xs font-semibold text-foreground">The brief (optional)</legend>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className={field}>
+              <span className="label">Estimate</span>
+              <input className={input} maxLength={20} value={estimate} onChange={(e) => setEstimate(e.target.value)} placeholder="e.g. 4h" />
+            </label>
             <label className={field}>
               <span className="label">Format</span>
               <input className={input} list="task-formats" maxLength={40} value={format} onChange={(e) => setFormat(e.target.value)} placeholder="e.g. Carousel" />
