@@ -8,6 +8,14 @@ export interface Person {
   level: number;
 }
 
+/** A project a task can sit in. */
+export interface BoardProject {
+  id: string;
+  name: string;
+  brandId: string | null;
+  status: string;
+}
+
 export type BoardLevel = "view" | "edit" | "full";
 
 export interface TicketDetail {

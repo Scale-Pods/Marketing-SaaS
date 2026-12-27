@@ -26,6 +26,7 @@ async function assertHere(ctx: OrgContext, ticketId: string) {
 
 const done = () => {
   revalidatePath("/board");
+  revalidatePath("/projects", "layout");
   return {};
 };
 
@@ -41,11 +42,21 @@ export const createTicketAction = withOrgAction({ feature: FEATURE, level: "edit
     p_assignee: i.assigneeId,
     p_reviewer: i.reviewerId,
     p_due: i.dueDate,
+    p_project: i.projectId ?? null,
+    p_format: i.format ?? null,
+    p_size: i.size ?? null,
+    p_source: i.source ?? null,
   });
   if (error) throw dbFailure(ctx, "create task failed", error);
+  // The task exists now: a reference link that cannot be added is reported, never swallowed.
+  let problem: string | null = null;
+  for (const link of i.links ?? []) {
+    const added = await ctx.supabase.rpc("board_add_attachment", { p_ticket: id, p_name: link.replace(/^https:\/\//, "").slice(0, 200), p_path: null, p_link: link });
+    if (added.error) problem = dbFailure(ctx, "reference link failed", added.error).message;
+  }
   const { data } = await ctx.supabase.from("tickets").select("number").eq("id", id).eq("org_id", ctx.orgId).single();
   done();
-  return { number: data?.number ?? null };
+  return { number: data?.number ?? null, problem };
 });
 
 export const updateTicketAction = withOrgAction(
@@ -57,7 +68,7 @@ export const updateTicketAction = withOrgAction(
     await assertHere(ctx, i.ticketId);
     const c = changes.data;
     const columns: Record<string, Json> = {};
-    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id" } as const;
+    const names = { title: "title", description: "description", type: "type", priority: "priority", dueDate: "due_date", brandId: "brand_id", assigneeId: "assignee_id", reviewerId: "reviewer_id", reporterId: "reporter_id", projectId: "project_id", format: "format", size: "size", source: "source" } as const;
     for (const [key, column] of Object.entries(names)) if (key in c) columns[column] = c[key as keyof typeof c] ?? null;
     const { error } = await ctx.supabase.rpc("board_update_ticket", { p_ticket: i.ticketId, p_changes: columns });
     if (error) throw dbFailure(ctx, "update task failed", error);

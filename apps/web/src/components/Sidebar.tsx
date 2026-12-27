@@ -18,6 +18,7 @@ import {
   Send,
   Newspaper,
   KanbanSquare,
+  FolderKanban,
   BarChart3,
   BrainCircuit,
   Settings,
@@ -88,6 +89,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
   {
     header: "Team",
     items: [
+      { key: "projects", label: "Projects", href: "/projects", icon: FolderKanban },
       { key: "board", label: "Board", href: "/board", icon: KanbanSquare },
     ],
   },

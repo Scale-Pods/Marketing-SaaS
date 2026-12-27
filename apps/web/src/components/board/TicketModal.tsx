@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Link2, Paperclip, Pencil, Send, Trash2, Undo2 } from "lucide-react";
 import {
   TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, extractMentions, resolutionOf, splitMentions, ticketActivityText, ticketKey,
-  type BoardTicket, type TicketStatus,
-} from "@growth-os/shared";
+  type BoardTicket, type TicketStatus, TICKET_FORMATS, TICKET_SIZES, TICKET_SOURCES } from "@growth-os/shared";
 import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/(app)/board/actions";
 import { uploadTicketFile } from "@/lib/client/upload";
 import { Badge } from "@/components/ui/Badge";
@@ -15,7 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Avatar, Priority, TypeDot } from "./parts";
-import type { BoardLevel, Person, TicketDetail } from "./types";
+import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
 interface TicketModalProps {
   ticket: BoardTicket;
@@ -23,6 +22,7 @@ interface TicketModalProps {
   detail: TicketDetail | null;
   people: Person[];
   brands: { id: string; name: string }[];
+  projects: BoardProject[];
   meId: string;
   level: BoardLevel;
   onClose: () => void;
@@ -36,7 +36,7 @@ function When({ at }: { at: string }) {
   return <time dateTime={at}>{text}</time>;
 }
 
-export function TicketModal({ ticket, detail, people, brands, meId, level, onClose, onMove }: TicketModalProps) {
+export function TicketModal({ ticket, detail, people, brands, projects, meId, level, onClose, onMove }: TicketModalProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -48,6 +48,10 @@ export function TicketModal({ ticket, detail, people, brands, meId, level, onClo
   const [uploading, setUploading] = useState(false);
   const [due, setDue] = useState(ticket.dueDate ?? "");
   useEffect(() => setDue(ticket.dueDate ?? ""), [ticket.dueDate]);
+  const [format, setFormat] = useState(ticket.format ?? "");
+  useEffect(() => setFormat(ticket.format ?? ""), [ticket.format]);
+  const [size, setSize] = useState(ticket.size ?? "");
+  useEffect(() => setSize(ticket.size ?? ""), [ticket.size]);
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -315,6 +319,36 @@ export function TicketModal({ ticket, detail, people, brands, meId, level, onClo
                 onBlur={() => due !== (ticket.dueDate ?? "") && (!due || due >= "2000-01-01") && change({ dueDate: due || null })}
               />
             ) : ticket.dueDate ?? "None"}
+          </Field>
+          {projects.length > 0 && (
+            <Field label="Project">
+              {canChange ? (
+                <select aria-label="Project" className={small} value={ticket.projectId ?? ""} disabled={isPending} onChange={(e) => change({ projectId: e.target.value || null })}>
+                  <option value="">No project</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              ) : projects.find((p) => p.id === ticket.projectId)?.name ?? "No project"}
+            </Field>
+          )}
+          <Field label="Format">
+            {canChange ? (
+              <input aria-label="Format" className={small} list="edit-formats" maxLength={40} value={format} onChange={(e) => setFormat(e.target.value)} onBlur={() => format.trim() !== (ticket.format ?? "") && change({ format: format.trim() || null })} />
+            ) : ticket.format ?? "Not said"}
+            <datalist id="edit-formats">{TICKET_FORMATS.map((f) => <option key={f} value={f} />)}</datalist>
+          </Field>
+          <Field label="Size">
+            {canChange ? (
+              <input aria-label="Size" className={small} list="edit-sizes" maxLength={40} value={size} onChange={(e) => setSize(e.target.value)} onBlur={() => size.trim() !== (ticket.size ?? "") && change({ size: size.trim() || null })} />
+            ) : ticket.size ?? "Not said"}
+            <datalist id="edit-sizes">{TICKET_SIZES.map((s) => <option key={s} value={s} />)}</datalist>
+          </Field>
+          <Field label="Came from">
+            {canChange ? (
+              <select aria-label="Came from" className={small} value={ticket.source ?? ""} disabled={isPending} onChange={(e) => change({ source: e.target.value || null })}>
+                <option value="">Not said</option>
+                {Object.entries(TICKET_SOURCES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            ) : ticket.source ? TICKET_SOURCES[ticket.source as keyof typeof TICKET_SOURCES] : "Not said"}
           </Field>
           {brands.length > 1 && (
             <Field label="Brand">

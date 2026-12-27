@@ -54,6 +54,7 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   // key_hash lets a website read its posts; secret_id points at a stored password.
   { table: "blog_sites", omit: ["key_hash", "secret_id"] },
   { table: "blog_publications" },
+  { table: "projects" },
   { table: "tickets" },
   { table: "ticket_comments" },
   { table: "ticket_activity" },

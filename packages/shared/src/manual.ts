@@ -24,6 +24,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   calendar: { feature: "calendar" },
   publishing: { feature: "publishing" },
   blog: { feature: "blog" },
+  projects: { feature: "board" },
   board: { feature: "board" },
   analytics: { feature: "analytics" },
   leads: { feature: "leads" },
@@ -263,6 +264,19 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
     section: "Team",
     blurb: "Hand work out, and check it when it comes back.",
     entries: [
+      {
+        id: "projects",
+        label: "Projects",
+        href: "/projects",
+        what: "Each piece of work with its brief, its tasks and how far along it is.",
+        steps: [
+          "Press “New project”: name it, choose the brand, and write the brief and goals. Add a lead, a team and dates if you like.",
+          "Open a project to see its progress and its own board. “New task” there adds the task to the project.",
+          "A task can also carry a format, a size, where the request came from and reference links.",
+          "Use “Change” to edit the project or mark it done. “Delete” removes the project and keeps its tasks.",
+        ],
+        tip: "Making and changing projects needs Full access to Board. Anyone who can see the Board can see them.",
+      },
       {
         id: "board",
         label: "Board",

@@ -15,13 +15,16 @@ import { Avatar, Priority, TypeDot } from "./parts";
 import { CreateTicketModal } from "./CreateTicketModal";
 import { SendBackModal } from "./SendBackModal";
 import { TicketModal } from "./TicketModal";
-import type { BoardLevel, Person, TicketDetail } from "./types";
+import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
 interface BoardViewProps {
   tickets: BoardTicket[];
   people: Person[];
   brands: { id: string; name: string }[];
   teams: { id: string; name: string; memberIds: string[] }[];
+  projects: BoardProject[];
+  /** Set on a project's own page: its tasks only, and new ones go into it. */
+  projectId?: string;
   activeBrandId: string | null;
   meId: string;
   level: BoardLevel;
@@ -40,7 +43,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 export const localToday = () => new Date().toLocaleDateString("en-CA");
 
-export function BoardView({ tickets, people, brands, teams, activeBrandId, meId, level, detail, missing, full }: BoardViewProps) {
+export function BoardView({ tickets, people, brands, teams, projects, projectId, activeBrandId, meId, level, detail, missing, full }: BoardViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [, startTransition] = useTransition();
@@ -74,12 +77,13 @@ export function BoardView({ tickets, people, brands, teams, activeBrandId, meId,
   };
 
   const wanted = Number(useSearchParams().get("ticket")) || null;
-  const open = (n: number) => router.push(`/board?ticket=${n}`, { scroll: false });
-  const close = () => router.push("/board", { scroll: false });
+  const base = projectId ? `/projects/${projectId}` : "/board";
+  const open = (n: number) => router.push(`${base}?ticket=${n}`, { scroll: false });
+  const close = () => router.push(base, { scroll: false });
   useEffect(() => {
     if (!missing) return;
     notify("That task is not here. It may have been deleted.", "error");
-    router.replace("/board", { scroll: false });
+    router.replace(base, { scroll: false });
   }, [missing]);
 
   const person = (id: string | null) => people.find((p) => p.userId === id);
@@ -173,6 +177,13 @@ export function BoardView({ tickets, people, brands, teams, activeBrandId, meId,
           <option value="">Any reporter</option>
           {people.map((p) => <option key={p.userId} value={p.userId}>{p.name}</option>)}
         </select>
+        {!projectId && projects.length > 0 && (
+          <select aria-label="Project" className={select} value={filters.projectId} onChange={(e) => set("projectId", e.target.value)}>
+            <option value="">Any project</option>
+            <option value="none">No project</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
         {teams.length > 0 && (
           <select aria-label="Team" className={select} value={teamId} onChange={(e) => setTeamId(e.target.value)}>
             <option value="">Any team</option>
@@ -300,6 +311,8 @@ export function BoardView({ tickets, people, brands, teams, activeBrandId, meId,
         <CreateTicketModal
           people={workers}
           brands={brands}
+          projects={projects}
+          projectId={projectId}
           activeBrandId={activeBrandId}
           meId={meId}
           canAssignOthers={level === "full"}
@@ -318,6 +331,7 @@ export function BoardView({ tickets, people, brands, teams, activeBrandId, meId,
           detail={detail?.ticket.id === selected.id ? detail : null}
           people={people}
           brands={brands}
+          projects={projects}
           meId={meId}
           level={level}
           onClose={close}

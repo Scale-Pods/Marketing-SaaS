@@ -20,6 +20,14 @@ export const ticketStatusName = (id: string) => TICKET_STATUSES.find((s) => s.id
 export const TICKET_TYPES = { task: "Task", design: "Design", copy: "Copy", video: "Video", blog: "Blog", bug: "Bug" } as const;
 export type TicketType = keyof typeof TICKET_TYPES;
 
+/** Where a request came from. The values are the ones the database accepts. */
+export const TICKET_SOURCES = { app: "Here in the app", whatsapp: "WhatsApp", email: "Email", call: "Phone call", meeting: "Meeting", other: "Somewhere else" } as const;
+export type TicketSource = keyof typeof TICKET_SOURCES;
+
+/** Suggestions only: any short text is accepted. */
+export const TICKET_FORMATS = ["Post", "Carousel", "Story", "Reel", "Video", "Banner", "Blog", "Email"] as const;
+export const TICKET_SIZES = ["1080x1080", "1080x1350", "1080x1920", "1200x628", "1920x1080"] as const;
+
 /** Most urgent first. */
 export const TICKET_PRIORITIES = { highest: "Highest", high: "High", medium: "Medium", low: "Low", lowest: "Lowest" } as const;
 export type TicketPriority = keyof typeof TICKET_PRIORITIES;
@@ -41,6 +49,11 @@ export interface BoardTicket {
   reviewerId: string | null;
   dueDate: string | null;
   rejectionNote: string | null;
+  projectId: string | null;
+  /** The brief: what is being made, at what size, and where the request came from. */
+  format: string | null;
+  size: string | null;
+  source: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -76,12 +89,14 @@ export interface BoardFilters {
   reporterId: string;
   priority: TicketPriority | "";
   type: TicketType | "";
+  /** A project, "none" for tasks outside one, or empty for all. */
+  projectId: string;
   dateField: "created" | "due";
   range: "all" | "7" | "30" | "custom";
   from: string;
   to: string;
 }
-export const BOARD_FILTERS_EMPTY: BoardFilters = { search: "", assigneeId: "", reporterId: "", priority: "", type: "", dateField: "created", range: "all", from: "", to: "" };
+export const BOARD_FILTERS_EMPTY: BoardFilters = { search: "", assigneeId: "", reporterId: "", priority: "", type: "", projectId: "", dateField: "created", range: "all", from: "", to: "" };
 
 export function filterTickets<T extends BoardTicket>(tickets: T[], f: BoardFilters, now: Date): T[] {
   const q = f.search.trim().toLowerCase();
@@ -94,6 +109,7 @@ export function filterTickets<T extends BoardTicket>(tickets: T[], f: BoardFilte
     if (f.reporterId && t.reporterId !== f.reporterId) return false;
     if (f.priority && t.priority !== f.priority) return false;
     if (f.type && t.type !== f.type) return false;
+    if (f.projectId && (f.projectId === "none" ? t.projectId !== null : t.projectId !== f.projectId)) return false;
     if (back || ahead) {
       const when = f.dateField === "due" ? t.dueDate : t.createdAt.slice(0, 10);
       if (!when || (back && when < back) || (ahead && when > ahead)) return false;
@@ -153,10 +169,16 @@ const words = {
   priority: z.enum(Object.keys(TICKET_PRIORITIES) as [TicketPriority, ...TicketPriority[]]),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "That date is not valid.").nullable(),
   brandId: uuid.nullable(),
+  projectId: uuid.nullable().optional(),
+  format: z.string().trim().max(40).nullable().optional(),
+  size: z.string().trim().max(40).nullable().optional(),
+  source: z.enum(Object.keys(TICKET_SOURCES) as [TicketSource, ...TicketSource[]]).nullable().optional(),
 };
 
+const links = z.array(z.string().trim().max(500).regex(/^https:\/\/\S+$/, "A link has to start with https://.")).max(5, "Add at most 5 links.").optional();
+
 export const createTicketSchema = z
-  .object({ ...words, status: status.exclude(["done"]), assigneeId: person, reviewerId: person })
+  .object({ ...words, status: status.exclude(["done"]), assigneeId: person, reviewerId: person, links })
   .strict();
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
 

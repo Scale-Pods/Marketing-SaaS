@@ -485,6 +485,9 @@ insert into public.team_members (org_id, team_id, user_id)
 insert into public.approval_steps (org_id, position, name)
   select isolation_test.id('org_' || x), 1, 'Org ' || x || ' secret step' from unnest(array['a', 'b']) as x;
 
+insert into public.projects (org_id, brand_id, name)
+  select isolation_test.id('org_' || x), isolation_test.id('brand_' || x), 'Org ' || x || ' secret project' from unnest(array['a', 'b']) as x;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -4235,7 +4238,7 @@ begin
   delete from public.notifications where org_id = v_a;
 
   foreach f in array array[
-    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date)', 'public.board_update_ticket(uuid,jsonb)',
+    'public.board_create_ticket(uuid,text,text,text,text,text,uuid,uuid,uuid,date,uuid,text,text,text)', 'public.board_update_ticket(uuid,jsonb)',
     'public.board_move_ticket(uuid,text,double precision,text)', 'public.board_delete_ticket(uuid)', 'public.board_add_comment(uuid,text,uuid[])',
     'public.board_add_attachment(uuid,text,text,text)', 'public.board_remove_attachment(uuid)', 'public.board_people(uuid)'
   ] loop
@@ -5359,6 +5362,103 @@ begin
   end loop;
   foreach f in array array['private.notify_step(uuid)', 'private.decide_one(uuid,text,text,uuid)', 'private.can_approve_step(uuid,uuid,integer,uuid,uuid,uuid)'] loop
     perform isolation_test.record('steps', split_part(f, '(', 1), 'authenticated', 'cannot be called directly', not has_function_privilege('authenticated', f, 'execute'));
+  end loop;
+end;
+$$;
+
+-- Projects: full board access makes them, tasks sit in them, and nothing crosses a workspace ------------------------------
+do $$
+declare
+  v_f uuid; v_brand uuid; v_brand2 uuid; v_owner uuid; v_editor uuid; v_viewer uuid; v_p uuid; v_t uuid; v_team_a uuid;
+  v_k text; f text; res record;
+  v_save text := 'select public.save_project(%L, %L, %L, %L, ''the brief'', ''the goals'', ''active'', %L, %L, %L, %L)';
+  v_new text := 'select public.board_create_ticket(%L, %L, '''', ''task'', ''medium'', ''backlog'', %L, null, null, null, %L, ''Carousel'', ''1080x1350'', %L)';
+begin
+  insert into isolation_test.ids values
+    ('j_owner', '60000000-0000-0000-0000-000000000001'), ('j_editor', '60000000-0000-0000-0000-000000000002'),
+    ('j_viewer', '60000000-0000-0000-0000-000000000003');
+  foreach v_k in array array['j_owner','j_editor','j_viewer'] loop
+    insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    values (isolation_test.id(v_k), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_k || '@isolation.test', '', now(), '{}', '{}', now(), now());
+  end loop;
+  v_owner := isolation_test.id('j_owner'); v_editor := isolation_test.id('j_editor'); v_viewer := isolation_test.id('j_viewer');
+  select * into res from isolation_test.try('j_owner', $q$select public.create_organization('Org F','iso-org-f')$q$);
+  select id into v_f from public.organizations where slug = 'iso-org-f';
+  select id into v_brand from public.brands where org_id = v_f limit 1;
+  insert into public.brands (org_id, name) values (v_f, 'Second brand') returning id into v_brand2;
+  insert into public.memberships (org_id, user_id, role) values (v_f, v_editor, 'editor'), (v_f, v_viewer, 'viewer');
+  select id into v_team_a from public.teams where org_id = isolation_test.id('org_a') limit 1;
+
+  -- who may make one
+  foreach v_k in array array['j_editor','j_viewer','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format(v_save, v_f, null, v_brand, 'Sneaky', null, null, null, null));
+    perform isolation_test.record('projects', 'save_project', v_k, 'cannot make a project', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('j_owner', format(v_save, v_f, null, v_brand, 'Diwali', v_editor, null, '2027-01-01', '2027-02-01'));
+  select id into v_p from public.projects where org_id = v_f and name = 'Diwali' and brand_id = v_brand and lead_id = v_editor;
+  perform isolation_test.record('projects', 'save_project', 'j_owner', 'positive control', res.state is null and v_p is not null, res.msg);
+  foreach f in array array[
+    format(v_save, v_f, null, isolation_test.id('brand_b'), 'Their brand', null, null, null, null),
+    format(v_save, v_f, null, v_brand, 'Outsider leads', isolation_test.id('b_owner'), null, null, null),
+    format(v_save, v_f, null, v_brand, 'Their team', null, v_team_a, null, null),
+    format(v_save, v_f, null, v_brand, 'Backwards', null, null, '2027-02-01', '2027-01-01'),
+    format(v_save, v_f, null, null, 'No brand', null, null, null, null)
+  ] loop
+    select * into res from isolation_test.try('j_owner', f);
+    perform isolation_test.record('projects', 'save_project', 'j_owner', 'refuses another workspace''s brand, people and team, and impossible dates', res.state = '22023', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('j_owner', format(v_save, v_f, (select id from public.projects where org_id = isolation_test.id('org_a') limit 1), v_brand, 'Taken', null, null, null, null));
+  perform isolation_test.record('projects', 'save_project', 'j_owner', 'cannot change another workspace''s project', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format(v_save, v_f, null, v_brand, 'diwali', null, null, null, null));
+  perform isolation_test.record('projects', 'save_project', 'j_owner', 'one name per brand, whatever the capitals', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array[
+    format('insert into public.projects (org_id, name) values (%L, ''x'')', v_f),
+    format('update public.projects set name = ''x'' where org_id = %L', v_f),
+    format('delete from public.projects where org_id = %L', v_f)
+  ] loop
+    select * into res from isolation_test.try('j_owner', f);
+    perform isolation_test.record('projects', 'projects', 'j_owner', 'no direct writes: ' || left(f, 20), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  perform isolation_test.record('projects', 'projects', 'j_viewer', 'board view can read them',
+    isolation_test.count_as('j_viewer', format('select count(*) from public.projects where org_id = %L', v_f)) = 1);
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_f, v_viewer, 'board', 'none')
+    on conflict (org_id, user_id, feature) do update set level = 'none';
+  perform isolation_test.record('projects', 'projects', 'j_viewer', 'no board access sees none',
+    isolation_test.count_as('j_viewer', format('select count(*) from public.projects where org_id = %L', v_f)) = 0);
+
+  -- tasks in a project
+  select * into res from isolation_test.try('j_editor', format(v_new, v_f, 'Teaser', v_brand2, v_p, 'whatsapp'));
+  select id into v_t from public.tickets where org_id = v_f and title = 'Teaser';
+  perform isolation_test.record('projects', 'board_create_ticket', 'j_editor', 'an editor adds a task, which takes the project''s brand and keeps the brief', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and project_id = v_p and brand_id = v_brand and format = 'Carousel' and size = '1080x1350' and source = 'whatsapp'), res.msg);
+  select * into res from isolation_test.try('j_owner', format(v_new, v_f, 'Theirs', v_brand, (select id from public.projects where org_id = isolation_test.id('org_a') limit 1), 'app'));
+  perform isolation_test.record('projects', 'board_create_ticket', 'j_owner', 'not in another workspace''s project', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format('select public.board_update_ticket(%L, %L::jsonb)', v_t, jsonb_build_object('project_id', (select id from public.projects where org_id = isolation_test.id('org_a') limit 1))));
+  perform isolation_test.record('projects', 'board_update_ticket', 'j_owner', 'nor moved into one', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format('select public.board_create_ticket(%L, ''Bad source'', '''', ''task'', ''medium'', ''backlog'', null, null, null, null, null, null, null, ''pigeon'')', v_f));
+  perform isolation_test.record('projects', 'board_create_ticket', 'j_owner', 'refuses a source that is not offered', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('j_owner', format(v_save, v_f, v_p, v_brand2, 'Diwali', v_editor, null, null, null));
+  perform isolation_test.record('projects', 'save_project', 'j_owner', 'changing the project''s brand takes its tasks along', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and brand_id = v_brand2 and project_id = v_p), res.msg);
+  select * into res from isolation_test.try('j_owner', format('select public.board_update_ticket(%L, %L::jsonb)', v_t, jsonb_build_object('brand_id', v_brand)));
+  perform isolation_test.record('projects', 'board_update_ticket', 'j_owner', 'moving a task to another brand takes it out of the project', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and brand_id = v_brand and project_id is null), res.msg);
+  select * into res from isolation_test.try('j_owner', format('select public.board_update_ticket(%L, %L::jsonb)', v_t, jsonb_build_object('project_id', v_p, 'format', 'Story')));
+  perform isolation_test.record('projects', 'board_update_ticket', 'j_owner', 'and back in', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and project_id = v_p and brand_id = v_brand2 and format = 'Story'), res.msg);
+
+  -- deleting
+  select * into res from isolation_test.try('j_editor', format('select public.delete_project(%L, %L)', v_f, v_p));
+  perform isolation_test.record('projects', 'delete_project', 'j_editor', 'an editor cannot delete one', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.delete_project(%L, %L)', v_f, v_p));
+  perform isolation_test.record('projects', 'delete_project', 'b_owner', 'nor another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('j_owner', format('select public.delete_project(%L, %L)', v_f, v_p));
+  perform isolation_test.record('projects', 'delete_project', 'j_owner', 'its tasks stay, without a project', res.state is null
+    and exists (select 1 from public.tickets where id = v_t and project_id is null and brand_id = v_brand2), res.msg);
+
+  foreach f in array array['public.save_project(uuid,uuid,uuid,text,text,text,text,uuid,uuid,date,date)', 'public.delete_project(uuid,uuid)'] loop
+    perform isolation_test.record('projects', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
   end loop;
 end;
 $$;
