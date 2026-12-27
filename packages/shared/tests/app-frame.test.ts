@@ -14,4 +14,12 @@ for (const page of pages) {
   assert.doesNotMatch(code, /<AppShell/, `${page} draws its own frame inside the shared one`);
 }
 
+// The sign-in gate lists the same screens, so that a link to one brings the person back to it after they sign in.
+const gate = readFileSync(join(appDir, "..", "lib", "supabase", "middleware.ts"), "utf8");
+const listed = /const PROTECTED = new Set\(\[([\s\S]*?)\]\)/.exec(gate)?.[1] ?? "";
+for (const page of pages) {
+  const first = page.split(/[\\/]/)[0]!;
+  assert.ok(listed.includes(`"${first}"`), `/${first} is not in the sign-in list in lib/supabase/middleware.ts`);
+}
+
 console.log("app frame rules OK");
