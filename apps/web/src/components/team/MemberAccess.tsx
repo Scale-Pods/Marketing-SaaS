@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { Ban, ChevronLeft, Crown, Eye, Trash2, UserCheck } from "lucide-react";
-import { ACCESS_FEATURES, ACCESS_GROUPS, fallbackLevel, isCustomised, offeredLevels, shownLevel, type AccessLevelName } from "@growth-os/shared";
+import { ACCESS_FEATURES, ACCESS_GROUPS, differsFromRole, fallbackLevel, isCustomised, roleSummary, offeredLevels, shownLevel, type AccessLevelName } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -14,7 +14,8 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { changeMemberRoleAction, removeMemberAction, setMemberStatusAction, startViewAsAction, transferOwnershipAction } from "@/app/(app)/settings/team/actions";
 import { setFeatureLevelAction, setMemberCreditCapAction } from "@/app/(app)/settings/team/matrix-actions";
-import type { TeamMember } from "./types";
+import { assignRoleAction } from "@/app/(app)/settings/team/role-actions";
+import type { CustomRole, TeamMember } from "./types";
 import { ROLES, ROLE_INFO, STATUS_INFO } from "./roles";
 
 const LEVEL_LABEL: Record<AccessLevelName, string> = { none: "None", view: "View", edit: "Edit", full: "Full" };
@@ -23,24 +24,33 @@ type Outcome = { ok: true } | { ok: false; error: { message: string } };
 
 interface MemberAccessProps {
   member: TeamMember;
+  roles: CustomRole[];
+  canUseRoles: boolean;
   canManage: boolean;
   viewerIsOwner: boolean;
 }
 
-export function MemberAccess({ member, canManage, viewerIsOwner }: MemberAccessProps) {
+export function MemberAccess({ member, roles, canUseRoles, canManage, viewerIsOwner }: MemberAccessProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [cap, setCap] = useState(member.creditCap === null ? "" : String(member.creditCap));
   const [asking, setAsking] = useState<"remove" | "owner" | "role" | null>(null);
+  // A custom role is picked as "custom:<id>".
   const [nextRole, setNextRole] = useState(member.role);
+  const custom = roles.find((r) => r.id === member.customRoleId);
+  const current = custom ? `custom:${custom.id}` : member.role;
+  const nextCustom = nextRole.startsWith("custom:") ? roles.find((r) => `custom:${r.id}` === nextRole) : undefined;
+  const nextName = nextCustom?.name ?? ROLE_INFO[nextRole]?.label ?? nextRole;
+  // Nobody gives an owner a custom role directly: ownership is handed over first.
+  const offerCustom = canUseRoles && member.role !== "owner" ? roles : custom ? [custom] : [];
 
   const name = member.name || member.email || "This person";
   const status = STATUS_INFO[member.status] ?? STATUS_INFO.active!;
   // The database decides; these only avoid offering what it would refuse.
   const editable = canManage && !member.isYou && (viewerIsOwner || !["owner", "admin"].includes(member.role));
   const roleOptions: string[] = viewerIsOwner ? ["owner", ...ROLES] : [...ROLES];
-  const customised = isCustomised(member.role, member.levels);
+  const customised = custom ? differsFromRole(custom.levels, member.levels) : isCustomised(member.role, member.levels);
 
   function run(action: () => Promise<Outcome>, done: string, after?: () => void) {
     startTransition(async () => {
@@ -74,6 +84,7 @@ export function MemberAccess({ member, canManage, viewerIsOwner }: MemberAccessP
           <span className="flex gap-2">
             <Badge tone={status.tone}>{status.label}</Badge>
             {member.role === "owner" && <Badge tone="grey">Owner</Badge>}
+            {custom && <Badge tone="blue">{custom.name}</Badge>}
             {member.isYou && <Badge tone="grey">You</Badge>}
           </span>
         }
@@ -98,20 +109,29 @@ export function MemberAccess({ member, canManage, viewerIsOwner }: MemberAccessP
             <select
               id="member-role"
               className="input w-full"
-              value={member.role}
+              value={current}
               disabled={!editable || isPending}
               onChange={(e) => {
                 setNextRole(e.target.value);
                 setAsking("role");
               }}
             >
-              {[...new Set([member.role, ...roleOptions])].map((r) => (
+              {[...new Set([...(custom ? [] : [member.role]), ...roleOptions])].map((r) => (
                 <option key={r} value={r}>
                   {ROLE_INFO[r]?.label ?? r}
                 </option>
               ))}
+              {offerCustom.length > 0 && (
+                <optgroup label="Your roles">
+                  {offerCustom.map((r) => (
+                    <option key={r.id} value={`custom:${r.id}`}>
+                      {r.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
-            <p className="text-xs text-muted-foreground">{ROLE_INFO[member.role]?.what}</p>
+            <p className="text-xs text-muted-foreground">{custom ? custom.description || roleSummary(custom.levels) : ROLE_INFO[member.role]?.what}</p>
 
             <label htmlFor="member-cap" className="block pt-2 text-xs font-semibold text-foreground">
               Monthly credit limit
@@ -201,7 +221,12 @@ export function MemberAccess({ member, canManage, viewerIsOwner }: MemberAccessP
                     variant="ghost"
                     disabled={isPending}
                     className="min-h-[36px] text-xs"
-                    onClick={() => run(() => changeMemberRoleAction({ userId: member.userId, role: member.role as "editor" }), "Back to the role's usual access.")}
+                    onClick={() =>
+                      run(
+                        () => (custom ? assignRoleAction({ userId: member.userId, roleId: custom.id }) : changeMemberRoleAction({ userId: member.userId, role: member.role as "editor" })),
+                        "Back to the role's usual access.",
+                      )
+                    }
                   >
                     Reset to role
                   </Button>
@@ -250,13 +275,13 @@ export function MemberAccess({ member, canManage, viewerIsOwner }: MemberAccessP
 
       <ConfirmDialog
         open={asking !== null}
-        title={asking === "remove" ? `Remove ${name}?` : asking === "owner" ? `Make ${name} the owner?` : `Make ${name} ${ROLE_INFO[nextRole]?.label ?? nextRole}?`}
+        title={asking === "remove" ? `Remove ${name}?` : asking === "owner" ? `Make ${name} the owner?` : `Make ${name} ${nextName}?`}
         message={
           asking === "remove"
             ? "They lose access to this workspace immediately. Their work stays."
             : asking === "owner"
               ? "They become the owner, with full access to billing and every setting. You become an admin. Only they can undo this, and they will be asked to set up two-factor sign-in if they have not."
-              : `${ROLE_INFO[nextRole]?.what ?? ""} Their access to each screen goes back to what this role gives.`
+              : `${nextCustom ? roleSummary(nextCustom.levels) : (ROLE_INFO[nextRole]?.what ?? "")} Their access to each screen goes back to what this role gives.`
         }
         confirmLabel={asking === "remove" ? "Remove" : asking === "owner" ? "Transfer ownership" : "Change role"}
         destructive={asking !== "role"}
@@ -265,7 +290,7 @@ export function MemberAccess({ member, canManage, viewerIsOwner }: MemberAccessP
         onConfirm={() => {
           if (asking === "remove") run(() => removeMemberAction({ userId: member.userId }), `${name} removed.`, () => router.push("/settings/team"));
           else if (asking === "owner") run(() => transferOwnershipAction({ newOwnerId: member.userId }), "Ownership transferred. You are now an admin.");
-          else run(() => changeMemberRoleAction({ userId: member.userId, role: nextRole as "editor" }), "Role updated.");
+          else run(() => (nextCustom ? assignRoleAction({ userId: member.userId, roleId: nextCustom.id }) : changeMemberRoleAction({ userId: member.userId, role: nextRole as "editor" })), "Role updated.");
         }}
       />
     </div>

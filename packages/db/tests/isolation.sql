@@ -475,6 +475,13 @@ insert into public.support_messages (org_id, conversation_id, user_id, role, bod
 insert into public.support_requests (org_id, user_id, kind, email, message)
   select isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'contact', 'secret@isolation.test', 'secret request' from unnest(array['a', 'b']) as x;
 
+-- Custom roles and teams: one of each per workspace
+insert into public.custom_roles (org_id, name, base_role, levels)
+  select isolation_test.id('org_' || x), 'Org ' || x || ' secret role', 'editor', '{"studio":"full"}'::jsonb from unnest(array['a', 'b']) as x;
+insert into public.teams (org_id, name) select isolation_test.id('org_' || x), 'Org ' || x || ' secret team' from unnest(array['a', 'b']) as x;
+insert into public.team_members (org_id, team_id, user_id)
+  select t.org_id, t.id, m.user_id from public.teams t join public.memberships m on m.org_id = t.org_id and m.role = 'owner';
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -5004,6 +5011,191 @@ begin
 end;
 $$;
 
+-- Who a workspace is for, custom roles and teams ---------------------------------------------------------------------------
+do $$
+declare
+  v_c uuid; v_a uuid := isolation_test.id('org_a');
+  v_owner uuid; v_admin uuid; v_editor uuid; v_new uuid; v_client uuid;
+  v_writer uuid; v_guest uuid; v_team uuid;
+  v_k text; f text; res record; v_n int; v_text text;
+  c_writer constant text := '{"studio":"full","board":"edit","review":"view"}';
+  c_client constant text := '{"review":"view","calendar":"view"}';
+begin
+  insert into isolation_test.ids values
+    ('g_owner', '90000000-0000-0000-0000-000000000001'), ('g_admin', '90000000-0000-0000-0000-000000000002'),
+    ('g_editor', '90000000-0000-0000-0000-000000000003'), ('g_new', '90000000-0000-0000-0000-000000000004'),
+    ('g_client', '90000000-0000-0000-0000-000000000005');
+  foreach v_k in array array['g_owner','g_admin','g_editor','g_new','g_client'] loop
+    insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    values (isolation_test.id(v_k), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_k || '@isolation.test', '', now(), '{}', '{}', now(), now());
+  end loop;
+  v_owner := isolation_test.id('g_owner'); v_admin := isolation_test.id('g_admin'); v_editor := isolation_test.id('g_editor');
+  v_new := isolation_test.id('g_new'); v_client := isolation_test.id('g_client');
+
+  -- the answers asked when a workspace is made
+  select * into res from isolation_test.try('g_owner', $q$select public.create_organization('Org C','iso-org-c','6_10','agency')$q$);
+  select id into v_c from public.organizations where slug = 'iso-org-c' and team_size = '6_10' and org_kind = 'agency';
+  perform isolation_test.record('roles', 'create_organization', 'g_owner', 'stores the size and kind', res.state is null and v_c is not null, res.msg);
+  select * into res from isolation_test.try('g_owner', $q$select public.create_organization('Org D','iso-org-d','huge',null)$q$);
+  perform isolation_test.record('roles', 'create_organization', 'g_owner', 'refuses a size that is not offered', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+  insert into public.memberships (org_id, user_id, role) values (v_c, v_admin, 'admin'), (v_c, v_editor, 'editor');
+
+  select * into res from isolation_test.try('g_owner', format('update public.organizations set team_size = ''11_50'' where id = %L', v_c));
+  perform isolation_test.record('roles', 'organizations', 'g_owner', 'positive control: the owner can change the size', res.rows_affected = 1, res.msg);
+  select * into res from isolation_test.try('g_editor', format('update public.organizations set team_size = ''solo'' where id = %L', v_c));
+  perform isolation_test.record('roles', 'organizations', 'g_editor', 'an editor cannot', coalesce(res.rows_affected, 0) = 0, res.msg);
+
+  -- making a role
+  select * into res from isolation_test.try('g_owner', format('select public.save_custom_role(%L, null, ''Writer'', ''Writes posts'', %L::jsonb)', v_c, c_writer));
+  select id into v_writer from public.custom_roles where org_id = v_c and name = 'Writer' and base_role = 'editor';
+  perform isolation_test.record('roles', 'save_custom_role', 'g_owner', 'positive control: the owner makes a role', res.state is null and v_writer is not null, res.msg);
+  select * into res from isolation_test.try('g_admin', format('select public.save_custom_role(%L, null, ''Guest'', '''', %L::jsonb)', v_c, c_client));
+  select id into v_guest from public.custom_roles where org_id = v_c and name = 'Guest' and base_role = 'viewer';
+  perform isolation_test.record('roles', 'save_custom_role', 'g_admin', 'positive control: an admin too; view-only levels sit on Viewer', res.state is null and v_guest is not null, res.msg);
+  foreach v_k in array array['g_editor','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format('select public.save_custom_role(%L, null, ''Sneaky'', '''', %L::jsonb)', v_c, c_writer));
+    perform isolation_test.record('roles', 'save_custom_role', v_k, 'cannot make a role here', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try(v_k, format('select public.delete_custom_role(%L, %L)', v_c, v_writer));
+    perform isolation_test.record('roles', 'delete_custom_role', v_k, 'cannot delete one', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  foreach f in array array[
+    format('select public.save_custom_role(%L, null, ''Boss'', '''', ''{"team":"full"}''::jsonb)', v_c),
+    format('select public.save_custom_role(%L, null, ''Bad'', '''', ''{"studio":"everything"}''::jsonb)', v_c),
+    format('select public.save_custom_role(%L, null, ''Bad2'', '''', ''{"billing":"full"}''::jsonb)', v_c),
+    format('select public.save_custom_role(%L, null, ''Admin'', '''', ''{}''::jsonb)', v_c)
+  ] loop
+    select * into res from isolation_test.try('g_owner', f);
+    perform isolation_test.record('roles', 'save_custom_role', 'g_owner', 'refuses managing people, unknown levels and screens, and built-in names', res.state = '22023', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('g_owner', format('select public.save_custom_role(%L, null, ''writer'', '''', ''{}''::jsonb)', v_c));
+  perform isolation_test.record('roles', 'save_custom_role', 'g_owner', 'one name once, whatever the capitals', res.state = '23505', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('g_owner', format('select public.save_custom_role(%L, %L, ''Taken'', '''', ''{}''::jsonb)', v_c, (select id from public.custom_roles where org_id = v_a limit 1)));
+  perform isolation_test.record('roles', 'save_custom_role', 'g_owner', 'cannot change another workspace''s role', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  foreach f in array array[
+    format('insert into public.custom_roles (org_id, name, base_role, levels) values (%L, ''x'', ''editor'', ''{}'')', v_c),
+    format('update public.custom_roles set levels = ''{"team":"full"}'' where org_id = %L', v_c),
+    format('delete from public.custom_roles where org_id = %L', v_c)
+  ] loop
+    select * into res from isolation_test.try('g_owner', f);
+    perform isolation_test.record('roles', 'custom_roles', 'g_owner', 'no direct writes, even for the owner: ' || left(f, 24), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+
+  -- giving a role to a person
+  select * into res from isolation_test.try('g_owner', format('select public.assign_custom_role(%L, %L, %L)', v_c, v_editor, v_writer));
+  perform isolation_test.record('roles', 'assign_custom_role', 'g_owner', 'the person gets the role''s access, and nothing it does not name', res.state is null
+    and exists (select 1 from public.memberships where org_id = v_c and user_id = v_editor and role = 'editor' and custom_role_id = v_writer)
+    and (select level from public.feature_access where org_id = v_c and user_id = v_editor and feature = 'studio') = 'full'
+    and (select level from public.feature_access where org_id = v_c and user_id = v_editor and feature = 'brand') = 'none'
+    and (select level from public.feature_access where org_id = v_c and user_id = v_editor and feature = 'content_factory') = 'full', res.msg);
+  foreach f in array array[
+    format('g_admin|select public.assign_custom_role(%L, %L, %L)', v_c, v_owner, v_writer),
+    format('g_admin|select public.assign_custom_role(%L, %L, %L)', v_c, v_admin, v_writer),
+    format('g_owner|select public.assign_custom_role(%L, %L, %L)', v_c, v_owner, v_writer),
+    format('g_editor|select public.assign_custom_role(%L, %L, %L)', v_c, v_admin, v_writer),
+    format('b_owner|select public.assign_custom_role(%L, %L, %L)', v_c, v_editor, v_guest)
+  ] loop
+    select * into res from isolation_test.try(split_part(f, '|', 1), split_part(f, '|', 2));
+    perform isolation_test.record('roles', 'assign_custom_role', split_part(f, '|', 1), 'not on an owner, yourself, or without the right', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('g_owner', format('select public.assign_custom_role(%L, %L, %L)', v_c, v_editor, (select id from public.custom_roles where org_id = v_a limit 1)));
+  perform isolation_test.record('roles', 'assign_custom_role', 'g_owner', 'another workspace''s role cannot be used', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('g_owner', format('update public.memberships set custom_role_id = %L where org_id = %L and user_id = %L', v_guest, v_c, v_admin));
+  perform isolation_test.record('roles', 'memberships', 'g_owner', 'a role that does not fit is refused', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+
+  -- changing a role reaches its people
+  select * into res from isolation_test.try('g_owner', format('select public.save_custom_role(%L, %L, ''Writer'', '''', %L::jsonb)', v_c, v_writer, c_client));
+  perform isolation_test.record('roles', 'save_custom_role', 'g_owner', 'a changed role changes its people', res.state is null
+    and exists (select 1 from public.memberships where org_id = v_c and user_id = v_editor and role = 'viewer' and custom_role_id = v_writer)
+    and (select level from public.feature_access where org_id = v_c and user_id = v_editor and feature = 'studio') = 'none'
+    and (select level from public.feature_access where org_id = v_c and user_id = v_editor and feature = 'calendar') = 'view', res.msg);
+  select * into res from isolation_test.try('g_owner', format('update public.memberships set role = ''editor'' where org_id = %L and user_id = %L', v_c, v_editor));
+  perform isolation_test.record('roles', 'memberships', 'g_owner', 'choosing a built-in role drops the custom one', res.rows_affected = 1
+    and (select custom_role_id is null from public.memberships where org_id = v_c and user_id = v_editor), res.msg);
+
+  -- inviting to a role
+  delete from public.memberships where org_id = v_c and user_id = v_admin;
+  select * into res from isolation_test.try('g_owner', format(
+    'insert into public.invitations (org_id, email, role, custom_role_id, token_hash, invited_by) values (%L, ''g_client@isolation.test'', ''owner'', %L, %L, %L)',
+    v_c, v_guest, encode(sha256(convert_to('token-client', 'UTF8')), 'hex'), v_owner));
+  perform isolation_test.record('roles', 'invitations', 'g_owner', 'an invitation to a role takes its built-in role, whatever was asked', res.rows_affected = 1
+    and (select role = 'viewer' from public.invitations where org_id = v_c and custom_role_id = v_guest), res.msg);
+  select * into res from isolation_test.try('g_client', $q$select public.accept_invitation('token-client')$q$);
+  perform isolation_test.record('roles', 'accept_invitation', 'g_client', 'joining gives exactly the role''s access', res.state is null
+    and exists (select 1 from public.memberships where org_id = v_c and user_id = v_client and role = 'viewer' and custom_role_id = v_guest)
+    and (select level from public.feature_access where org_id = v_c and user_id = v_client and feature = 'calendar') = 'view'
+    and (select level from public.feature_access where org_id = v_c and user_id = v_client and feature = 'brand') = 'none'
+    and (select level from public.feature_access where org_id = v_c and user_id = v_client and feature = 'board') = 'none', res.msg);
+  select * into res from isolation_test.try('g_owner', format(
+    'insert into public.invitations (org_id, email, custom_role_id, role, token_hash, invited_by) values (%L, ''x@isolation.test'', %L, ''viewer'', repeat(''9'', 64), %L)',
+    v_c, (select id from public.custom_roles where org_id = v_a limit 1), v_owner));
+  perform isolation_test.record('roles', 'invitations', 'g_owner', 'not to another workspace''s role', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- deleting a role
+  select * into res from isolation_test.try('g_owner', format(
+    'insert into public.invitations (org_id, email, role, custom_role_id, token_hash, invited_by) values (%L, ''g_new@isolation.test'', ''viewer'', %L, repeat(''8'', 64), %L)', v_c, v_guest, v_owner));
+  select * into res from isolation_test.try('g_owner', format('select public.delete_custom_role(%L, %L)', v_c, v_guest));
+  perform isolation_test.record('roles', 'delete_custom_role', 'g_owner', 'open invitations are withdrawn and people keep their access', res.state is null
+    and not exists (select 1 from public.invitations where org_id = v_c and email = 'g_new@isolation.test')
+    and exists (select 1 from public.memberships where org_id = v_c and user_id = v_client and custom_role_id is null)
+    and (select level from public.feature_access where org_id = v_c and user_id = v_client and feature = 'calendar') = 'view', res.msg);
+
+  -- teams
+  select * into res from isolation_test.try('g_owner', format('select public.save_team(%L, null, ''Editors'', '''', array[%L, %L]::uuid[])', v_c, v_owner, v_editor));
+  select id into v_team from public.teams where org_id = v_c and name = 'Editors';
+  perform isolation_test.record('roles', 'save_team', 'g_owner', 'positive control: a team with its people', res.state is null
+    and (select count(*) from public.team_members where org_id = v_c and team_id = v_team) = 2, res.msg);
+  perform isolation_test.record('roles', 'teams', 'g_editor', 'a member sees their teams', isolation_test.count_as('g_editor', format('select count(*) from public.team_members where org_id = %L', v_c)) = 2);
+  select * into res from isolation_test.try('g_editor', format('select public.save_team(%L, null, ''Mine'', '''', ''{}''::uuid[])', v_c));
+  perform isolation_test.record('roles', 'save_team', 'g_editor', 'an editor cannot make a team', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('g_editor', format('select public.save_team(%L, %L, ''Renamed'', '''', ''{}''::uuid[])', v_c, v_team));
+  perform isolation_test.record('roles', 'save_team', 'g_editor', 'or change one', res.state = '42501'
+    and (select count(*) from public.team_members where org_id = v_c and team_id = v_team) = 2, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format('select public.save_team(%L, null, ''Intruders'', '''', ''{}''::uuid[])', v_c));
+  perform isolation_test.record('roles', 'save_team', 'b_owner', 'another workspace cannot make one here', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('g_owner', format('select public.save_team(%L, %L, ''Editors'', '''', array[%L]::uuid[])', v_c, v_team, isolation_test.id('b_owner')));
+  perform isolation_test.record('roles', 'save_team', 'g_owner', 'someone from outside the workspace cannot be put in a team', res.state = '23503'
+    and (select count(*) from public.team_members where org_id = v_c and team_id = v_team) = 2, coalesce(res.msg, 'ACCEPTED'));
+  delete from public.memberships where org_id = v_c and user_id = v_editor;
+  perform isolation_test.record('roles', 'team_members', 'postgres', 'leaving the workspace leaves its teams', (select count(*) from public.team_members where org_id = v_c and team_id = v_team) = 1);
+
+  -- a plan without custom roles
+  update public.organizations set plan_id = 'starter' where id = v_c;
+  select * into res from isolation_test.try('g_owner', format('select public.save_custom_role(%L, null, ''Late'', '''', ''{}''::jsonb)', v_c));
+  perform isolation_test.record('roles', 'save_custom_role', 'g_owner', 'not on a plan without custom roles', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('g_owner', format('select public.assign_custom_role(%L, %L, %L)', v_c, v_client, v_writer));
+  perform isolation_test.record('roles', 'assign_custom_role', 'g_owner', 'nor give one out', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('g_owner', format('select public.delete_custom_role(%L, %L)', v_c, v_writer));
+  perform isolation_test.record('roles', 'delete_custom_role', 'g_owner', 'but an existing one can still be removed', res.state is null, res.msg);
+
+  foreach f in array array['public.save_custom_role(uuid,uuid,text,text,jsonb)', 'public.delete_custom_role(uuid,uuid)',
+    'public.assign_custom_role(uuid,uuid,uuid)', 'public.save_team(uuid,uuid,text,text,uuid[])', 'public.create_organization(text,text,text,text)'] loop
+    perform isolation_test.record('roles', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
+  end loop;
+  -- left in place for the workspace deletion at the end: a member who holds a custom role must not block it
+  insert into public.custom_roles (org_id, name, base_role, levels)
+    select v_a, 'Kept until deletion', m.role, '{}'::jsonb from public.memberships m where m.org_id = v_a and m.role in ('editor', 'reviewer', 'viewer') limit 1;
+  update public.memberships m set custom_role_id = r.id from public.custom_roles r
+    where m.org_id = v_a and r.org_id = v_a and r.name = 'Kept until deletion' and m.role = r.base_role;
+  perform isolation_test.record('roles', 'memberships', 'postgres', 'a member of org A holds a role when it is deleted',
+    exists (select 1 from public.memberships where org_id = v_a and custom_role_id is not null));
+  perform isolation_test.record('roles', 'apply_role_levels', 'authenticated', 'cannot be called directly', not has_function_privilege('authenticated', 'private.apply_role_levels(uuid,uuid,jsonb)', 'execute'));
+end;
+$$;
+
+-- The app reads "my workspaces" by following memberships -> organizations. A table whose key holds a foreign key to both
+-- is read by the API as a second path, and that request then fails on every page. ---------------------------------
+do $$
+declare v_found text;
+begin
+  select string_agg(distinct a.conrelid::regclass::text, ', ') into v_found
+  from pg_constraint a
+  join pg_constraint b on b.conrelid = a.conrelid and b.contype = 'f' and b.confrelid = 'public.organizations'::regclass
+  join pg_constraint k on k.conrelid = a.conrelid and k.contype = 'p'
+  where a.contype = 'f' and a.confrelid = 'public.memberships'::regclass and a.conkey <@ k.conkey and b.conkey <@ k.conkey;
+  perform isolation_test.record('catalogue', 'memberships-organizations', '-', 'only one path between them', v_found is null, v_found);
+end;
+$$;
+
 -- Deleting a whole workspace leaves nothing of it behind, in any table, and touches no other workspace.
 -- Org A has a row in every table by now, which is what makes this worth running. Keep it LAST: it removes org A.
 do $$
@@ -5052,6 +5244,9 @@ begin
   perform isolation_test.record('workspace', 'vault', 'postgres', 'stored logins are removed with the workspace', v_n = 0, 'secrets=' || v_n);
 end;
 $$;
+
+-- The run is rolled back, so checks that wait for the end of a transaction would never happen: force them now.
+set constraints all immediate;
 
 -- ==============================================================================
 -- REPORT

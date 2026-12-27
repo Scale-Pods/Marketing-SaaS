@@ -48,6 +48,22 @@ export const renameWorkspaceAction = withOrgAction({ feature: FEATURE, level: "v
   return {};
 });
 
+const profileInput = z.object({ teamSize: z.enum(["solo", "2_5", "6_10", "11_50", "50_plus"]), kind: z.enum(["business", "agency", "creator", "other"]) }).strict();
+
+/** What was asked when the workspace was made. The database lets only owners and admins change it. */
+export const setWorkspaceProfileAction = withOrgAction({ feature: FEATURE, level: "view", input: profileInput }, async (ctx, i) => {
+  const { data, error } = await ctx.supabase
+    .from("organizations")
+    .update({ team_size: i.teamSize, org_kind: i.kind, updated_at: new Date().toISOString() })
+    .eq("id", ctx.orgId)
+    .select("id");
+  if (error) throw failed(ctx, "workspace size not saved", error.message);
+  if (!data?.length) throw new AppError("FORBIDDEN", "Only an owner or admin can change this.", 403);
+  revalidatePath("/settings");
+  revalidatePath("/dashboard");
+  return {};
+});
+
 export const setWorkspacePauseAction = withOrgAction(
   { feature: FEATURE, level: "view", input: z.object({ what: z.enum(["ai", "publishing"]), paused: z.boolean() }).strict() },
   async (ctx, i) => {

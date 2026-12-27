@@ -32,6 +32,9 @@ export interface SetupFacts {
   reports: number;
   approvedPlans: number;
   posts: number;
+  /** What was answered when the workspace was made; null for one made before it was asked. */
+  teamSize?: string | null;
+  people?: number;
 }
 
 export interface SetupStep {
@@ -48,10 +51,13 @@ const STEPS: readonly (Omit<SetupStep, "done"> & { screen: string; done: (f: Set
   { id: "intelligence", screen: "intelligence", title: "Get your first report", hint: "What your website, competitors and audience show.", href: "/intelligence", done: (f) => f.reports > 0 },
   { id: "strategy", screen: "strategy", title: "Approve a plan", hint: "What to post, where and when.", href: "/strategy", done: (f) => f.approvedPlans > 0 },
   { id: "studio", screen: "studio", title: "Make your first post", hint: "Picture and words together.", href: "/studio", done: (f) => f.posts > 0 },
+  { id: "team", screen: "team", title: "Invite your team", hint: "Give each person a role.", href: "/settings/team", done: (f) => (f.people ?? 1) > 1 },
 ];
 
 /** Only the steps this person can actually do. */
 export function setupSteps(facts: SetupFacts, role: string, features: ScreenFeatures): SetupStep[] {
   if (role === "viewer") return [];
-  return STEPS.filter((s) => canOpenScreen(s.screen, role, features)).map(({ id, title, hint, href, done }) => ({ id, title, hint, href, done: done(facts) }));
+  // Inviting is for owners and admins of a workspace that said it is a team.
+  const invites = Boolean(facts.teamSize && facts.teamSize !== "solo") && (role === "owner" || role === "admin");
+  return STEPS.filter((s) => (s.id === "team" ? invites : true) && canOpenScreen(s.screen, role, features)).map(({ id, title, hint, href, done }) => ({ id, title, hint, href, done: done(facts) }));
 }

@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import { getAppContext } from "@/lib/app-context";
+import { planAdvice } from "@growth-os/shared";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PlanPicker } from "@/components/billing/PlanPicker";
 import { CreditsCard } from "@/components/billing/CreditsCard";
@@ -31,7 +32,7 @@ export default async function BillingPage() {
   const { supabase, org, brands } = ctx;
   const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
 
-  const [balRes, ledgerRes, channelsRes, membersRes, plansRes, limitsRes, subRes, invoicesRes, usageRes] = await Promise.all([
+  const [balRes, ledgerRes, channelsRes, membersRes, plansRes, limitsRes, subRes, invoicesRes, usageRes, aboutRes] = await Promise.all([
     supabase.from("credit_balance").select("balance").eq("org_id", org.id).maybeSingle(),
     supabase.from("credit_ledger").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).limit(25),
     supabase.from("social_accounts").select("id", { count: "exact", head: true }).eq("org_id", org.id).neq("status", "disconnected"),
@@ -41,6 +42,7 @@ export default async function BillingPage() {
     supabase.from("subscriptions").select("*").eq("org_id", org.id).maybeSingle(),
     supabase.from("invoices").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).limit(24),
     supabase.from("ai_usage").select("credits, job_id").eq("org_id", org.id).gte("created_at", monthStart).limit(2000),
+    supabase.from("organizations").select("team_size").eq("id", org.id).single(),
   ]);
 
   const balance = balRes.data?.balance ?? 0;
@@ -90,6 +92,8 @@ export default async function BillingPage() {
     seats: membersRes.count ?? 1,
   };
 
+  const advice = planAdvice(aboutRes.data?.team_size);
+
   return (
     <>
       <PageHeader
@@ -99,6 +103,8 @@ export default async function BillingPage() {
       />
       <div className="space-y-8">
         <CreditsCard balance={balance} entries={entries} />
+        {/* Only while choosing: someone already paying has picked. */}
+        {org.plan_id === "trial" && advice && <p className="panel !p-3 text-sm text-muted-foreground">{advice.text}</p>}
         <PlanPicker
           allPlans={plans}
           currentPlanId={org.plan_id}

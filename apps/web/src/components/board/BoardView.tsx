@@ -21,6 +21,7 @@ interface BoardViewProps {
   tickets: BoardTicket[];
   people: Person[];
   brands: { id: string; name: string }[];
+  teams: { id: string; name: string; memberIds: string[] }[];
   activeBrandId: string | null;
   meId: string;
   level: BoardLevel;
@@ -39,7 +40,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 export const localToday = () => new Date().toLocaleDateString("en-CA");
 
-export function BoardView({ tickets, people, brands, activeBrandId, meId, level, detail, missing, full }: BoardViewProps) {
+export function BoardView({ tickets, people, brands, teams, activeBrandId, meId, level, detail, missing, full }: BoardViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [, startTransition] = useTransition();
@@ -48,6 +49,7 @@ export function BoardView({ tickets, people, brands, activeBrandId, meId, level,
   const [view, setView] = useState<"board" | "list">("board");
   const [filters, setFilters] = useState<BoardFilters>(BOARD_FILTERS_EMPTY);
   const [group, setGroup] = useState<Group>("none");
+  const [teamId, setTeamId] = useState("");
   const [creating, setCreating] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<TicketStatus | null>(null);
@@ -83,9 +85,14 @@ export function BoardView({ tickets, people, brands, activeBrandId, meId, level,
   const person = (id: string | null) => people.find((p) => p.userId === id);
   const workers = people.filter((p) => p.level >= 2);
   const canChange = (t: BoardTicket) => level === "full" || (level === "edit" && [t.reporterId, t.assigneeId, t.reviewerId].includes(meId));
-  const visible = useMemo(() => filterTickets(shown, filters, new Date()), [shown, filters]);
+  // A team’s tasks are those given to someone in it.
+  const visible = useMemo(() => {
+    const found = filterTickets(shown, filters, new Date());
+    const team = teams.find((t) => t.id === teamId);
+    return team ? found.filter((t) => t.assigneeId !== null && team.memberIds.includes(t.assigneeId)) : found;
+  }, [shown, filters, teams, teamId]);
   const set = <K extends keyof BoardFilters>(key: K, value: BoardFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
-  const filtering = JSON.stringify(filters) !== JSON.stringify(BOARD_FILTERS_EMPTY);
+  const filtering = teamId !== "" || JSON.stringify(filters) !== JSON.stringify(BOARD_FILTERS_EMPTY);
 
   /** Move a card. It moves at once and goes back if the move is refused. */
   function move(ticket: BoardTicket, status: TicketStatus, position: number | null, note?: string) {
@@ -166,6 +173,12 @@ export function BoardView({ tickets, people, brands, activeBrandId, meId, level,
           <option value="">Any reporter</option>
           {people.map((p) => <option key={p.userId} value={p.userId}>{p.name}</option>)}
         </select>
+        {teams.length > 0 && (
+          <select aria-label="Team" className={select} value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+            <option value="">Any team</option>
+            {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
         <select aria-label="Priority" className={select} value={filters.priority} onChange={(e) => set("priority", e.target.value as BoardFilters["priority"])}>
           <option value="">Any priority</option>
           {Object.entries(TICKET_PRIORITIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -200,7 +213,7 @@ export function BoardView({ tickets, people, brands, activeBrandId, meId, level,
           </label>
         )}
         {filtering && (
-          <button type="button" onClick={() => setFilters(BOARD_FILTERS_EMPTY)} className="inline-flex items-center gap-1 font-semibold text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={() => { setFilters(BOARD_FILTERS_EMPTY); setTeamId(""); }} className="inline-flex items-center gap-1 font-semibold text-muted-foreground hover:text-foreground">
             <X className="h-3.5 w-3.5" />Clear
           </button>
         )}

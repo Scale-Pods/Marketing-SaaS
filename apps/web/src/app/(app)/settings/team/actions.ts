@@ -30,7 +30,7 @@ export const createInvitationAction = withOrgAction(
   {
     feature: "team",
     level: "edit",
-    input: z.object({ email: z.string().trim().toLowerCase().email().max(254), role: roleSchema }),
+    input: z.object({ email: z.string().trim().toLowerCase().email().max(254), role: roleSchema, customRoleId: z.string().uuid().optional() }),
   },
   async (ctx, input) => {
     const token = randomBytes(32).toString("hex");
@@ -41,6 +41,8 @@ export const createInvitationAction = withOrgAction(
       org_id: ctx.orgId,
       email: input.email,
       role: input.role,
+      // with a custom role the database takes the built-in role from it, whatever was sent
+      custom_role_id: input.customRoleId ?? null,
       token_hash: tokenHash,
       invited_by: ctx.user.id,
     });
@@ -78,7 +80,7 @@ export const changeMemberRoleAction = withOrgAction(
     // can_modify_membership / can_create_membership in the database enforce who may do this.
     const { data, error } = await ctx.supabase
       .from("memberships")
-      .update({ role: input.role })
+      .update({ role: input.role, custom_role_id: null })
       .eq("org_id", ctx.orgId)
       .eq("user_id", input.userId)
       .select("user_id");

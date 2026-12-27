@@ -8,14 +8,32 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
-import { renameWorkspaceAction, setWorkspacePauseAction } from "@/app/(app)/settings/actions";
+import { renameWorkspaceAction, setWorkspacePauseAction, setWorkspaceProfileAction } from "@/app/(app)/settings/actions";
+import { ORG_KINDS, TEAM_SIZES, planAdvice, type OrgKind, type TeamSize } from "@growth-os/shared";
 
-export function WorkspaceNamePanel({ name, facts }: { name: string; facts: { label: string; value: string }[] }) {
+export function WorkspaceNamePanel({ name, facts, about }: { name: string; facts: { label: string; value: string }[]; about: { teamSize: string; kind: string } }) {
   const router = useRouter();
   const { notify } = useToast();
   const [draft, setDraft] = useState(name);
   const [isPending, startTransition] = useTransition();
   const changed = draft.trim() !== name && draft.trim().length > 0;
+  const [teamSize, setTeamSize] = useState(about.teamSize);
+  const [kind, setKind] = useState(about.kind);
+  const aboutChanged = Boolean(teamSize && kind) && (teamSize !== about.teamSize || kind !== about.kind);
+  const advice = planAdvice(teamSize);
+
+  function saveAbout(e: React.FormEvent) {
+    e.preventDefault();
+    if (!aboutChanged) return;
+    startTransition(async () => {
+      const res = await setWorkspaceProfileAction({ teamSize: teamSize as TeamSize, kind: kind as OrgKind });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        notify("Saved.", "success");
+        router.refresh();
+      }
+    });
+  }
 
   function save(e: React.FormEvent) {
     e.preventDefault();
@@ -45,6 +63,40 @@ export function WorkspaceNamePanel({ name, facts }: { name: string; facts: { lab
             Save
           </Button>
         </div>
+      </form>
+      <form onSubmit={saveAbout} className="space-y-1.5">
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-[8rem] flex-1 space-y-1.5 text-xs font-semibold text-foreground">
+            People using it
+            <select className="input w-full font-normal" value={teamSize} onChange={(e) => setTeamSize(e.target.value)}>
+              <option value="" disabled>
+                Choose
+              </option>
+              {TEAM_SIZES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-[12rem] flex-[2] space-y-1.5 text-xs font-semibold text-foreground">
+            What describes you
+            <select className="input w-full font-normal" value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="" disabled>
+                Choose
+              </option>
+              {ORG_KINDS.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" variant="ghost" disabled={!aboutChanged || isPending} className="min-h-[40px] text-xs">
+            Save
+          </Button>
+        </div>
+        {advice && <p className="text-xs text-muted-foreground">{advice.text}</p>}
       </form>
       <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
         {facts.map((f) => (

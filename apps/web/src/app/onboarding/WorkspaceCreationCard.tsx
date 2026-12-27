@@ -6,6 +6,8 @@ import Link from "next/link";
 import { createOrganizationAction, type AuthActionResult } from "@/app/auth/actions";
 import { Building2, AlertCircle, ArrowRight } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
+import { ChoiceChips } from "@/components/ui/ChoiceChips";
+import { ORG_KINDS, TEAM_SIZES, planAdvice } from "@growth-os/shared";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -28,6 +30,9 @@ function SubmitButton() {
 
 export function WorkspaceCreationCard({ userEmail, hasWorkspace }: { userEmail: string; hasWorkspace: boolean }) {
   const [name, setName] = useState("");
+  const [size, setSize] = useState("");
+  const [kind, setKind] = useState("");
+  const advice = planAdvice(size);
   const [state, formAction] = useActionState<AuthActionResult, FormData>(createOrganizationAction, {});
 
   return (
@@ -57,6 +62,9 @@ export function WorkspaceCreationCard({ userEmail, hasWorkspace }: { userEmail: 
             </label>
             <input id="workspace-name" type="text" name="name" required maxLength={120} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Acme Marketing" className="input w-full" />
           </div>
+          <ChoiceChips legend="How many people will use it?" name="teamSize" options={TEAM_SIZES} value={size} onChange={setSize} />
+          {advice && <p className="-mt-2 text-xs text-muted-foreground">{advice.text}</p>}
+          <ChoiceChips legend="What best describes you?" name="kind" options={ORG_KINDS} value={kind} onChange={setKind} />
           <SubmitButton />
         </form>
 

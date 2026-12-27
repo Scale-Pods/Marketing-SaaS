@@ -1095,9 +1095,27 @@ export type NotificationPrefRow = {
 export type Database = {
   public: {
     Tables: {
+      custom_roles: {
+        Row: { id: string; org_id: string; name: string; description: string; base_role: OrgRole; levels: Json; created_by: string | null; created_at: string; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      teams: {
+        Row: { id: string; org_id: string; name: string; description: string; created_by: string | null; created_at: string; updated_at: string };
+        Insert: { org_id: string; name: string; description?: string };
+        Update: { name?: string; description?: string; updated_at?: string };
+        Relationships: [];
+      };
+      team_members: {
+        Row: { id: string; org_id: string; team_id: string; user_id: string; created_at: string };
+        Insert: { org_id: string; team_id: string; user_id: string };
+        Update: never;
+        Relationships: [];
+      };
       organizations: {
         /** The two switches are changed only through set_workspace_pause. */
-        Row: Organization & { ai_paused: boolean; publishing_paused: boolean };
+        Row: Organization & { ai_paused: boolean; publishing_paused: boolean; team_size: string | null; org_kind: string | null };
         Insert: {
           id?: string;
           name: string;
@@ -1107,10 +1125,14 @@ export type Database = {
           trial_ends_at?: string | null;
           created_by: string;
           onboarding_state?: Json | OnboardingState;
+          team_size?: string | null;
+          org_kind?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
+          team_size?: string | null;
+          org_kind?: string | null;
           id?: string;
           name?: string;
           slug?: string;
@@ -1147,7 +1169,7 @@ export type Database = {
         Relationships: [];
       };
       memberships: {
-        Row: Membership & { last_active_at: string | null };
+        Row: Membership & { last_active_at: string | null; custom_role_id: string | null };
         Insert: {
           org_id: string;
           user_id: string;
@@ -1163,6 +1185,7 @@ export type Database = {
           role?: OrgRole;
           status?: MembershipStatus;
           monthly_credit_cap?: number | null;
+          custom_role_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1209,7 +1232,7 @@ export type Database = {
         Relationships: [];
       };
       invitations: {
-        Row: Invitation;
+        Row: Invitation & { custom_role_id: string | null };
         Insert: {
           id?: string;
           org_id: string;
@@ -1217,6 +1240,7 @@ export type Database = {
           role: OrgRole;
           token_hash: string;
           invited_by: string;
+          custom_role_id?: string | null;
           expires_at?: string;
           accepted_at?: string | null;
           created_at?: string;
@@ -2068,9 +2092,15 @@ export type Database = {
         Args: {
           p_name: string;
           p_slug: string;
+          p_team_size?: string | null;
+          p_kind?: string | null;
         };
         Returns: string;
       };
+      save_custom_role: { Args: { p_org: string; p_id: string | null; p_name: string; p_description: string; p_levels: Json }; Returns: string };
+      delete_custom_role: { Args: { p_org: string; p_id: string }; Returns: number };
+      assign_custom_role: { Args: { p_org: string; p_user: string; p_role_id: string }; Returns: undefined };
+      save_team: { Args: { p_org: string; p_id: string | null; p_name: string; p_description: string; p_members: string[] }; Returns: string };
       accept_invitation: {
         Args: {
           p_token: string;

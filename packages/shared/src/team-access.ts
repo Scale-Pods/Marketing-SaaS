@@ -68,3 +68,68 @@ export function isCustomised(role: string, stored: Readonly<Record<string, Acces
     return shownLevel(mine, f) !== shownLevel(roleDefault(role, f.key), f);
   });
 }
+
+export type RoleLevels = Record<string, AccessLevelName>;
+
+const look = (...keys: string[]): RoleLevels => Object.fromEntries(keys.map((k) => [k, "view"]));
+
+/** Ready-made custom roles to start from. A screen a role does not name is closed to it. */
+export const ROLE_TEMPLATES: readonly { name: string; description: string; levels: RoleLevels }[] = [
+  {
+    name: "Writer",
+    description: "Writes posts and blogs, and works on their own tasks.",
+    levels: { ...look("brand", "trends", "strategy", "calendar", "review", "publishing"), studio: "full", carousel_studio: "edit", blog: "edit", board: "edit" },
+  },
+  {
+    name: "Designer",
+    description: "Makes pictures, carousels and video, and works on their own tasks.",
+    levels: { ...look("brand", "calendar", "review"), studio: "full", carousel_studio: "full", video_studio: "full", board: "edit" },
+  },
+  {
+    name: "Content lead",
+    description: "Runs the content: edits, approves, schedules and hands out tasks.",
+    levels: {
+      ...look("intelligence", "trends", "calendar", "analytics", "team"),
+      brand: "edit", trend_alerts: "edit", strategy: "edit", studio: "full", carousel_studio: "full", video_studio: "full",
+      review: "full", publishing: "edit", blog: "full", board: "full",
+    },
+  },
+  {
+    name: "Task manager",
+    description: "Assigns work and follows it through, without changing content.",
+    levels: { ...look("brand", "calendar", "publishing", "review", "analytics", "team", "strategy"), board: "full" },
+  },
+  {
+    name: "Approver",
+    description: "Approves or sends back, and can see the rest.",
+    levels: { ...look("brand", "strategy", "studio", "carousel_studio", "video_studio", "calendar", "publishing", "blog", "analytics"), review: "full", board: "edit" },
+  },
+  {
+    name: "Client guest",
+    description: "Looks at the queue, the calendar and the results, and comments.",
+    levels: look("review", "calendar", "analytics"),
+  },
+];
+
+const DOES: readonly { say: string; keys: string[]; min: AccessLevelName }[] = [
+  { say: "create content", keys: ["studio", "carousel_studio", "video_studio", "blog"], min: "edit" },
+  { say: "approve posts", keys: ["review"], min: "full" },
+  { say: "schedule and publish", keys: ["publishing"], min: "edit" },
+  { say: "create and assign tasks", keys: ["board"], min: "full" },
+  { say: "work on their own tasks", keys: ["board"], min: "edit" },
+  { say: "set up strategy", keys: ["brand", "strategy", "trend_alerts"], min: "edit" },
+];
+
+/** Has anyone changed this person's access away from what their custom role gives? Mirrors private.apply_role_levels. */
+export function differsFromRole(levels: Readonly<Record<string, AccessLevelName | undefined>>, stored: Readonly<Record<string, AccessLevelName>>): boolean {
+  return ACCESS_FEATURES.some((f) => shownLevel(stored[f.key] ?? "none", f) !== shownLevel(levels[f.key] ?? "none", f));
+}
+
+/** One line saying what someone with these levels can do. */
+export function roleSummary(levels: Readonly<Record<string, AccessLevelName | undefined>>): string {
+  const at = (key: string) => RANK[levels[key] ?? "none"];
+  let does = DOES.filter((d) => d.keys.some((k) => at(k) >= RANK[d.min])).map((d) => d.say);
+  if (does.includes("create and assign tasks")) does = does.filter((d) => d !== "work on their own tasks");
+  if (does.length) return `Can ${does.join(", ")}.`;
+  return ACCESS_FEATURES.some((f) => at(f.key) > 0) ? "Can look and comment, but not change anything." : "Cannot open any screen yet.";
+}

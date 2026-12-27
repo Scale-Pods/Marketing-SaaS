@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { createLogger, isEmailLinkSession, passwordProblem, workspaceSlug } from "@growth-os/shared";
+import { createLogger, isEmailLinkSession, isOrgKind, isTeamSize, passwordProblem, workspaceSlug } from "@growth-os/shared";
 import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/api/audit";
@@ -121,12 +121,15 @@ export async function createOrganizationAction(
 
   const name = ((formData.get("name") as string) || "").trim().slice(0, 120);
   if (!name) return { error: "Please type your company or team name." };
+  const teamSize = formData.get("teamSize");
+  const kind = formData.get("kind");
+  if (!isTeamSize(teamSize) || !isOrgKind(kind)) return { error: "Please answer both questions about how you will use it." };
 
   // The short name is made from the name. If it is taken or reserved, try again with a few extra characters.
   let orgId: string | null = null;
   for (let attempt = 0; attempt < 4 && !orgId; attempt++) {
     const slug = workspaceSlug(name, attempt ? crypto.randomUUID().slice(0, 4) : "");
-    const { data, error } = await supabase.rpc("create_organization", { p_name: name, p_slug: slug });
+    const { data, error } = await supabase.rpc("create_organization", { p_name: name, p_slug: slug, p_team_size: teamSize, p_kind: kind });
     if (!error) orgId = data;
     else if (!(error.code === "23505" || /unique|reserved/i.test(error.message))) return { error: error.message };
   }

@@ -20,7 +20,7 @@ export default async function SettingsPage() {
   const seesLeads = ctx.features.find((f) => f.feature === "leads")?.level !== "none";
 
   const [flags, plan, balance, accounts, members, automations] = await Promise.all([
-    supabase.from("organizations").select("ai_paused, publishing_paused").eq("id", org.id).single(),
+    supabase.from("organizations").select("ai_paused, publishing_paused, team_size, org_kind").eq("id", org.id).single(),
     supabase.from("plans").select("name").eq("id", org.plan_id).maybeSingle(),
     manager ? supabase.from("credit_balance").select("balance").eq("org_id", org.id).maybeSingle() : null,
     manager ? supabase.from("social_accounts").select("status").eq("org_id", org.id).neq("status", "disconnected") : null,
@@ -86,7 +86,7 @@ export default async function SettingsPage() {
         />
         <div className="space-y-4">
           <AppearancePanel />
-          {manager && <WorkspaceNamePanel name={org.name} facts={facts} />}
+          {manager && <WorkspaceNamePanel name={org.name} facts={facts} about={{ teamSize: flags.data?.team_size ?? "", kind: flags.data?.org_kind ?? "" }} />}
         </div>
       </div>
 

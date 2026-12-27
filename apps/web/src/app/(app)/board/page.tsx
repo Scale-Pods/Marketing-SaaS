@@ -1,6 +1,7 @@
 import type { Ticket, TicketActivity, TicketAttachment, TicketComment } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { loadTeamGroups } from "@/lib/server-only/team";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { BoardView } from "@/components/board/BoardView";
@@ -20,7 +21,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
     // With a brand chosen, its tasks and the ones that belong to no brand.
     let query = supabase.from("tickets").select("*").eq("org_id", org.id);
     if (brand) query = query.or(`brand_id.eq.${brand.id},brand_id.is.null`);
-    const [ticketsRes, peopleRes] = await Promise.all([query.order("updated_at", { ascending: false }).limit(LIMIT), supabase.rpc("board_people", { p_org: org.id })]);
+    const [ticketsRes, peopleRes, teams] = await Promise.all([query.order("updated_at", { ascending: false }).limit(LIMIT), supabase.rpc("board_people", { p_org: org.id }), loadTeamGroups(ctx)]);
     // An empty board would read as "there is no work".
     if (ticketsRes.error || peopleRes.error) throw new Error("The board could not be loaded.");
     const rows = (ticketsRes.data ?? []) as Ticket[];
@@ -55,6 +56,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         tickets={rows.map(toBoardTicket)}
         people={(peopleRes.data ?? []).map((p) => ({ userId: p.user_id, name: p.full_name, avatar: p.avatar_url, level: p.level }))}
         brands={ctx.brands.map((b) => ({ id: b.id, name: b.name }))}
+        teams={teams.map((t) => ({ id: t.id, name: t.name, memberIds: t.memberIds }))}
         activeBrandId={brand?.id ?? null}
         meId={ctx.user.id}
         level={level === "full" ? "full" : level === "edit" ? "edit" : "view"}

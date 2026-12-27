@@ -11,27 +11,32 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
+import { roleSummary } from "@growth-os/shared";
 import { createInvitationAction, revokeInvitationAction } from "@/app/(app)/settings/team/actions";
-import type { TeamMember } from "./types";
+import type { CustomRole, TeamMember } from "./types";
 import { ROLES, ROLE_INFO, STATUS_INFO, initials } from "./roles";
 
 export interface InviteRow {
   id: string;
   email: string;
   role: string;
+  customRoleId: string | null;
   expiresAt: string;
 }
 
 interface TeamListProps {
   members: TeamMember[];
   invites: InviteRow[];
+  roles: CustomRole[];
+  /** The plan includes custom roles, so they can be handed out. */
+  canUseRoles: boolean;
   canManage: boolean;
   isOwner: boolean;
   /** Seats the plan allows; -1 is unlimited, null unknown. */
   seatLimit: number | null;
 }
 
-export function TeamList({ members, invites, canManage, isOwner, seatLimit }: TeamListProps) {
+export function TeamList({ members, invites, roles, canUseRoles, canManage, isOwner, seatLimit }: TeamListProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [query, setQuery] = useState("");
@@ -46,6 +51,13 @@ export function TeamList({ members, invites, canManage, isOwner, seatLimit }: Te
   const seatsUsed = members.filter((m) => m.status !== "suspended").length;
   const full = seatLimit !== null && seatLimit !== -1 && seatsUsed >= seatLimit;
   const roleOptions: string[] = isOwner ? ["owner", ...ROLES] : [...ROLES];
+  // A custom role is picked as "custom:<id>".
+  const custom = new Map(roles.map((r) => [r.id, r]));
+  const roleName = (builtIn: string, customRoleId: string | null) => (customRoleId && custom.get(customRoleId)?.name) || (ROLE_INFO[builtIn]?.label ?? builtIn);
+  const choices = [
+    ...roleOptions.map((r) => ({ value: r, label: ROLE_INFO[r]!.label, what: ROLE_INFO[r]!.what })),
+    ...(canUseRoles ? roles.map((r) => ({ value: `custom:${r.id}`, label: r.name, what: r.description || roleSummary(r.levels) })) : []),
+  ];
 
   function close() {
     setInviting(false);
@@ -59,7 +71,9 @@ export function TeamList({ members, invites, canManage, isOwner, seatLimit }: Te
         const gone = await revokeInvitationAction({ invitationId: replace });
         if (!gone.ok) return notify(gone.error.message, "error");
       }
-      const res = await createInvitationAction({ email: to, role: as as "editor" });
+      // with a custom role the database sets the built-in role underneath it; "viewer" is only a placeholder
+      const customRoleId = as.startsWith("custom:") ? as.slice(7) : undefined;
+      const res = await createInvitationAction({ email: to, role: (customRoleId ? "viewer" : as) as "editor", customRoleId });
       if (!res.ok) return notify(res.error.message, "error");
       setLink({ email: res.data.email, url: res.data.link });
       setInviting(true);
@@ -124,7 +138,7 @@ export function TeamList({ members, invites, canManage, isOwner, seatLimit }: Te
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{m.email}</span>
                   </span>
-                  <span className="hidden w-20 shrink-0 text-xs text-foreground md:block">{ROLE_INFO[m.role]?.label ?? m.role}</span>
+                  <span className="hidden w-24 shrink-0 truncate text-xs text-foreground md:block">{roleName(m.role, m.customRoleId)}</span>
                   {canManage && (
                     <>
                       <span className="hidden w-36 shrink-0 text-xs text-muted-foreground lg:block">
@@ -154,11 +168,11 @@ export function TeamList({ members, invites, canManage, isOwner, seatLimit }: Te
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold text-foreground">{i.email}</span>
                   <span className="text-muted-foreground">
-                    {ROLE_INFO[i.role]?.label ?? i.role} · link expires {formatDistanceToNow(new Date(i.expiresAt), { addSuffix: true })}
+                    {roleName(i.role, i.customRoleId)} · link expires {formatDistanceToNow(new Date(i.expiresAt), { addSuffix: true })}
                   </span>
                 </span>
                 <span className="flex gap-2">
-                  <Button variant="ghost" disabled={isPending} onClick={() => create(i.email, i.role, i.id)} className="min-h-[36px] text-xs">
+                  <Button variant="ghost" disabled={isPending} onClick={() => create(i.email, i.customRoleId ? `custom:${i.customRoleId}` : i.role, i.id)} className="min-h-[36px] text-xs">
                     New link
                   </Button>
                   <Button variant="ghost" disabled={isPending} onClick={() => revoke(i.id)} className="min-h-[36px] text-xs">
@@ -205,16 +219,18 @@ export function TeamList({ members, invites, canManage, isOwner, seatLimit }: Te
               <input id="invite-email" type="email" required maxLength={254} autoFocus className="input w-full" placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
             <fieldset className="space-y-2">
-              <legend className="text-xs font-semibold text-foreground">Role</legend>
-              {roleOptions.map((r) => (
-                <label key={r} className={`panel flex cursor-pointer items-start gap-3 !p-3 ${role === r ? "ring-1 ring-primary/60" : ""}`}>
-                  <input type="radio" name="role" value={r} checked={role === r} onChange={() => setRole(r)} className="mt-0.5 accent-primary" />
-                  <span>
-                    <span className="block text-xs font-semibold text-foreground">{ROLE_INFO[r]!.label}</span>
-                    <span className="block text-[11px] text-muted-foreground">{ROLE_INFO[r]!.what}</span>
-                  </span>
-                </label>
-              ))}
+              <legend className="mb-2 text-xs font-semibold text-foreground">Role</legend>
+              <div className="max-h-[42vh] space-y-2 overflow-y-auto pr-1">
+                {choices.map((c) => (
+                  <label key={c.value} className={`panel flex cursor-pointer items-start gap-3 !p-3 ${role === c.value ? "ring-1 ring-primary/60" : ""}`}>
+                    <input type="radio" name="role" value={c.value} checked={role === c.value} onChange={() => setRole(c.value)} className="mt-0.5 accent-primary" />
+                    <span>
+                      <span className="block text-xs font-semibold text-foreground">{c.label}</span>
+                      <span className="block text-[11px] text-muted-foreground">{c.what}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={close} className="text-xs">
