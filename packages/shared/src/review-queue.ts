@@ -7,6 +7,9 @@ export interface ReviewItemState {
   submittedBy: string | null;
   createdBy: string | null;
   editedBy: string | null;
+  /** Set only where the workspace uses approval steps: what the database says this person may do at this step. */
+  stepCanApprove?: boolean;
+  stepCanSendBack?: boolean;
 }
 
 export interface ReviewViewer {
@@ -20,12 +23,13 @@ export interface ReviewViewer {
 const EDITABLE = ["draft", "ready", "rejected"];
 
 /** Why this person cannot approve the post right now, or null if they can. */
-export function approveBlocker(item: ReviewItemState, viewer: ReviewViewer): "level" | "status" | "own" | null {
+export function approveBlocker(item: ReviewItemState, viewer: ReviewViewer): "level" | "status" | "own" | "step" | null {
   if (viewer.level < 3) return "level";
   if (item.status !== "ready" && item.status !== "in_review") return "status";
   const wroteIt = item.createdBy === viewer.userId || item.editedBy === viewer.userId;
   const sentIt = item.status === "in_review" && item.submittedBy === viewer.userId;
-  return viewer.twoPerson && (wroteIt || sentIt) ? "own" : null;
+  if (viewer.twoPerson && (wroteIt || sentIt)) return "own";
+  return item.stepCanApprove === false ? "step" : null;
 }
 
 export function reviewActions(item: ReviewItemState, viewer: ReviewViewer) {
@@ -33,7 +37,7 @@ export function reviewActions(item: ReviewItemState, viewer: ReviewViewer) {
   const canEdit = viewer.level >= 2;
   return {
     approve: approveBlocker(item, viewer) === null,
-    sendBack: viewer.level >= 3 && (item.status === "ready" || item.status === "in_review"),
+    sendBack: viewer.level >= 3 && (item.status === "ready" || item.status === "in_review") && item.stepCanSendBack !== false,
     send: canEdit && editable,
     revise: canEdit && editable,
     replace: canEdit && item.status !== "published" && item.status !== "archived",

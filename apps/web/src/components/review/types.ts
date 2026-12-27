@@ -36,6 +36,8 @@ export interface ReviewAccess {
   canUpload: boolean;
   /** May write and schedule posts in Publishing. */
   canWrite: boolean;
+  /** The names of the workspace’s approval steps, in order. Empty: one approval, and the writer may pick who. */
+  stepNames: string[];
 }
 
 export interface Reviewer {
@@ -44,12 +46,24 @@ export interface Reviewer {
   role: string;
 }
 
+/** Where a post waiting for approval stands, and what this person may do about it (from the database). */
+export interface ReviewStep {
+  step: number;
+  steps: number;
+  name: string;
+  canApprove: boolean;
+  canSendBack: boolean;
+  named: boolean;
+  waitingFor: string[];
+}
+
 export interface ReviewContentItem extends ContentItem {
   media: ContentItemMedia[];
   /** The note from the last time it was sent back, while it is still sent back. */
   sentBackNote: string | null;
   reviewerName: string | null;
   sentByName: string | null;
+  approvalStep: ReviewStep | null;
 }
 
 export const STATUS_META: Record<ContentItem["status"], { label: string; tone: BadgeTone }> = {
@@ -63,11 +77,13 @@ export const STATUS_META: Record<ContentItem["status"], { label: string; tone: B
   archived: { label: "Archived", tone: "grey" },
 };
 
-export const itemState = (i: ContentItem): ReviewItemState => ({
+export const itemState = (i: ContentItem & { approvalStep?: ReviewStep | null }): ReviewItemState => ({
   status: i.status,
   submittedBy: i.submitted_by,
   createdBy: i.created_by,
   editedBy: i.edited_by,
+  stepCanApprove: i.approvalStep?.canApprove,
+  stepCanSendBack: i.approvalStep?.canSendBack,
 });
 
 export const viewerOf = (me: string, access: ReviewAccess): ReviewViewer => ({
@@ -77,8 +93,11 @@ export const viewerOf = (me: string, access: ReviewAccess): ReviewViewer => ({
 });
 
 /** Reviewers this person may pick for a post: on a two-person plan, never the writer or themselves. */
-export const reviewerChoices = (reviewers: Reviewer[], item: ContentItem, me: string, access: ReviewAccess): Reviewer[] =>
-  access.makerChecker ? reviewers.filter((r) => r.userId !== me && r.userId !== item.created_by && r.userId !== item.edited_by) : reviewers;
+export const reviewerChoices = (reviewers: Reviewer[], item: ContentItem, me: string, access: ReviewAccess): Reviewer[] => {
+  // with approval steps, each step decides who reviews
+  if (access.stepNames.length) return [];
+  return access.makerChecker ? reviewers.filter((r) => r.userId !== me && r.userId !== item.created_by && r.userId !== item.edited_by) : reviewers;
+};
 
 export const initials = (name: string): string =>
   name

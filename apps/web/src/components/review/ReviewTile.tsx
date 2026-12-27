@@ -91,7 +91,12 @@ export function ReviewTile({ item, signedUrls, me, access, reviewers, checked, b
       </label>
 
       <span className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
-        {item.status === "in_review" && item.reviewerName && (
+        {item.status === "in_review" && item.approvalStep && (
+          <span title={`Waiting at step ${item.approvalStep.step}: ${item.approvalStep.name}`} className="rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            Step {item.approvalStep.step}/{item.approvalStep.steps}
+          </span>
+        )}
+        {item.status === "in_review" && !item.approvalStep && item.reviewerName && (
           <span
             title={`With ${item.reviewerName} for review`}
             className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-ctaText"
@@ -102,14 +107,14 @@ export function ReviewTile({ item, signedUrls, me, access, reviewers, checked, b
         <span className="rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white" title={new Date(item.created_at).toLocaleString()} suppressHydrationWarning>
           {formatDistanceToNowStrict(new Date(item.created_at), { addSuffix: true })}
         </span>
-        {canSend && <SendMenu name={name} choices={reviewerChoices(reviewers, item, me, access)} busy={busy} onSend={onSend} />}
+        {canSend && <SendMenu name={name} choices={reviewerChoices(reviewers, item, me, access)} firstStep={access.stepNames[0]} busy={busy} onSend={onSend} />}
       </span>
     </div>
   );
 }
 
 /** The ⋯ on a tile. Drawn onto the page body, because a tile clips anything that sticks out of it. */
-function SendMenu({ name, choices, busy, onSend }: { name: string; choices: Reviewer[]; busy: boolean; onSend: (reviewerId: string | undefined) => void }) {
+function SendMenu({ name, choices, firstStep, busy, onSend }: { name: string; choices: Reviewer[]; firstStep?: string; busy: boolean; onSend: (reviewerId: string | undefined) => void }) {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -175,7 +180,7 @@ function SendMenu({ name, choices, busy, onSend }: { name: string; choices: Revi
               <Send className="h-3 w-3" /> Send for review to
             </p>
             <button type="button" disabled={busy} onClick={() => pick(undefined)} className={row}>
-              Anyone who can approve
+              {firstStep ? `Step 1: ${firstStep}` : "Anyone who can approve"}
             </button>
             {choices.map((r) => (
               <button key={r.userId} type="button" disabled={busy} onClick={() => pick(r.userId)} className={row}>

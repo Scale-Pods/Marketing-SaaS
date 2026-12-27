@@ -482,6 +482,9 @@ insert into public.teams (org_id, name) select isolation_test.id('org_' || x), '
 insert into public.team_members (org_id, team_id, user_id)
   select t.org_id, t.id, m.user_id from public.teams t join public.memberships m on m.org_id = t.org_id and m.role = 'owner';
 
+insert into public.approval_steps (org_id, position, name)
+  select isolation_test.id('org_' || x), 1, 'Org ' || x || ' secret step' from unnest(array['a', 'b']) as x;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -5179,6 +5182,184 @@ begin
   perform isolation_test.record('roles', 'memberships', 'postgres', 'a member of org A holds a role when it is deleted',
     exists (select 1 from public.memberships where org_id = v_a and custom_role_id is not null));
   perform isolation_test.record('roles', 'apply_role_levels', 'authenticated', 'cannot be called directly', not has_function_privilege('authenticated', 'private.apply_role_levels(uuid,uuid,jsonb)', 'execute'));
+end;
+$$;
+
+-- Approval steps: each step is decided by the right person, in order, and only the last one approves ------------------------
+do $$
+declare
+  v_e uuid; v_brand uuid; v_team uuid; v_owner uuid; v_writer uuid; v_editor uuid; v_final uuid;
+  v_k text; f text; res record; i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid; i6 uuid; i7 uuid; i8 uuid;
+  c_two text;
+begin
+  insert into isolation_test.ids values
+    ('h_owner', '80000000-0000-0000-0000-000000000001'), ('h_writer', '80000000-0000-0000-0000-000000000002'),
+    ('h_editor', '80000000-0000-0000-0000-000000000003'), ('h_final', '80000000-0000-0000-0000-000000000004');
+  foreach v_k in array array['h_owner','h_writer','h_editor','h_final'] loop
+    insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    values (isolation_test.id(v_k), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_k || '@isolation.test', '', now(), '{}', '{}', now(), now());
+  end loop;
+  v_owner := isolation_test.id('h_owner'); v_writer := isolation_test.id('h_writer');
+  v_editor := isolation_test.id('h_editor'); v_final := isolation_test.id('h_final');
+  select * into res from isolation_test.try('h_owner', $q$select public.create_organization('Org E','iso-org-e')$q$);
+  select id into v_e from public.organizations where slug = 'iso-org-e';
+  select id into v_brand from public.brands where org_id = v_e limit 1;
+  insert into public.memberships (org_id, user_id, role) values (v_e, v_writer, 'editor'), (v_e, v_editor, 'editor'), (v_e, v_final, 'reviewer');
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_e, v_editor, 'review', 'full');
+  insert into public.teams (org_id, name) values (v_e, 'Editors') returning id into v_team;
+  insert into public.team_members (org_id, team_id, user_id) values (v_e, v_team, v_editor);
+  insert into public.content_items (org_id, brand_id, type, status, title, body, created_by)
+    select v_e, v_brand, 'caption', 'ready', 'S' || n, 'body ' || n, v_writer from generate_series(1, 8) n;
+  select id into i1 from public.content_items where org_id = v_e and title = 'S1';
+  select id into i2 from public.content_items where org_id = v_e and title = 'S2';
+  select id into i3 from public.content_items where org_id = v_e and title = 'S3';
+  select id into i4 from public.content_items where org_id = v_e and title = 'S4';
+  select id into i5 from public.content_items where org_id = v_e and title = 'S5';
+  select id into i6 from public.content_items where org_id = v_e and title = 'S6';
+  select id into i7 from public.content_items where org_id = v_e and title = 'S7';
+  select id into i8 from public.content_items where org_id = v_e and title = 'S8';
+  c_two := format('[{"name":"Editor check","kind":"team","value":"%s"},{"name":"Final","kind":"user","value":"%s"}]', v_team, v_final);
+
+  -- setting the steps
+  foreach v_k in array array['h_writer','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format('select public.save_approval_steps(%L, %L::jsonb)', v_e, c_two));
+    perform isolation_test.record('steps', 'save_approval_steps', v_k, 'cannot set them', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  foreach f in array array[
+    format('[{"name":"Writer signs","kind":"user","value":"%s"}]', v_writer),
+    '[{"name":"a","kind":"anyone"},{"name":"b","kind":"anyone"},{"name":"c","kind":"anyone"},{"name":"d","kind":"anyone"}]',
+    format('[{"name":"Theirs","kind":"team","value":"%s"}]', (select id from public.teams where org_id = isolation_test.id('org_a') limit 1)),
+    format('[{"name":"Theirs","kind":"user","value":"%s"}]', isolation_test.id('b_owner')),
+    '[{"name":"","kind":"anyone"}]', '[{"name":"x","kind":"everyone"}]'
+  ] loop
+    select * into res from isolation_test.try('h_owner', format('select public.save_approval_steps(%L, %L::jsonb)', v_e, f));
+    perform isolation_test.record('steps', 'save_approval_steps', 'h_owner', 'refuses a step nobody can decide, four steps, outsiders and nonsense', res.state = '22023', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  select * into res from isolation_test.try('h_owner', format('select public.save_approval_steps(%L, %L::jsonb)', v_e, c_two));
+  perform isolation_test.record('steps', 'save_approval_steps', 'h_owner', 'positive control: two steps', res.state is null and (select count(*) from public.approval_steps where org_id = v_e) = 2, res.msg);
+  foreach f in array array[
+    format('insert into public.approval_steps (org_id, position, name) values (%L, 3, ''x'')', v_e),
+    format('delete from public.approval_steps where org_id = %L', v_e),
+    format('update public.review_requests set step = 2, steps = 2 where org_id = %L', v_e)
+  ] loop
+    select * into res from isolation_test.try('h_owner', f);
+    perform isolation_test.record('steps', 'direct writes', 'h_owner', 'refused: ' || left(f, 30), res.state = '42501' or coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+
+  -- step 1, then step 2
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L, %L)', i1, v_final));
+  perform isolation_test.record('steps', 'submit_for_review', 'h_writer', 'the step decides the reviewer, not the writer', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i1));
+  perform isolation_test.record('steps', 'submit_for_review', 'h_writer', 'starts at step 1 and tells who the step names', res.state is null
+    and exists (select 1 from public.review_requests where content_item_id = i1 and status = 'pending' and step = 1 and steps = 2 and step_name = 'Editor check')
+    and exists (select 1 from public.notifications where org_id = v_e and user_id = v_editor and type = 'assigned_for_review')
+    and not exists (select 1 from public.notifications where org_id = v_e and user_id = v_final), res.msg);
+  select * into res from isolation_test.try('h_final', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('steps', 'decide_review', 'h_final', 'cannot take a step meant for someone else', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_final', format('select public.decide_review(%L, ''send_back'')', i1));
+  perform isolation_test.record('steps', 'decide_review', 'h_final', 'nor send it back', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_writer', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('steps', 'decide_review', 'h_writer', 'the writer cannot approve', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'', ''reads well'')', i1));
+  perform isolation_test.record('steps', 'decide_review', 'h_editor', 'step 1 hands over to step 2 and does not approve the post', res.state is null
+    and exists (select 1 from public.content_items where id = i1 and status = 'in_review' and approved_at is null)
+    and exists (select 1 from public.review_requests where content_item_id = i1 and status = 'pending' and step = 2)
+    and exists (select 1 from public.notifications where org_id = v_e and user_id = v_final and title like '%step 2 of 2%'), res.msg);
+  perform isolation_test.record('steps', 'publishing', 'postgres', 'a half-approved post cannot be published',
+    private.publish_block_reason(v_e, i1, v_brand) is not null);
+  select * into res from isolation_test.try('h_owner', format('update public.content_items set status = ''approved'' where id = %L', i1));
+  perform isolation_test.record('steps', 'content_items', 'h_owner', 'nobody can mark it approved by hand', coalesce(res.rows_affected, 0) = 0 or res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  begin
+    update public.content_items set status = 'approved' where id = i1;
+    perform isolation_test.record('steps', 'content_items', 'postgres', 'server code cannot either, after only step 1', false, 'ACCEPTED');
+  exception when insufficient_privilege then
+    perform isolation_test.record('steps', 'content_items', 'postgres', 'server code cannot either, after only step 1', true);
+  end;
+  perform isolation_test.record('steps', 'review_steps', 'h_final', 'the screen is told it is their turn',
+    isolation_test.count_as('h_final', format('select count(*) from public.review_steps(%L, array[%L]::uuid[]) where step = 2 and steps = 2 and can_approve and named', v_e, i1)) = 1
+    and isolation_test.count_as('h_editor', format('select count(*) from public.review_steps(%L, array[%L]::uuid[]) where can_approve or can_send_back', v_e, i1)) = 0);
+  perform isolation_test.record('steps', 'review_steps', 'b_owner', 'another workspace learns nothing',
+    isolation_test.count_as('b_owner', format('select count(*) from public.review_steps(%L, array[%L]::uuid[])', v_e, i1)) = 0);
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('steps', 'decide_review', 'h_editor', 'cannot also take step 2', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_final', format('select public.decide_review(%L, ''approve'')', i1));
+  perform isolation_test.record('steps', 'decide_review', 'h_final', 'the last step approves the post', res.state is null
+    and exists (select 1 from public.content_items where id = i1 and status = 'approved' and approved_at is not null), res.msg);
+
+  -- sending back starts again at step 1
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i2));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i2));
+  select * into res from isolation_test.try('h_final', format('select public.decide_review(%L, ''send_back'', ''change the opening'')', i2));
+  perform isolation_test.record('steps', 'decide_review', 'h_final', 'sent back at step 2 goes to the writer', res.state is null
+    and exists (select 1 from public.content_items where id = i2 and status = 'rejected'), res.msg);
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i2));
+  perform isolation_test.record('steps', 'submit_for_review', 'h_writer', 'and it starts again at step 1', res.state is null
+    and exists (select 1 from public.review_requests where content_item_id = i2 and status = 'pending' and step = 1), res.msg);
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i2));
+  update public.content_items set body = 'changed after step 1' where id = i2;
+  perform isolation_test.record('steps', 'content change', 'postgres', 'a change between steps withdraws the round',
+    exists (select 1 from public.content_items where id = i2 and status = 'ready')
+    and not exists (select 1 from public.review_requests where content_item_id = i2 and status = 'pending'));
+
+  -- approving straight from the queue only passes step 1
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i7));
+  perform isolation_test.record('steps', 'decide_review', 'h_editor', 'approving a ready post passes step 1 only', res.state is null
+    and exists (select 1 from public.content_items where id = i7 and status = 'in_review')
+    and exists (select 1 from public.review_requests where content_item_id = i7 and status = 'pending' and step = 2), res.msg);
+
+  -- an owner stands in, but not for two steps
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i3));
+  select * into res from isolation_test.try('h_owner', format('select public.decide_review(%L, ''approve'')', i3));
+  perform isolation_test.record('steps', 'decide_review', 'h_owner', 'an owner can stand in for a step', res.state is null, res.msg);
+  select * into res from isolation_test.try('h_owner', format('select public.decide_review(%L, ''approve'')', i3));
+  perform isolation_test.record('steps', 'decide_review', 'h_owner', 'but not take the next one too while its person can', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+
+  -- nobody named can act (the writer is the only editor and the owner is the sender): any approver may
+  update public.content_items set created_by = v_editor where id = i6;
+  select * into res from isolation_test.try('h_owner', format('select public.submit_for_review(%L)', i6));
+  select * into res from isolation_test.try('h_final', format('select public.decide_review(%L, ''approve'')', i6));
+  perform isolation_test.record('steps', 'decide_review', 'h_final', 'a step its own people cannot take does not stick', res.state is null, res.msg);
+
+  -- two steps anyone may approve still need two people
+  select * into res from isolation_test.try('h_owner', format('select public.save_approval_steps(%L, %L::jsonb)', v_e, '[{"name":"One","kind":"anyone"},{"name":"Two","kind":"anyone"}]'));
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i4));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i4));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i4));
+  perform isolation_test.record('steps', 'decide_review', 'h_editor', 'one person, one step', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_final', format('select public.decide_review(%L, ''approve'')', i4));
+  perform isolation_test.record('steps', 'decide_review', 'h_final', 'a second person finishes it', res.state is null
+    and exists (select 1 from public.content_items where id = i4 and status = 'approved'), res.msg);
+
+  -- the named person left
+  select * into res from isolation_test.try('h_owner', format('select public.save_approval_steps(%L, %L::jsonb)', v_e, c_two));
+  delete from public.memberships where org_id = v_e and user_id = v_final;
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i5));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i5));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i5));
+  perform isolation_test.record('steps', 'decide_review', 'h_editor', 'a departed person''s step does not open to anyone', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_owner', format('select public.decide_review(%L, ''approve'')', i5));
+  perform isolation_test.record('steps', 'decide_review', 'h_owner', 'the owner covers it', res.state is null
+    and exists (select 1 from public.content_items where id = i5 and status = 'approved'), res.msg);
+
+  -- a plan without maker-checker: one approval, as before
+  update public.organizations set plan_id = 'starter' where id = v_e;
+  perform isolation_test.record('steps', 'review_steps', 'h_owner', 'no steps on a plan without them',
+    isolation_test.count_as('h_owner', format('select count(*) from public.review_steps(%L, array[%L]::uuid[])', v_e, i8)) = 0);
+  select * into res from isolation_test.try('h_writer', format('select public.submit_for_review(%L)', i8));
+  select * into res from isolation_test.try('h_editor', format('select public.decide_review(%L, ''approve'')', i8));
+  perform isolation_test.record('steps', 'decide_review', 'h_editor', 'one approval is enough there', res.state is null
+    and exists (select 1 from public.content_items where id = i8 and status = 'approved'), res.msg);
+  select * into res from isolation_test.try('h_owner', format('select public.save_approval_steps(%L, %L::jsonb)', v_e, '[{"name":"One","kind":"anyone"}]'));
+  perform isolation_test.record('steps', 'save_approval_steps', 'h_owner', 'cannot add steps on that plan', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('h_owner', format('select public.save_approval_steps(%L, ''[]''::jsonb)', v_e));
+  perform isolation_test.record('steps', 'save_approval_steps', 'h_owner', 'but can clear them', res.state is null and not exists (select 1 from public.approval_steps where org_id = v_e), res.msg);
+
+  foreach f in array array['public.review_steps(uuid,uuid[])', 'public.save_approval_steps(uuid,jsonb)'] loop
+    perform isolation_test.record('steps', split_part(f, '(', 1), 'anon', 'signed-out visitors cannot execute', not has_function_privilege('anon', f, 'execute'));
+  end loop;
+  foreach f in array array['private.notify_step(uuid)', 'private.decide_one(uuid,text,text,uuid)', 'private.can_approve_step(uuid,uuid,integer,uuid,uuid,uuid)'] loop
+    perform isolation_test.record('steps', split_part(f, '(', 1), 'authenticated', 'cannot be called directly', not has_function_privilege('authenticated', f, 'execute'));
+  end loop;
 end;
 $$;
 

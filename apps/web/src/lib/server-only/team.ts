@@ -2,7 +2,7 @@ import "server-only";
 import type { getAppContext } from "@/lib/app-context";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import type { AccessLevelName } from "@growth-os/shared";
-import type { CustomRole, TeamGroup, TeamMember } from "@/components/team/types";
+import type { ApprovalStep, CustomRole, TeamGroup, TeamMember } from "@/components/team/types";
 
 type Context = Awaited<ReturnType<typeof getAppContext>>;
 
@@ -85,4 +85,22 @@ export async function customRolesOn(ctx: Context): Promise<boolean> {
   const { data, error } = await ctx.supabase.from("plan_limits").select("value").eq("plan_id", ctx.org.plan_id).eq("key", "custom_roles").maybeSingle();
   if (error) throw new Error(`Could not read your plan: ${error.message}`);
   return (data?.value ?? 0) !== 0;
+}
+
+/** The approval steps in order, each as the choice it was saved with. */
+export async function loadApprovalSteps(ctx: Context): Promise<ApprovalStep[]> {
+  const { data, error } = await ctx.supabase.from("approval_steps").select("name, user_id, team_id, custom_role_id, role").eq("org_id", ctx.org.id).order("position");
+  if (error) throw new Error(`Could not load the approval steps: ${error.message}`);
+  return (data ?? []).map((s) => ({
+    name: s.name,
+    kind: s.user_id ? "user" : s.team_id ? "team" : s.custom_role_id ? "custom_role" : s.role ? "role" : "anyone",
+    value: s.user_id ?? s.team_id ?? s.custom_role_id ?? s.role ?? null,
+  }));
+}
+
+/** Does the workspace's plan ask for a second person (and so allow approval steps)? */
+export async function approvalPlanOn(ctx: Context): Promise<boolean> {
+  const { data, error } = await ctx.supabase.from("plan_limits").select("value").eq("plan_id", ctx.org.plan_id).eq("key", "maker_checker").maybeSingle();
+  if (error) throw new Error(`Could not read your plan: ${error.message}`);
+  return data?.value === 1;
 }

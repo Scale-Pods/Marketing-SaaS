@@ -42,4 +42,11 @@ assert.ok(mediaPickProblem(["video/mp4", "image/png"]));
 assert.ok(mediaPickProblem(["application/pdf", "application/pdf"]));
 assert.ok(mediaPickProblem(["text/plain"]));
 
+// Approval steps: the database says who the step is for, and the buttons follow.
+assert.equal(approveBlocker(item({ stepCanApprove: false, stepCanSendBack: false }), approver), "step");
+assert.equal(reviewActions(item({ stepCanApprove: false, stepCanSendBack: false }), approver).sendBack, false);
+assert.equal(reviewActions(item({ stepCanApprove: false, stepCanSendBack: true }), approver).sendBack, true, "an earlier step's approver may still send it back");
+assert.equal(approveBlocker(item({ createdBy: "boss", stepCanApprove: true }), approver), "own", "a step never lets the writer approve");
+assert.equal(approveBlocker(item({ stepCanApprove: true }), approver), null);
+
 console.log("review-queue tests passed");

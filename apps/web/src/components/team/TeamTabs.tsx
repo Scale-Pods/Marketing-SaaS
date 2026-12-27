@@ -4,6 +4,7 @@ const TABS = [
   { id: "people", label: "People", href: "/settings/team" },
   { id: "roles", label: "Roles", href: "/settings/team/roles" },
   { id: "teams", label: "Teams", href: "/settings/team/groups" },
+  { id: "approvals", label: "Approvals", href: "/settings/team/approvals" },
 ] as const;
 
 export function TeamTabs({ active }: { active: (typeof TABS)[number]["id"] }) {

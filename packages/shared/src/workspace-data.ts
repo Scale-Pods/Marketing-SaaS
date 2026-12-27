@@ -40,6 +40,7 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "content_attachments" },
   { table: "content_batches" },
   { table: "review_requests" },
+  { table: "approval_steps" },
   { table: "scheduled_posts" },
   { table: "publish_attempts" },
   { table: "post_edits" },

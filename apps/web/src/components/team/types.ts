@@ -7,6 +7,12 @@ export interface CustomRole {
   levels: Record<string, AccessLevelName>;
 }
 
+export interface ApprovalStep {
+  name: string;
+  kind: "anyone" | "role" | "custom_role" | "team" | "user";
+  value: string | null;
+}
+
 export interface TeamGroup {
   id: string;
   name: string;

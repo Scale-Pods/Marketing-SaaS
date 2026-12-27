@@ -324,6 +324,7 @@ export function ReviewView({ brands, defaultBrandId, items, signedUrls, me, acce
           brandId={brandId}
           brandName={brandName}
           reviewers={reviewers.filter((r) => !access.makerChecker || r.userId !== me)}
+          firstStep={access.stepNames[0]}
           onClose={() => setImporting(false)}
           onCreated={() => router.refresh()}
         />

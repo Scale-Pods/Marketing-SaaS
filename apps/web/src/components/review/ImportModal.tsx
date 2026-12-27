@@ -21,10 +21,12 @@ const PLATFORMS = [
 export const MEDIA_ACCEPT = "image/png,image/jpeg,image/webp,video/mp4,video/quicktime,application/pdf";
 
 /** Bring a finished design in from the computer. It joins the queue like any other post: never straight to approved. */
-export function ImportModal({ brandId, brandName, reviewers, onClose, onCreated }: {
+export function ImportModal({ brandId, brandName, reviewers, firstStep, onClose, onCreated }: {
   brandId: string;
   brandName: string;
   reviewers: Reviewer[];
+  /** With approval steps, the name of the first one: nobody is picked by hand then. */
+  firstStep?: string;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -120,10 +122,11 @@ export function ImportModal({ brandId, brandName, reviewers, onClose, onCreated 
             <label htmlFor="import-reviewer" className="text-xs font-semibold text-foreground">Send for review to</label>
             <select id="import-reviewer" value={reviewer} onChange={(e) => setReviewer(e.target.value)} className="input w-full">
               <option value="">Nobody yet</option>
-              <option value="any">Anyone who can approve</option>
-              {reviewers.map((r) => (
-                <option key={r.userId} value={r.userId}>{r.name}</option>
-              ))}
+              <option value="any">{firstStep ? `Step 1: ${firstStep}` : "Anyone who can approve"}</option>
+              {!firstStep &&
+                reviewers.map((r) => (
+                  <option key={r.userId} value={r.userId}>{r.name}</option>
+                ))}
             </select>
           </div>
         </div>

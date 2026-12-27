@@ -207,7 +207,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         steps: [
           "Filter by brand, platform, type or status. “Sent to me” shows what is waiting for you.",
           "Open a post to see it as it will look. Add a comment, a file or a link for the reviewer.",
-          "Press “Send for review” and choose who should check it.",
+          "Press “Send for review” and choose who should check it. If your workspace has approval steps, the post goes to step 1 and moves on each time it is approved.",
           "The reviewer presses “Approve”, or “Send back” with a note on what to change.",
           "“Replace” swaps the picture or video, and “Revise with AI” rewrites the words.",
           "“Import” brings in a design you made somewhere else.",
@@ -358,6 +358,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "“Suspend” blocks someone and keeps their work and settings. “Remove from the workspace” takes them out.",
           "“Roles” makes your own roles, such as Writer or Designer: start from a ready-made one, set each screen, then give it to people or invite them to it. Changing a role changes everyone who has it.",
           "“Teams” groups people, such as your editors. The Board can then show one team’s tasks.",
+          "“Approvals” sets up to three approval steps for posts, such as editor then manager: give each a name and choose who approves it, then press “Save”.",
         ],
         tip: "Each level includes the ones before it: None, View, Edit and Full. None hides the screen and refuses it.",
       },

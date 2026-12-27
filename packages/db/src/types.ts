@@ -1045,6 +1045,10 @@ export type ReviewRequest = {
   decided_by: string | null;
   decided_at: string | null;
   created_at: string;
+  step: number;
+  steps: number;
+  step_name: string | null;
+  round_id: string;
 };
 
 export type ContentComment = {
@@ -1097,6 +1101,12 @@ export type Database = {
     Tables: {
       custom_roles: {
         Row: { id: string; org_id: string; name: string; description: string; base_role: OrgRole; levels: Json; created_by: string | null; created_at: string; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      approval_steps: {
+        Row: { id: string; org_id: string; position: number; name: string; user_id: string | null; team_id: string | null; custom_role_id: string | null; role: OrgRole | null; created_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -2100,6 +2110,11 @@ export type Database = {
       save_custom_role: { Args: { p_org: string; p_id: string | null; p_name: string; p_description: string; p_levels: Json }; Returns: string };
       delete_custom_role: { Args: { p_org: string; p_id: string }; Returns: number };
       assign_custom_role: { Args: { p_org: string; p_user: string; p_role_id: string }; Returns: undefined };
+      review_steps: {
+        Args: { p_org: string; p_items: string[] };
+        Returns: { item_id: string; step: number; steps: number; step_name: string | null; can_approve: boolean; can_send_back: boolean; named: boolean; waiting_for: string[] }[];
+      };
+      save_approval_steps: { Args: { p_org: string; p_steps: Json }; Returns: undefined };
       save_team: { Args: { p_org: string; p_id: string | null; p_name: string; p_description: string; p_members: string[] }; Returns: string };
       accept_invitation: {
         Args: {

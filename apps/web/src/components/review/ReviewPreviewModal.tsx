@@ -350,9 +350,14 @@ export function ReviewPreviewModal({
             )}
             {status === "in_review" && (
               <p className="text-xs text-muted-foreground">
-                With {item.reviewerName ?? "anyone who can approve"}
+                {item.approvalStep
+                  ? `Step ${item.approvalStep.step} of ${item.approvalStep.steps}: ${item.approvalStep.name} · waiting for ${item.approvalStep.waitingFor.join(", ") || "an owner or admin"}`
+                  : `With ${item.reviewerName ?? "anyone who can approve"}`}
                 {item.sentByName ? ` · sent by ${item.sentByName}` : ""}
               </p>
+            )}
+            {status === "ready" && access.stepNames.length > 0 && (
+              <p className="text-xs text-muted-foreground">Approval goes in order: {access.stepNames.join(" → ")}.</p>
             )}
 
             <div className="space-y-2">
@@ -430,6 +435,13 @@ export function ReviewPreviewModal({
             {blocker === "own" && (
               <p role="note" className="text-xs text-muted-foreground">You wrote or last changed this post, so someone else has to approve it.</p>
             )}
+            {blocker === "step" && item.approvalStep && (
+              <p role="note" className="text-xs text-muted-foreground">
+                {item.approvalStep.canSendBack
+                  ? "You approved an earlier step, so someone else has to approve this one."
+                  : `This step (${item.approvalStep.name}) is for ${item.approvalStep.waitingFor.join(", ") || "an owner or admin"}.`}
+              </p>
+            )}
             {can.approve && access.selfApprove && wroteIt && (
               <p role="note" className="text-xs text-muted-foreground">Nobody else here can approve, so you may approve your own post. The history will say so.</p>
             )}
@@ -445,12 +457,16 @@ export function ReviewPreviewModal({
             )}
             {mode === "send" && (
               <div className="space-y-2">
-                <select aria-label="Who should review it" value={reviewerId} onChange={(e) => setReviewerId(e.target.value)} className="input w-full !text-sm">
-                  <option value="">Anyone who can approve</option>
-                  {reviewerChoices(reviewers, item, me, access).map((r) => (
-                    <option key={r.userId} value={r.userId}>{r.name} ({r.role})</option>
-                  ))}
-                </select>
+                {access.stepNames.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">It goes to step 1: {access.stepNames[0]}.</p>
+                ) : (
+                  <select aria-label="Who should review it" value={reviewerId} onChange={(e) => setReviewerId(e.target.value)} className="input w-full !text-sm">
+                    <option value="">Anyone who can approve</option>
+                    {reviewerChoices(reviewers, item, me, access).map((r) => (
+                      <option key={r.userId} value={r.userId}>{r.name} ({r.role})</option>
+                    ))}
+                  </select>
+                )}
                 <textarea aria-label="Note for the reviewer" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="A note for the reviewer (optional)" className="input w-full !text-sm" />
                 <ModeButtons confirm="Send" loading={isPending} onConfirm={send} onCancel={() => setMode(null)} />
               </div>

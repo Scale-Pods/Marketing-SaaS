@@ -48,6 +48,19 @@ export const assignRoleAction = withOrgAction({ feature: "team", level: "edit", 
   return {};
 });
 
+const step = z.object({ name, kind: z.enum(["anyone", "role", "custom_role", "team", "user"]), value: z.string().max(60).nullable() }).strict();
+
+export const saveApprovalStepsAction = withOrgAction({ feature: "team", level: "edit", input: z.object({ steps: z.array(step).max(3) }).strict() }, async (ctx, i) => {
+  const { error } = await ctx.supabase.rpc("save_approval_steps", { p_org: ctx.orgId, p_steps: i.steps });
+  if (error) {
+    if (error.code === "42501") throw new AppError("FORBIDDEN", /plan/i.test(error.message) ? "Your plan does not include approval steps." : "You are not allowed to do that.", 403);
+    throw problem(ctx, "approval steps not saved", error);
+  }
+  revalidatePath("/settings/team", "layout");
+  revalidatePath("/review");
+  return {};
+});
+
 const teamInput = z.object({ id: id.nullable(), name, description, members: z.array(id).max(500) }).strict();
 
 export const saveTeamAction = withOrgAction({ feature: "team", level: "edit", input: teamInput }, async (ctx, i) => {

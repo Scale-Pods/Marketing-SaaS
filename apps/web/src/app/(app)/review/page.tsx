@@ -65,7 +65,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const signedUrls = await signMediaPaths(org.id, pathsToSign);
 
   // What this person may do (decided by the database), who can be asked to review, and the talk around each item.
-  const [accessRes, selfRes, reviewersRes, commentsRes, activityRes, uploadRes, writeRes] = await Promise.all([
+  const [accessRes, selfRes, reviewersRes, commentsRes, activityRes, uploadRes, writeRes, stepNamesRes] = await Promise.all([
     supabase.rpc("my_review_access", { p_org: org.id }),
     supabase.rpc("can_self_approve", { p_org: org.id }),
     supabase.rpc("reviewer_options", { p_org: org.id }),
@@ -74,8 +74,20 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     // Uploading needs Edit on Studio and writing posts needs Edit on Publishing: the same checks the server makes.
     supabase.rpc("my_feature_level", { p_org: org.id, p_feature: "studio" }),
     supabase.rpc("my_feature_level", { p_org: org.id, p_feature: "publishing" }),
+    supabase.from("approval_steps").select("name").eq("org_id", org.id).order("position"),
   ]);
   const approvalRequired = accessRes.data?.[0]?.maker_checker ?? false;
+  // A failed read must not look like "no steps": the screen would then offer what the database refuses.
+  if (stepNamesRes.error) throw new Error(`Could not load the approval steps: ${stepNamesRes.error.message}`);
+  const stepNames = approvalRequired ? (stepNamesRes.data ?? []).map((s) => s.name) : [];
+  const waitingIds = rawItems.filter((i) => i.status === "ready" || i.status === "in_review").map((i) => i.id);
+  const stepRes = stepNames.length && waitingIds.length ? await supabase.rpc("review_steps", { p_org: org.id, p_items: waitingIds }) : null;
+  if (stepRes?.error) throw new Error(`Could not load the approval steps: ${stepRes.error.message}`);
+  const steps = new Map(
+    (stepRes?.data ?? []).map((s) => [s.item_id, { step: s.step, steps: s.steps, name: s.step_name ?? `Step ${s.step}`, canApprove: s.can_approve, canSendBack: s.can_send_back, named: s.named, waitingFor: s.waiting_for }]),
+  );
+  // "Sent to me" with steps: the posts whose current step names this person and that they may approve.
+  for (const i of rawItems) if (i.status === "in_review" && steps.get(i.id)?.named && steps.get(i.id)?.canApprove && !sentToMe.includes(i.id)) sentToMe.push(i.id);
   const selfApprove = selfRes.data === true;
   // `makerChecker` here means "someone else has to approve my work": not true while I am the only approver.
   const access = {
@@ -85,6 +97,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     selfApprove,
     canUpload: (uploadRes.data ?? 0) >= 2,
     canWrite: (writeRes.data ?? 0) >= 2,
+    stepNames,
   };
   const reviewers = (reviewersRes.data ?? []).map((r) => ({ userId: r.user_id, name: r.full_name?.trim() || "Teammate", role: r.role }));
 
@@ -124,6 +137,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     sentBackNote: sentBackNotes.get(item.id) ?? null,
     reviewerName: (item.reviewer_id && names.get(item.reviewer_id)) || null,
     sentByName: (item.submitted_by && names.get(item.submitted_by)) || null,
+    approvalStep: steps.get(item.id) ?? null,
   }));
 
   const attachmentsByItem: Record<string, ReviewAttachment[]> = {};
