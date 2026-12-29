@@ -333,6 +333,10 @@ async function main() {
     const stuck = await db.rpc("ai_chat_rescue", { p_minutes: ASK_LIMITS.staleMinutes });
     if (stuck.error) summary.failures.push(`stuck chat answers were not closed: ${stuck.error.message}`);
     else if (typeof stuck.data === "number" && stuck.data > 0) log.warn("chat answers closed and their credits returned", { count: stuck.data });
+    // Task rules: overdue reminders. The database decides who is due one and never sends the same one twice.
+    const reminded = await db.rpc("task_rules_remind");
+    if (reminded.error) summary.failures.push(`overdue reminders were not sent: ${reminded.error.message}`);
+    else if (typeof reminded.data === "number" && reminded.data > 0) log.info("overdue reminders sent", { tasks: reminded.data });
     if (summary.failures.length > 0) throw new Error(`workspace maintenance had ${summary.failures.length} problem(s): ${summary.failures.join("; ").slice(0, 800)}`);
   });
   await boss.schedule(QUEUE_NAMES.WORKSPACE_MAINTENANCE, "20 * * * *");

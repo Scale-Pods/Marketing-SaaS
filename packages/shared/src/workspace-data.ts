@@ -62,6 +62,8 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "ticket_attachments" },
   { table: "ticket_time" },
   { table: "ticket_versions" },
+  { table: "task_rules" },
+  { table: "task_rule_runs" },
   { table: "intelligence_reports" },
   { table: "competitor_candidates" },
   { table: "strategies" },

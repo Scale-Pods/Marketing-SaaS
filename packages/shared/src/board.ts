@@ -265,6 +265,7 @@ export function ticketActivityText(a: { action: string; detail: Record<string, u
     case "version": return `added version ${String(d.number ?? "")}`;
     case "delivered": return "marked it as delivered";
     case "undelivered": return "took back the delivery";
+    case "rule": return d.closed ? "marked it done with its main task (task rule)" : `added the subtask T-${String(d.made ?? "")} (task rule)`;
     default: return a.action;
   }
 }

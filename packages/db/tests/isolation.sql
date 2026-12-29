@@ -502,6 +502,12 @@ insert into public.ai_chat_files (org_id, chat_id, message_id, user_id, path, na
   select m.org_id, m.chat_id, m.id, m.user_id, 'org/' || m.org_id || '/brand/none/chat-file/fixture.png', 'secret.png', 'image/png', 10 from public.ai_chat_messages m;
 insert into public.ai_chat_settings (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
 
+-- Task rules: each workspace's switches, and one reminder that was sent
+insert into public.task_rules (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
+insert into public.task_rule_runs (org_id, rule, ticket_id, day)
+  select distinct on (t.org_id) t.org_id, 'overdue', t.id, current_date from public.tickets t
+  where t.org_id in (isolation_test.id('org_a'), isolation_test.id('org_b'));
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -5978,6 +5984,136 @@ end;
 $$;
 
 -- The run is rolled back, so checks that wait for the end of a transaction would never happen: force them now.
+-- Task rules: who may switch them on, what a send-back adds, and reminders that are sent once.
+do $$
+declare
+  v_g uuid; v_owner uuid; v_editor uuid; v_viewer uuid; v_t uuid; v_sub uuid; res record; f text; v_n int; v_row public.tickets;
+  v_new text := 'select public.board_create_ticket(%L, %L, '''', ''task'', ''high'', %L, null, %L, %L, null)';
+  v_move text := 'select public.board_move_ticket(%L, %L, null, %L)';
+  v_save text := 'select public.task_rules_save(%L, %L, %L, %L, %L, %L)';
+  v_today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  insert into isolation_test.ids values ('rule_owner', 'ac000000-0000-0000-0000-000000000001'), ('rule_editor', 'ac000000-0000-0000-0000-000000000002'), ('rule_viewer', 'ac000000-0000-0000-0000-000000000003');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    select v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', k || '@isolation.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now()
+    from isolation_test.ids where k like 'rule\_%';
+  v_owner := isolation_test.id('rule_owner'); v_editor := isolation_test.id('rule_editor'); v_viewer := isolation_test.id('rule_viewer');
+  select * into res from isolation_test.try('rule_owner', $q$select public.create_organization('Org Rules','iso-org-rules')$q$);
+  if res.state is not null then raise exception 'seed failed (task rules): %', res.msg; end if;
+  select id into v_g from public.organizations where slug = 'iso-org-rules';
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_editor, 'editor'), (v_g, v_viewer, 'viewer');
+
+  -- who may switch rules on
+  foreach f in array array['rule_editor', 'rule_viewer', 'b_owner'] loop
+    select * into res from isolation_test.try(f, format(v_save, v_g, true, 0, true, true, 1));
+    perform isolation_test.record('task_rules', 'task_rules_save', f, 'cannot change the rules', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('rule_owner', format(v_save, v_g, true, 2, true, true, 1));
+  perform isolation_test.record('task_rules', 'task_rules_save', 'rule_owner', 'only the offered repeats are taken', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('rule_owner', 'select public.task_rules_remind(now())');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'rule_owner', 'server-only', res.state = '42501', coalesce(res.msg, 'ALLOWED'));
+
+  -- with the rule off, sending back adds nothing
+  select * into res from isolation_test.try('rule_owner', format(v_new, v_g, 'Poster', 'in_progress', v_editor, v_owner));
+  select id into v_t from public.tickets where org_id = v_g and title = 'Poster';
+  select * into res from isolation_test.try('rule_editor', format(v_move, v_t, 'in_review', null));
+  select * into res from isolation_test.try('rule_owner', format(v_move, v_t, 'in_progress', 'Logo is too small'));
+  perform isolation_test.record('task_rules', 'sent_back', 'rule_owner', 'rule off: no to-do', res.state is null and v_t is not null
+    and not exists (select 1 from public.tickets where org_id = v_g and parent_id = v_t), coalesce(res.msg, ''));
+
+  select * into res from isolation_test.try('rule_owner', format(v_save, v_g, false, 0, true, true, 1));
+  perform isolation_test.record('task_rules', 'task_rules_save', 'rule_owner', 'positive control: the owner saves, and it is logged',
+    res.state is null and (select sendback_on from public.task_rules where org_id = v_g)
+    and exists (select 1 from public.audit_log where org_id = v_g and action = 'task_rules.changed'), coalesce(res.msg, ''));
+
+  -- taking your own work back is not being sent back
+  select * into res from isolation_test.try('rule_editor', format(v_move, v_t, 'in_review', null));
+  select * into res from isolation_test.try('rule_editor', format(v_move, v_t, 'in_progress', null));
+  perform isolation_test.record('task_rules', 'sent_back', 'rule_editor', 'taking work back adds nothing', res.state is null
+    and not exists (select 1 from public.tickets where org_id = v_g and parent_id = v_t), coalesce(res.msg, ''));
+
+  select * into res from isolation_test.try('rule_editor', format(v_move, v_t, 'in_review', null));
+  select * into res from isolation_test.try('rule_owner', format(v_move, v_t, 'in_progress', E'Make the logo bigger\nand move it up'));
+  select * into v_row from public.tickets where org_id = v_g and parent_id = v_t;
+  v_sub := v_row.id;
+  perform isolation_test.record('task_rules', 'sent_back', 'rule_owner', 'a send-back adds one to-do for the person, checked by the sender',
+    res.state is null and v_row.title = 'Fix: Make the logo bigger' and v_row.assignee_id = v_editor and v_row.reviewer_id = v_owner
+    and v_row.status = 'not_started' and v_row.due_date = v_today + 1 and v_row.priority = 'high' and v_row.description like '%move it up%'
+    and (select count(*) from public.tickets where org_id = v_g and parent_id = v_t) = 1, coalesce(res.msg, v_row.title));
+  perform isolation_test.record('task_rules', 'sent_back', 'rule_owner', 'written in the task history and the list of runs',
+    exists (select 1 from public.ticket_activity where org_id = v_g and ticket_id = v_t and action = 'rule')
+    and (select count(*) from public.task_rule_runs where org_id = v_g and ticket_id = v_t and rule = 'sent_back' and made_ticket_id = v_sub) = 1);
+
+  -- a to-do that is itself sent back gets no to-do of its own, and the send-back still works
+  select * into res from isolation_test.try('rule_editor', format(v_move, v_sub, 'in_review', null));
+  select * into res from isolation_test.try('rule_owner', format(v_move, v_sub, 'in_progress', 'Still small'));
+  perform isolation_test.record('task_rules', 'sent_back', 'rule_owner', 'no to-do under a to-do', res.state is null
+    and not exists (select 1 from public.tickets where org_id = v_g and parent_id = v_sub), coalesce(res.msg, ''));
+
+  -- accepting the task finishes the to-dos the rule made
+  select * into res from isolation_test.try('rule_editor', format(v_move, v_t, 'in_review', null));
+  select * into res from isolation_test.try('rule_owner', format(v_move, v_t, 'done', null));
+  perform isolation_test.record('task_rules', 'sent_back', 'rule_owner', 'accepting the task closes its to-do', res.state is null
+    and (select status from public.tickets where id = v_sub) = 'done', coalesce(res.msg, ''));
+
+  -- reminders (the clock is passed in)
+  select * into res from isolation_test.try('rule_owner', format(v_new, v_g, 'Late one', 'in_progress', v_editor, v_owner));
+  select id into v_t from public.tickets where org_id = v_g and title = 'Late one';
+  update public.tickets set due_date = date '2027-01-05' where id = v_t;
+  v_n := public.task_rules_remind(timestamptz '2027-01-10 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'rule off: nothing is sent', v_n = 0, v_n::text);
+  select * into res from isolation_test.try('rule_owner', format(v_save, v_g, true, 0, true, true, 1));
+  v_n := public.task_rules_remind(timestamptz '2027-01-10 08:59+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'nothing before 9 in the morning', v_n = 0, v_n::text);
+  v_n := public.task_rules_remind(timestamptz '2027-01-10 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'positive control: the person and the checker are told',
+    v_n = 1
+    and (select count(*) from public.notifications where org_id = v_g and type = 'ticket_overdue' and user_id = v_editor and title like 'Overdue: T-% Late one') = 1
+    and (select count(*) from public.notifications where org_id = v_g and type = 'ticket_overdue' and user_id = v_owner) = 1, v_n::text);
+  v_n := public.task_rules_remind(timestamptz '2027-01-10 11:00+05:30') + public.task_rules_remind(timestamptz '2027-01-20 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'once means once', v_n = 0, v_n::text);
+  update public.tickets set due_date = date '2027-01-08' where id = v_t;
+  v_n := public.task_rules_remind(timestamptz '2027-01-10 12:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'a new date that passes is reminded about again', v_n = 1, v_n::text);
+
+  select * into res from isolation_test.try('rule_owner', format(v_save, v_g, true, 3, false, true, 1));
+  v_n := public.task_rules_remind(timestamptz '2027-01-12 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'every 3 days: not after 2', v_n = 0, v_n::text);
+  v_n := public.task_rules_remind(timestamptz '2027-01-13 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'every 3 days: again after 3', v_n = 1, v_n::text);
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'the checker is left out when not asked for',
+    (select count(*) from public.notifications where org_id = v_g and type = 'ticket_overdue' and user_id = v_owner) = 2);
+
+  -- waiting to be checked: it is the checker who is late
+  update public.tickets set status = 'in_review' where id = v_t;
+  v_n := public.task_rules_remind(timestamptz '2027-01-17 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'work waiting to be checked reminds the checker',
+    v_n = 1 and (select r.person_id from public.task_rule_runs r where r.org_id = v_g and r.ticket_id = v_t and r.day = date '2027-01-17') = v_owner, v_n::text);
+  update public.tickets set status = 'on_hold' where id = v_t;
+  v_n := public.task_rules_remind(timestamptz '2027-01-24 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'on hold is left alone', v_n = 0, v_n::text);
+  update public.tickets set status = 'done' where id = v_t;
+  v_n := public.task_rules_remind(timestamptz '2027-01-27 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'finished work is left alone', v_n = 0, v_n::text);
+
+  -- several late tasks make one message
+  select * into res from isolation_test.try('rule_owner', format(v_new, v_g, 'Late two', 'in_progress', v_editor, null));
+  select * into res from isolation_test.try('rule_owner', format(v_new, v_g, 'Late three', 'backlog', v_editor, null));
+  update public.tickets set due_date = date '2027-02-01' where org_id = v_g and title in ('Late two', 'Late three');
+  delete from public.notifications where org_id = v_g;
+  v_n := public.task_rules_remind(timestamptz '2027-02-05 10:00+05:30');
+  perform isolation_test.record('task_rules', 'task_rules_remind', 'postgres', 'several late tasks: one message naming them',
+    v_n = 2 and (select count(*) from public.notifications where org_id = v_g and user_id = v_editor) = 1
+    and (select title = '2 tasks are overdue' and body like '%Late two%' and body like '%Late three%' and link = '/board'
+         from public.notifications where org_id = v_g and user_id = v_editor), v_n::text);
+
+  select count(*) into v_n from public.task_rule_runs where org_id = v_g;
+  perform isolation_test.record('task_rules', 'task_rule_runs', 'b_owner', 'another workspace sees none of it',
+    v_n > 0 and isolation_test.count_as('b_owner', format('select count(*) from public.task_rule_runs where org_id = %L', v_g)) = 0
+    and isolation_test.count_as('rule_viewer', format('select count(*) from public.task_rule_runs where org_id = %L', v_g)) = v_n);
+end;
+$$;
+
 set constraints all immediate;
 
 -- ==============================================================================

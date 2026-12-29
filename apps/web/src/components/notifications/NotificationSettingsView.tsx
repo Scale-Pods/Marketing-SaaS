@@ -59,6 +59,11 @@ const NOTIFICATION_TYPES: {
     description: "When your task on the board is accepted or sent back.",
   },
   {
+    type: "ticket_overdue",
+    label: "Task overdue",
+    description: "When a task you are on passes its due date, if your workspace has that task rule on.",
+  },
+  {
     type: "post_published",
     label: "Post published",
     description: "When a post you scheduled or sent for review is published.",

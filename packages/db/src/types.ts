@@ -1627,6 +1627,18 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      task_rules: {
+        Row: { org_id: string; overdue_on: boolean; overdue_repeat_days: number; overdue_tell_leads: boolean; sendback_on: boolean; sendback_due_days: number; updated_by: string | null; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      task_rule_runs: {
+        Row: { id: string; org_id: string; rule: "overdue" | "sent_back"; ticket_id: string; day: string; due_date: string | null; person_id: string | null; made_ticket_id: string | null; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       ai_chat_settings: {
         Row: { org_id: string; models: string[] | null; updated_at: string };
         Insert: never;
@@ -2179,6 +2191,8 @@ export type Database = {
       ai_chat_update: { Args: { p_chat: string; p_title: string | null; p_pinned: boolean | null; p_move: boolean; p_project: string | null }; Returns: boolean };
       ai_chat_delete: { Args: { p_chat: string }; Returns: string[] };
       ai_chat_set_models: { Args: { p_org: string; p_models: string[] | null }; Returns: undefined };
+      task_rules_save: { Args: { p_org: string; p_overdue_on: boolean; p_repeat: number; p_tell_leads: boolean; p_sendback_on: boolean; p_due_days: number }; Returns: undefined };
+      task_rules_remind: { Args: { p_now?: string }; Returns: number };
       support_ask: {
         Args: { p_org: string; p_user: string; p_conversation: string | null; p_body: string; p_estimate: number; p_daily_limit: number; p_month_cap: number };
         Returns: { conversation_id: string; answer_id: string }[];

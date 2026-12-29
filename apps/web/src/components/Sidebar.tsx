@@ -21,6 +21,7 @@ import {
   Newspaper,
   KanbanSquare,
   FolderKanban,
+  ListChecks,
   Sparkles,
   BarChart3,
   BrainCircuit,
@@ -97,6 +98,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { key: "board", label: "Board", href: "/board", icon: KanbanSquare },
       { key: "workload", label: "Workload", href: "/workload", icon: Gauge },
       { key: "files", label: "Files", href: "/files", icon: Files },
+      { key: "task-rules", label: "Task rules", href: "/task-rules", icon: ListChecks },
     ],
   },
   {
