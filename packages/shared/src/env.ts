@@ -44,6 +44,9 @@ export const webEnvSchema = z
     TURNSTILE_SECRET_KEY: z.string().optional(),
     // The help assistant (OpenAI). Without it the assistant says it is not switched on; everything else works.
     OPENAI_API_KEY: z.string().optional(),
+    // Ask AI: each key adds that company's models. OpenAI is also the safety check, so chat needs it.
+    ANTHROPIC_API_KEY: z.string().optional(),
+    GOOGLE_AI_API_KEY: z.string().optional(),
     // 'fake' answers with a fixed test reply (local screen tests only, ignored in production).
     AI_CHAT_PROVIDER: z.string().optional(),
   })

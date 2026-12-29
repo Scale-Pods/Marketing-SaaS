@@ -993,3 +993,9 @@ body::after {
   color: var(--text-quaternary);
   pointer-events: none;
 }
+
+/* Ask AI fills the window: the conversation scrolls inside it, and the message box stays in view. */
+.ask-screen {
+  height: calc(100dvh - 9.5rem);
+  min-height: 30rem;
+}

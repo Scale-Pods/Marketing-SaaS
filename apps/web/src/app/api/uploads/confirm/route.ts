@@ -21,6 +21,8 @@ export const POST = withOrg({ feature: "brand", level: "view", input }, async (c
   const parsed = parseObjectKey(i.key);
   // Only keys we generated, and only inside the caller's own workspace.
   if (!parsed || parsed.orgId !== ctx.orgId) throw new AppError("NOT_FOUND", "That upload was not found.", 404);
+  // A file for a private chat is checked when the question is sent, and never listed with the workspace's media.
+  if (parsed.kind === "chat-file") throw new AppError("VALIDATION_ERROR", "Send it with your question.", 400);
 
   const admin = createAdminClient();
   const { data: existing } = await admin.from("media_assets").select("id").eq("path", i.key).maybeSingle();

@@ -89,6 +89,8 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "support_conversations" },
   { table: "support_messages", omit: ["cost_usd", "model", "input_tokens", "output_tokens"] },
   { table: "support_requests" },
+  // Which Ask AI models the workspace allows. The chats themselves are private to each person (below).
+  { table: "ai_chat_settings", omit: ["carry_credits"] },
 ];
 
 /**
@@ -97,6 +99,9 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
  */
 export const EXPORT_EXCLUDED: Readonly<Record<string, string>> = {
   ai_cost_table: "global price list, not the workspace's data",
+  ai_chats: "Ask AI chats are private to the person who started them",
+  ai_chat_messages: "Ask AI chats are private to the person who started them",
+  ai_chat_files: "files attached to private Ask AI chats",
   plan_limits: "global plan settings",
   plans: "global plan catalogue",
   webhook_receipts: "global delivery receipts",

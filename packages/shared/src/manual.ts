@@ -24,6 +24,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   calendar: { feature: "calendar" },
   publishing: { feature: "publishing" },
   blog: { feature: "blog" },
+  ask: {},
   projects: { feature: "board" },
   board: { feature: "board" },
   workload: { feature: "board" },
@@ -266,6 +267,22 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
     section: "Team",
     blurb: "Hand work out, and check it when it comes back.",
     entries: [
+      {
+        id: "ask",
+        label: "Ask AI",
+        href: "/ask",
+        what: "Ask about your work and get drafts, from the model you choose.",
+        steps: [
+          "Type a question, for example 'What is overdue?' or 'Write three captions for our next campaign', and press “Send”.",
+          "Choose the model and how hard it thinks below the box. The likely cost in credits is shown before you send.",
+          "Attach a picture or a PDF with the paperclip.",
+          "It looks things up as you: it sees only the screens you can open. It cannot change, approve or publish anything.",
+          "Press “Stop” to end an answer. What was written is kept and charged for; a failed answer costs nothing.",
+          "“New chat” starts over. Pin, rename, delete, or put a chat in a project from the dots beside its name.",
+          "Owners and admins choose which models the workspace may use under “Models”.",
+        ],
+        tip: "Your chats are private to you. Everyone except Viewers can use it, and a person's monthly credit limit applies.",
+      },
       {
         id: "projects",
         label: "Projects",

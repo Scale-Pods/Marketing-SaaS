@@ -4,7 +4,7 @@
  * The server repeats every check, so the early checks here are only for friendly messages.
  */
 
-import { UPLOAD_RULES, type UploadKind } from "@growth-os/shared";
+import { ASK_LIMITS, MAX_IMAGE_SIDE, UPLOAD_RULES, type UploadKind } from "@growth-os/shared";
 
 export type BrandUploadKind = "logo" | "brand-cover" | "brand-asset" | "reference-image";
 
@@ -93,4 +93,48 @@ async function uploadChecked(file: File, brandId: string, kind: UploadKind, want
   const confJson = (await conf.json()) as { data?: { assetId: string }; error?: { message: string } };
   if (!conf.ok || !confJson.data) throw new Error(confJson.error?.message ?? "The file did not pass our checks.");
   return wantPath ? preJson.data.key : confJson.data.assetId;
+}
+
+/** A large picture is shrunk here before it is sent: the model reads it smaller anyway, and it costs less. */
+async function shrink(file: File): Promise<File> {
+  if (!file.type.startsWith("image/")) return file;
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error(`${file.name} could not be read as a picture.`);
+  });
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && file.size <= 3 * 1024 * 1024) return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) return file;
+  // JPEG has no see-through parts: paint them white, not black
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.88));
+  return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.[a-z0-9]+$/i, ".jpg"), { type: "image/jpeg" }) : file;
+}
+
+/**
+ * Upload a picture or PDF to go with a question in Ask AI. There is no confirm step: the server checks the file when
+ * the question is sent, and it is kept with that private chat rather than with the workspace's media.
+ */
+export async function uploadChatFile(chosen: File): Promise<{ key: string; name: string; size: number; contentType: string }> {
+  const rule = UPLOAD_RULES["chat-file"];
+  if (!rule.types.includes(chosen.type)) throw new Error(`${chosen.name}: attach a PNG, JPG or WebP picture, or a PDF.`);
+  const file = await shrink(chosen);
+  const limit = file.type === "application/pdf" ? ASK_LIMITS.maxPdfBytes : ASK_LIMITS.maxImageBytes;
+  if (file.size > limit) throw new Error(`${file.name} is over ${Math.round(limit / (1024 * 1024))} MB.`);
+
+  const pre = await fetch("/api/uploads/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "chat-file", contentType: file.type, size: file.size }),
+  });
+  const preJson = (await pre.json()) as { data?: { key: string; url: string; headers: Record<string, string> }; error?: { message: string } };
+  if (!pre.ok || !preJson.data) throw new Error(preJson.error?.message ?? "Could not start the upload.");
+  const put = await fetch(preJson.data.url, { method: "PUT", headers: preJson.data.headers, body: file });
+  if (!put.ok) throw new Error("The upload did not finish. Please try again.");
+  return { key: preJson.data.key, name: file.name, size: file.size, contentType: file.type };
 }

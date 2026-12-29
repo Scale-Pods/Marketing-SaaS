@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@growth-os/db";
 
 const PROTECTED = new Set([
-  "dashboard", "files", "onboarding", "settings", "invite", "review", "notifications", "security", "analytics", "automations", "blog", "board", "calendar",
+  "ask", "dashboard", "files", "onboarding", "settings", "invite", "review", "notifications", "security", "analytics", "automations", "blog", "board", "calendar",
   "carousel-studio", "clients", "content", "intelligence", "leads", "manual", "projects", "publishing", "strategy", "studio", "trend-alerts", "trends", "video-studio", "workload", "workspace-unavailable",
 ]);
 

@@ -493,6 +493,15 @@ insert into public.approval_steps (org_id, position, name)
 insert into public.projects (org_id, brand_id, name)
   select isolation_test.id('org_' || x), isolation_test.id('brand_' || x), 'Org ' || x || ' secret project' from unnest(array['a', 'b']) as x;
 
+-- Ask AI: a chat with a question and a file, and the model choice, per workspace (owned by that workspace's owner)
+insert into public.ai_chats (id, org_id, user_id, title, model, level)
+  select ('a1000000-0000-0000-0000-00000000000' || case x when 'a' then '1' else '2' end)::uuid, isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'secret chat', 'gpt-6-luna', 'low' from unnest(array['a', 'b']) as x;
+insert into public.ai_chat_messages (org_id, chat_id, user_id, role, body)
+  select c.org_id, c.id, c.user_id, 'user', 'secret question' from public.ai_chats c;
+insert into public.ai_chat_files (org_id, chat_id, message_id, user_id, path, name, content_type, size_bytes)
+  select m.org_id, m.chat_id, m.id, m.user_id, 'org/' || m.org_id || '/brand/none/chat-file/fixture.png', 'secret.png', 'image/png', 10 from public.ai_chat_messages m;
+insert into public.ai_chat_settings (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
+
 -- ==============================================================================
 -- A. CATALOGUE CHECKS
 -- ==============================================================================
@@ -5803,6 +5812,168 @@ begin
   end loop;
   select count(*) into v_n from vault.secrets where id = any (v_secrets);
   perform isolation_test.record('workspace', 'vault', 'postgres', 'stored logins are removed with the workspace', v_n = 0, 'secrets=' || v_n);
+end;
+$$;
+
+-- Ask AI: private chats, the customer's credits charged exactly (the spare part carried), and the limits.
+do $$
+declare
+  v_g uuid; v_owner uuid; v_editor uuid; v_viewer uuid; v_chat uuid; v_q uuid; v_answer uuid; v_answer2 uuid; v_chat2 uuid;
+  v_n int; v_charged int; v_balance int; v_carry numeric; v_paths text[]; v_file jsonb; f text; res record; v_foreign uuid; v_project uuid;
+  v_ask text := 'select * from public.ai_chat_start(%L, %L, %L, null, null, %L, ''low'', %L, %L::jsonb, %s, %s, 10)';
+  v_finish text := 'select public.ai_chat_finish(%L, %L, %L, null, ''[]''::jsonb, 100, 0, 0, 20, %s, 100)';
+begin
+  insert into isolation_test.ids values ('ask_owner', 'ab000000-0000-0000-0000-000000000001'), ('ask_editor', 'ab000000-0000-0000-0000-000000000002'), ('ask_viewer', 'ab000000-0000-0000-0000-000000000003');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    select v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', k || '@isolation.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now()
+    from isolation_test.ids where k like 'ask\_%';
+  v_owner := isolation_test.id('ask_owner'); v_editor := isolation_test.id('ask_editor'); v_viewer := isolation_test.id('ask_viewer');
+  select * into res from isolation_test.try('ask_owner', $q$select public.create_organization('Org Ask','iso-org-ask')$q$);
+  if res.state is not null then raise exception 'seed failed (Ask AI): %', res.msg; end if;
+  select id into v_g from public.organizations where slug = 'iso-org-ask';
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_editor, 'editor'), (v_g, v_viewer, 'viewer');
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'grant', 100, 'fixture');
+  select coalesce(sum(amount), 0) into v_balance from public.credit_ledger where org_id = v_g;
+
+  -- the server's functions are not for signed-in people
+  foreach f in array array[
+    format(v_ask, v_g, v_editor, null, 'gpt-6-luna', 'hi', '[]', 5, 100),
+    format(v_finish, gen_random_uuid(), 'done', 'x', 0),
+    'select public.ai_chat_rescue(10)']
+  loop
+    select * into res from isolation_test.try('ask_owner', f);
+    perform isolation_test.record('ask_ai', 'functions', 'ask_owner', 'server-only function refused: ' || split_part(f, '(', 1), res.state = '42501', coalesce(res.msg, 'ALLOWED'));
+  end loop;
+
+  -- who may ask
+  select * into res from isolation_test.try('postgres', format(v_ask, v_g, v_viewer, null, 'gpt-6-luna', 'hi', '[]', 5, 100));
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_viewer', 'viewers do not spend credits', res.msg = 'VIEWER', coalesce(res.msg, 'ALLOWED'));
+  select * into res from isolation_test.try('postgres', format(v_ask, v_g, isolation_test.id('b_owner'), null, 'gpt-6-luna', 'hi', '[]', 5, 100));
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'b_owner', 'refused for a non-member', res.msg = 'NOT_MEMBER', coalesce(res.msg, 'ALLOWED'));
+
+  -- not enough credits leaves nothing behind
+  select * into res from isolation_test.try('postgres', format(v_ask, v_g, v_editor, null, 'gpt-6-luna', 'too dear', '[]', v_balance + 1, 100));
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_editor', 'refused without the credits, and nothing is left behind',
+    res.msg like 'INSUFFICIENT_CREDITS%' and not exists (select 1 from public.ai_chats where org_id = v_g), coalesce(res.msg, 'ALLOWED'));
+
+  select chat_id, question_id, answer_id into v_chat, v_q, v_answer
+    from public.ai_chat_start(v_g, v_editor, null, null, null, 'gpt-6-luna', 'low', E'  What is\n due?  ', '[]', 5, 100, 10);
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_editor', 'positive control: chat, question, waiting answer and a hold',
+    (select title from public.ai_chats where id = v_chat) = 'What is due?'
+    and (select count(*) from public.ai_chat_messages where chat_id = v_chat) = 2
+    and (select sum(amount) from public.credit_ledger where org_id = v_g) = v_balance - 5);
+  select * into res from isolation_test.try('postgres', format(v_ask, v_g, v_editor, v_chat, 'gpt-6-luna', 'again', '[]', 5, 100));
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_editor', 'one answer at a time in a chat', res.msg = 'BUSY', coalesce(res.msg, 'ALLOWED'));
+
+  -- private to the person who started it
+  perform isolation_test.record('ask_ai', 'ai_chats', 'ask_editor', 'reads their own chat',
+    isolation_test.count_as('ask_editor', format('select count(*)::int from public.ai_chat_messages where chat_id = %L', v_chat)) = 2);
+  foreach f in array array['ask_owner', 'ask_viewer', 'b_owner'] loop
+    perform isolation_test.record('ask_ai', 'ai_chats', f, 'cannot read a colleague''s chat',
+      isolation_test.count_as(f, format('select count(*)::int from public.ai_chats where id = %L', v_chat)) = 0
+      and isolation_test.count_as(f, format('select count(*)::int from public.ai_chat_messages where chat_id = %L', v_chat)) = 0);
+  end loop;
+  foreach f in array array['select cost_usd from public.ai_chat_messages', 'select carry_credits from public.ai_chat_settings', 'select input_tokens from public.ai_chat_messages'] loop
+    select * into res from isolation_test.try('ask_editor', f);
+    perform isolation_test.record('ask_ai', 'columns', 'ask_editor', 'our cost is not readable: ' || f, res.state = '42501', coalesce(res.msg, 'ALLOWED'));
+  end loop;
+  select * into res from isolation_test.try('ask_owner', format('select public.ai_chat_stop(%L)', v_answer));
+  perform isolation_test.record('ask_ai', 'ai_chat_stop', 'ask_owner', 'cannot stop a colleague''s answer', not (select stop_requested from public.ai_chat_messages where id = v_answer));
+  select * into res from isolation_test.try('ask_editor', format('select public.ai_chat_stop(%L)', v_answer));
+  perform isolation_test.record('ask_ai', 'ai_chat_stop', 'ask_editor', 'stops their own', (select stop_requested from public.ai_chat_messages where id = v_answer), res.msg);
+
+  -- money: whole credits only, the rest carried
+  select public.ai_chat_finish(v_answer, 'done', 'Two tasks.', null, '[{"label":"Board","href":"/board"}]', 100, 0, 0, 20, 0.0042, 100) into v_charged;
+  select carry_credits into v_carry from public.ai_chat_settings where org_id = v_g;
+  perform isolation_test.record('ask_ai', 'ai_chat_finish', 'postgres', 'under a credit: nothing deducted, the part is carried',
+    v_charged = 0 and v_carry = 0.42 and (select sum(amount) from public.credit_ledger where org_id = v_g) = v_balance, 'charged=' || v_charged || ' carry=' || v_carry);
+  select public.ai_chat_finish(v_answer, 'done', 'again', null, '[]', 1, 0, 0, 1, 5, 100) into v_charged;
+  perform isolation_test.record('ask_ai', 'ai_chat_finish', 'postgres', 'finishes once only', v_charged = 0 and (select body from public.ai_chat_messages where id = v_answer) = 'Two tasks.');
+
+  select answer_id into v_answer from public.ai_chat_start(v_g, v_editor, v_chat, null, null, 'gpt-6-luna', 'low', 'more', '[]', 5, 100, 10);
+  select public.ai_chat_finish(v_answer, 'done', 'ok', null, '[]', 100, 0, 0, 20, 0.0071, 100) into v_charged;
+  select carry_credits into v_carry from public.ai_chat_settings where org_id = v_g;
+  perform isolation_test.record('ask_ai', 'ai_chat_finish', 'postgres', 'the carried part is charged when it makes a whole credit',
+    v_charged = 1 and v_carry = 0.13 and (select sum(amount) from public.credit_ledger where org_id = v_g) = v_balance - 1
+    and exists (select 1 from public.ai_usage where job_id = v_answer and credits = 1 and cost_usd = 0.0071 and user_id = v_editor), 'charged=' || v_charged || ' carry=' || v_carry);
+  v_balance := v_balance - 1;
+
+  select answer_id into v_answer from public.ai_chat_start(v_g, v_editor, v_chat, null, null, 'gpt-6-luna', 'low', 'fail', '[]', 7, 100, 10);
+  select public.ai_chat_finish(v_answer, 'failed', '', 'The model did not answer.', '[]', 100, 0, 0, 0, 0.5, 100) into v_charged;
+  perform isolation_test.record('ask_ai', 'ai_chat_finish', 'postgres', 'a failed answer costs nothing',
+    v_charged = 0 and (select sum(amount) from public.credit_ledger where org_id = v_g) = v_balance, 'charged=' || v_charged);
+
+  select answer_id into v_answer from public.ai_chat_start(v_g, v_editor, v_chat, null, null, 'gpt-6-luna', 'low', 'big', '[]', 2, 100, 10);
+  select public.ai_chat_finish(v_answer, 'stopped', 'part', null, '[]', 100, 0, 0, 20, 0.5, 100) into v_charged;
+  perform isolation_test.record('ask_ai', 'ai_chat_finish', 'postgres', 'never more than was held',
+    v_charged = 2 and (select sum(amount) from public.credit_ledger where org_id = v_g) = v_balance - 2, 'charged=' || v_charged);
+  v_balance := v_balance - 2;
+
+  -- files: only ones uploaded for chat in this workspace
+  foreach f in array array[
+    'org/' || isolation_test.id('org_a') || '/brand/none/chat-file/11111111-1111-4111-8111-111111111111.png',
+    'org/' || v_g || '/brand/none/logo/11111111-1111-4111-8111-111111111111.png',
+    'org/' || v_g || '/brand/none/chat-file/../../secret.png']
+  loop
+    v_file := jsonb_build_array(jsonb_build_object('path', f, 'name', 'x.png', 'contentType', 'image/png', 'size', 10));
+    select * into res from isolation_test.try('postgres', format(v_ask, v_g, v_editor, v_chat, 'gpt-6-luna', 'look', v_file, 1, 100));
+    perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_editor', 'refuses a file from elsewhere', res.msg = 'BAD_FILE', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  v_file := jsonb_build_array(jsonb_build_object('path', 'org/' || v_g || '/brand/none/chat-file/11111111-1111-4111-8111-111111111111.png', 'name', 'shot.png', 'contentType', 'image/png', 'size', 10));
+  select answer_id into v_answer from public.ai_chat_start(v_g, v_editor, v_chat, null, null, 'gpt-6-luna', 'low', '', v_file, 1, 100, 10);
+  perform isolation_test.record('ask_ai', 'ai_chat_files', 'postgres', 'a file alone is a question',
+    (select count(*) from public.ai_chat_files where chat_id = v_chat) = 1);
+
+  -- nothing can be deleted from under a waiting answer, and one that never ends is closed
+  select * into res from isolation_test.try('ask_editor', format('select public.ai_chat_delete(%L)', v_chat));
+  perform isolation_test.record('ask_ai', 'ai_chat_delete', 'ask_editor', 'not while an answer is being written', res.msg = 'BUSY', coalesce(res.msg, 'DELETED'));
+  select public.ai_chat_rescue(10) into v_n;
+  perform isolation_test.record('ask_ai', 'ai_chat_rescue', 'postgres', 'leaves a fresh one alone', (select status from public.ai_chat_messages where id = v_answer) = 'pending');
+  update public.ai_chat_messages set created_at = now() - interval '11 minutes' where id = v_answer;
+  select public.ai_chat_rescue(10) into v_n;
+  perform isolation_test.record('ask_ai', 'ai_chat_rescue', 'postgres', 'closes a stuck one and returns the hold',
+    v_n >= 1 and (select status from public.ai_chat_messages where id = v_answer) = 'failed'
+    and (select sum(amount) from public.credit_ledger where org_id = v_g) = v_balance, 'n=' || v_n);
+
+  -- the daily limit
+  select * into res from isolation_test.try('postgres', format(v_ask, v_g, v_editor, v_chat, 'gpt-6-luna', 'one more', '[]', 1, 1));
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_editor', 'daily limit holds', res.msg = 'DAILY_LIMIT', coalesce(res.msg, 'ALLOWED'));
+
+  -- which models the workspace may use
+  foreach f in array array['ask_editor', 'ask_viewer', 'b_owner', 'anon'] loop
+    select * into res from isolation_test.try(f, format('select public.ai_chat_set_models(%L, array[''gpt-6-luna''])', v_g));
+    perform isolation_test.record('ask_ai', 'ai_chat_set_models', f, 'only owners and admins choose', res.state = '42501', coalesce(res.msg, 'ALLOWED'));
+  end loop;
+  select * into res from isolation_test.try('ask_owner', format('select public.ai_chat_set_models(%L, array[''gpt-6-luna''])', v_g));
+  perform isolation_test.record('ask_ai', 'ai_chat_set_models', 'ask_owner', 'positive control, and it is logged', res.state is null
+    and exists (select 1 from public.audit_log where org_id = v_g and action = 'ask_ai.models_changed'), res.msg);
+  select * into res from isolation_test.try('postgres', format(v_ask, v_g, v_editor, v_chat, 'claude-opus-5-6', 'hi', '[]', 1, 100));
+  perform isolation_test.record('ask_ai', 'ai_chat_start', 'ask_editor', 'a model that is not allowed is refused', res.msg = 'MODEL_NOT_ALLOWED', coalesce(res.msg, 'ALLOWED'));
+
+  -- changing and removing one's own chat
+  foreach f in array array['ask_owner', 'b_owner'] loop
+    select * into res from isolation_test.try(f, format('select public.ai_chat_update(%L, ''taken'', true, false, null)', v_chat));
+    perform isolation_test.record('ask_ai', 'ai_chat_update', f, 'cannot rename a colleague''s chat', res.state = 'P0002', coalesce(res.msg, 'ALLOWED'));
+    select * into res from isolation_test.try(f, format('select public.ai_chat_delete(%L)', v_chat));
+    perform isolation_test.record('ask_ai', 'ai_chat_delete', f, 'cannot delete a colleague''s chat', res.state = 'P0002', coalesce(res.msg, 'ALLOWED'));
+  end loop;
+  select id into v_foreign from public.projects where org_id <> v_g limit 1;
+  select * into res from isolation_test.try('ask_editor', format('select public.ai_chat_update(%L, ''Deadlines'', true, true, %L)', v_chat, v_foreign));
+  perform isolation_test.record('ask_ai', 'ai_chat_update', 'ask_editor', 'not into another workspace''s project', v_foreign is not null and res.state = 'P0002', coalesce(res.msg, 'ALLOWED'));
+  insert into public.projects (org_id, name) values (v_g, 'Ask project') returning id into v_project;
+  select * into res from isolation_test.try('ask_editor', format('select public.ai_chat_update(%L, null, null, true, %L)', v_chat, v_project));
+  perform isolation_test.record('ask_ai', 'ai_chat_update', 'ask_editor', 'positive control: into a project of their own workspace', res.state is null
+    and exists (select 1 from public.ai_chats where id = v_chat and project_id = v_project), res.msg);
+  select * into res from isolation_test.try('ask_editor', format('select public.ai_chat_update(%L, ''Deadlines'', true, false, null)', v_chat));
+  perform isolation_test.record('ask_ai', 'ai_chat_update', 'ask_editor', 'renames and pins their own', res.state is null
+    and exists (select 1 from public.ai_chats where id = v_chat and title = 'Deadlines' and pinned), res.msg);
+  select * into res from isolation_test.try('ask_editor', format('select public.ai_chat_delete(%L)', v_chat));
+  perform isolation_test.record('ask_ai', 'ai_chat_delete', 'ask_editor', 'deletes their own with its messages and files', res.state is null
+    and not exists (select 1 from public.ai_chat_messages where chat_id = v_chat) and not exists (select 1 from public.ai_chat_files where chat_id = v_chat), res.msg);
+  foreach f in array array['insert into public.ai_chats (org_id, user_id, title, model, level) values (''' || v_g || ''', ''' || v_editor || ''', ''x'', ''m'', ''low'')', 'update public.ai_chat_settings set models = null', 'delete from public.ai_chats'] loop
+    select * into res from isolation_test.try('ask_editor', f);
+    perform isolation_test.record('ask_ai', 'direct writes', 'ask_editor', 'no direct writes: ' || left(f, 20), res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
 end;
 $$;
 

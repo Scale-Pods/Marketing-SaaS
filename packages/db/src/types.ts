@@ -1608,6 +1608,31 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      ai_chats: {
+        Row: { id: string; org_id: string; user_id: string; brand_id: string | null; project_id: string | null; title: string; model: string; level: "low" | "medium" | "high" | "xhigh"; pinned: boolean; created_at: string; last_message_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      ai_chat_messages: {
+        /** cost and token columns exist but only the server can read them */
+        Row: { id: string; org_id: string; chat_id: string; user_id: string; seq: number; role: "user" | "assistant"; status: "pending" | "done" | "failed" | "stopped"; body: string; model: string | null; level: string | null; lookups: Json; problem: string | null; stop_requested: boolean; credits: number; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      ai_chat_files: {
+        Row: { id: string; org_id: string; chat_id: string; message_id: string; user_id: string; path: string; name: string; content_type: string; size_bytes: number; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      ai_chat_settings: {
+        Row: { org_id: string; models: string[] | null; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       support_messages: {
         /** cost and token columns exist but only the server can read them */
         Row: { id: string; org_id: string; conversation_id: string; user_id: string; seq: number; role: "user" | "assistant"; status: "pending" | "done" | "failed"; body: string; screens: string[]; helpful: boolean | null; created_at: string };
@@ -2141,6 +2166,19 @@ export type Database = {
       };
       billing_enforce_expiry: { Args: Record<string, never>; Returns: number };
       billing_grant_monthly_credits: { Args: Record<string, never>; Returns: number };
+      ai_chat_start: {
+        Args: { p_org: string; p_user: string; p_chat: string | null; p_brand: string | null; p_project: string | null; p_model: string; p_level: string; p_body: string; p_files: Json; p_hold: number; p_daily_limit: number; p_chat_file_limit: number };
+        Returns: { chat_id: string; question_id: string; answer_id: string }[];
+      };
+      ai_chat_finish: {
+        Args: { p_answer: string; p_status: string; p_body: string; p_problem: string | null; p_lookups: Json; p_input: number; p_cached: number; p_write: number; p_output: number; p_cost: number; p_credits_per_usd: number };
+        Returns: number;
+      };
+      ai_chat_rescue: { Args: { p_minutes: number }; Returns: number };
+      ai_chat_stop: { Args: { p_answer: string }; Returns: boolean };
+      ai_chat_update: { Args: { p_chat: string; p_title: string | null; p_pinned: boolean | null; p_move: boolean; p_project: string | null }; Returns: boolean };
+      ai_chat_delete: { Args: { p_chat: string }; Returns: string[] };
+      ai_chat_set_models: { Args: { p_org: string; p_models: string[] | null }; Returns: undefined };
       support_ask: {
         Args: { p_org: string; p_user: string; p_conversation: string | null; p_body: string; p_estimate: number; p_daily_limit: number; p_month_cap: number };
         Returns: { conversation_id: string; answer_id: string }[];

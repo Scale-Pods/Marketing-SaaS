@@ -65,6 +65,11 @@ export default function PrivacyPage() {
                   short summary of your workspace’s status (plan, credits, connected channels and recent error messages) are sent to OpenAI.
                 </li>
                 <li>
+                  <strong>Ask AI.</strong> Your chats, the files you attach and the answers. Your chats are visible only to you. To answer, your question,
+                  attached files and the workspace records looked up (only ones you can open yourself) are sent to the company whose model you chose:
+                  Anthropic, OpenAI or Google. OpenAI also checks each question and answer for harmful content.
+                </li>
+                <li>
                   <strong>Billing details.</strong> Your plan, invoices and payment status. Card details are entered with and held by our payment provider;
                   we do not store card numbers.
                 </li>
@@ -130,6 +135,7 @@ export default function PrivacyPage() {
                 <li><strong>Railway</strong>: runs our background worker for publishing and AI jobs.</li>
                 <li><strong>Cloudflare</strong>: stores uploaded files and runs the bot check on sign-in and sign-up forms.</li>
                 <li><strong>OpenAI and Google</strong>: AI text, image and video generation.</li>
+                <li><strong>Anthropic</strong>: answers in Ask AI when a Claude model is chosen.</li>
                 <li><strong>Razorpay</strong>: subscription payments.</li>
                 <li><strong>Amazon Web Services (SES)</strong>: sending email.</li>
                 <li><strong>The social platforms you connect</strong> (Meta, LinkedIn, YouTube and others): we talk to each platform directly, through its official interface, to publish for you and read performance and comments. We do not use a third-party publishing service.</li>
@@ -158,6 +164,7 @@ export default function PrivacyPage() {
               <li>Workspace data is kept while your account is active.</li>
               <li>When you ask us to delete a workspace or your data, we delete it within 30 days. Copies in backups are removed as the backups expire.</li>
               <li>Help assistant conversations and messages to our team are kept for 90 days.</li>
+              <li>Ask AI chats are kept until you delete them or the workspace is deleted.</li>
               <li>Lead records (who commented, and any message sent to them) are kept for up to 12 months.</li>
               <li>We keep invoices and payment records for as long as tax and accounting law requires, and a short security log without workspace content.</li>
             </ul>

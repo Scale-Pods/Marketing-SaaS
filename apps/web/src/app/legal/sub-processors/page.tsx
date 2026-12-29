@@ -65,8 +65,12 @@ export default function SubProcessorsPage() {
             <>
               <ul>
                 <li>
+                  <strong>Anthropic (Claude)</strong>: answers in Ask AI when a Claude model is chosen. Receives the question, any files attached to
+                  it, and the workspace records looked up to answer it. It keeps requests to its strongest models for up to 30 days.
+                </li>
+                <li>
                   <strong>OpenAI</strong>: generates text and images. Receives the instructions, brand details and any text or images you provide for that
-                  request. It also answers the help assistant, and receives the question with a short summary of the workspace’s status.
+                  request. It also answers the help assistant, and receives the question with a short summary of the workspace’s status. In Ask AI it answers when its model is chosen, and it safety-checks every Ask AI question and answer.
                 </li>
                 <li>
                   <strong>Google (Gemini)</strong>: generates text, images and video. Receives the same kind of request content.

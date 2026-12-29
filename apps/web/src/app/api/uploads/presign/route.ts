@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   AppError,
   FEATURE_LEVELS,
+  canAsk,
   RateLimiter,
   UPLOADS_PER_USER_PER_HOUR,
   UPLOAD_KINDS,
@@ -24,7 +25,7 @@ const input = z
   .strict();
 
 /** Which feature a member needs (at edit level) to upload each kind of file. */
-const FEATURE_FOR_KIND: Record<UploadKind, string> = {
+const FEATURE_FOR_KIND: Record<Exclude<UploadKind, "chat-file">, string> = {
   logo: "brand",
   "brand-cover": "brand",
   "brand-asset": "brand",
@@ -44,12 +45,16 @@ export const POST = withOrg({ feature: "brand", level: "view", input }, async (c
 
   validateUploadRequest({ kind: i.kind, contentType: i.contentType, size: i.size });
 
-  // The wrapper only proved the caller is a member. Check the level for this specific kind of file.
-  const feature = FEATURE_FOR_KIND[i.kind];
-  const { data: level, error: levelErr } = await ctx.supabase.rpc("my_feature_level", { p_org: ctx.orgId, p_feature: feature });
-  if (levelErr) throw new AppError("INTERNAL_ERROR", "Could not check your access.", 500);
-  if ((level ?? 0) < FEATURE_LEVELS.edit) {
-    throw new AppError("FORBIDDEN", `You need Edit access to ${feature} to upload this. An admin can grant it in Team & access.`, 403);
+  // The wrapper only proved the caller is a member. Check what this specific kind of file needs.
+  if (i.kind === "chat-file") {
+    if (!canAsk(ctx.role)) throw new AppError("FORBIDDEN", "Viewers cannot use Ask AI.", 403);
+  } else {
+    const feature = FEATURE_FOR_KIND[i.kind];
+    const { data: level, error: levelErr } = await ctx.supabase.rpc("my_feature_level", { p_org: ctx.orgId, p_feature: feature });
+    if (levelErr) throw new AppError("INTERNAL_ERROR", "Could not check your access.", 500);
+    if ((level ?? 0) < FEATURE_LEVELS.edit) {
+      throw new AppError("FORBIDDEN", `You need Edit access to ${feature} to upload this. An admin can grant it in Team & access.`, 403);
+    }
   }
 
   if (i.brandId) {
