@@ -1,3 +1,4 @@
+import { readBoardView } from "@growth-os/shared";
 import { getAppContext } from "@/lib/app-context";
 import { loadBoard } from "@/lib/server-only/board";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -15,6 +16,9 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   if (level !== "none") {
     // The task named in the address, so it can be shared and notices can point at it.
     const board = await loadBoard(ctx, { wanted: Number((await searchParams).ticket) });
+    // The person's own saved views; the database shows nobody else's.
+    const views = await ctx.supabase.from("board_views").select("id, name, settings").eq("org_id", ctx.org.id).order("name").limit(30);
+    if (views.error) throw new Error(`Could not load your saved views: ${views.error.message}`);
     content = (
       <BoardView
         tickets={board.tickets}
@@ -28,6 +32,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         detail={board.detail}
         missing={board.missing}
         full={board.full}
+        savedViews={views.data.map((v) => ({ id: v.id, name: v.name, settings: readBoardView(v.settings) }))}
       />
     );
   }

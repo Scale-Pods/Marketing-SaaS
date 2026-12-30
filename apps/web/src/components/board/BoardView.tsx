@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, GanttChart, KanbanSquare, List, Plus, Search, X } from "lucide-react";
 import {
   BOARD_FILTERS_EMPTY, TICKET_PRIORITIES, TICKET_SORTS, TICKET_STATUSES, TICKET_TYPES, dueInfo, filterTickets, formatDuration, movedDates, percentByTask, positionBetween,
-  ticketKey, ticketStatusName, type BoardFilters, type BoardTicket, type TicketSort, type TicketStatus,
+  ticketKey, ticketStatusName, type BoardFilters, type BoardLayout, type BoardTicket, type BoardViewSettings, type SavedBoardView, type TicketSort, type TicketStatus,
 } from "@growth-os/shared";
 import { moveTicketAction, updateTicketAction } from "@/app/(app)/board/actions";
 import { Badge } from "@/components/ui/Badge";
@@ -16,14 +16,15 @@ import { CreateTicketModal } from "./CreateTicketModal";
 import { SendBackModal } from "./SendBackModal";
 import { TicketModal } from "./TicketModal";
 import { MultiSelect } from "./MultiSelect";
+import { SavedViews } from "./SavedViews";
 import { GROUPS, TicketList, type Group } from "./TicketList";
 import { localToday, shortDate } from "./dates";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskCalendar } from "./TaskCalendar";
 import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
-const VIEWS = [["board", "Board", KanbanSquare], ["list", "List", List], ["timeline", "Timeline", GanttChart], ["calendar", "Calendar", CalendarDays]] as const;
-type View = (typeof VIEWS)[number][0];
+const VIEWS: [BoardLayout, string, typeof List][] = [["board", "Board", KanbanSquare], ["list", "List", List], ["timeline", "Timeline", GanttChart], ["calendar", "Calendar", CalendarDays]];
+type View = BoardLayout;
 
 interface BoardViewProps {
   tickets: BoardTicket[];
@@ -41,9 +42,11 @@ interface BoardViewProps {
   missing: boolean;
   /** Only the most recently changed tasks are shown. */
   full: boolean;
+  /** The person's own saved views. Left out where the Board shows one project only. */
+  savedViews?: SavedBoardView[];
 }
 
-export function BoardView({ tickets, people, brands, teams, projects, projectId, activeBrandId, meId, level, detail, missing, full }: BoardViewProps) {
+export function BoardView({ tickets, people, brands, teams, projects, projectId, activeBrandId, meId, level, detail, missing, full, savedViews }: BoardViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [, startTransition] = useTransition();
@@ -98,6 +101,14 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
     const next = sorts.slice(0, place);
     if (key) next.push(key, ...sorts.slice(place + 1).filter((k) => k !== key && !next.includes(k)));
     arrange(group, next);
+  };
+
+  /** A saved view sets everything it remembers; what is done after that is not saved unless asked for. */
+  const apply = (v: BoardViewSettings) => {
+    choose(v.layout);
+    arrange(v.group, v.sorts);
+    setFilters(v.filters);
+    setTeamId(v.teamId);
   };
 
   const wanted = Number(useSearchParams().get("ticket")) || null;
@@ -221,6 +232,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
+        {savedViews && <SavedViews views={savedViews} current={{ layout: view, filters, group, sorts, teamId }} onApply={apply} />}
         <MultiSelect label="Column" options={TICKET_STATUSES.map((c) => ({ id: c.id, name: c.name }))} value={filters.statuses} onChange={(v) => set("statuses", v as BoardFilters["statuses"])} />
         <MultiSelect label="Priority" options={named(TICKET_PRIORITIES)} value={filters.priorities} onChange={(v) => set("priorities", v as BoardFilters["priorities"])} />
         <MultiSelect label="Type" options={named(TICKET_TYPES)} value={filters.types} onChange={(v) => set("types", v as BoardFilters["types"])} />

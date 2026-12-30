@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, addVersionSchema, createTicketSchema, logTimeSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
+import { AppError, addVersionSchema, boardViewIdSchema, boardViewSaveSchema, createTicketSchema, logTimeSchema, moveTicketSchema, ticketAttachmentSchema, ticketChangesSchema, ticketCommentSchema } from "@growth-os/shared";
 import type { Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 
@@ -169,4 +169,25 @@ export const removeTicketAttachmentAction = withOrgAction({ feature: FEATURE, le
   const { error } = await ctx.supabase.rpc("board_remove_attachment", { p_attachment: i.attachmentId });
   if (error) throw dbFailure(ctx, "remove attachment failed", error);
   return done();
+});
+
+// A person's own saved views. Anyone who can see the Board may keep them.
+export const saveBoardViewAction = withOrgAction(
+  { feature: FEATURE, level: "view", input: z.object({ name: z.string(), settings: z.record(z.unknown()) }).strict() },
+  async (ctx, i) => {
+    const view = boardViewSaveSchema.safeParse(i);
+    if (!view.success) throw new AppError("VALIDATION_ERROR", view.error.issues[0]?.message ?? "That view cannot be saved.", 400);
+    const { data, error } = await ctx.supabase.rpc("board_view_save", { p_org: ctx.orgId, p_name: view.data.name, p_settings: view.data.settings });
+    if (error) throw dbFailure(ctx, "save view failed", error);
+    revalidatePath("/board");
+    return { id: data };
+  },
+);
+
+export const deleteBoardViewAction = withOrgAction({ feature: FEATURE, level: "view", input: boardViewIdSchema }, async (ctx, i) => {
+  const { data, error } = await ctx.supabase.rpc("board_view_delete", { p_view: i.viewId });
+  if (error) throw dbFailure(ctx, "delete view failed", error);
+  if (!data) throw new AppError("NOT_FOUND", "That view was not found.", 404);
+  revalidatePath("/board");
+  return {};
 });

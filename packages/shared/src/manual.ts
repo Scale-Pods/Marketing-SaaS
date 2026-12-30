@@ -313,6 +313,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Set “Done” to say how far along a task is, and use the “Time” tab to log what you spent, such as 1h 30m.",
           "Tick several boxes in a filter to see more than one column, priority or person. In the list, sort by up to three things.",
           "“Assigned to me” shows only your own tasks. Once you have teams, “Any team” can show one team’s tasks.",
+          "Press “Save view” to keep the layout, filters, grouping and sorting you have set, under a name. Pick it from “Saved views” next time. Only you see your views.",
           "“Timeline” draws a bar from each task’s start date to its due date. Switch between “Weeks” and “Months”, and click a bar to open the task.",
           "“Calendar” puts each task on the day it is due. Drag one to another day to move it, or use the + on a day to add one.",
           "In the “Versions” tab, add the work as V1, V2 and so on: pictures, PDFs or videos. “Compare” shows two side by side, and feedback stays with its version.",

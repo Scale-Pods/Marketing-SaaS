@@ -24,6 +24,7 @@ export * from "./scraping";
 export * from "./social-profiles";
 export * from "./search-terms";
 export * from "./auth-rules";
+export * from "./board-views";
 export * from "./trends-range";
 export * from "./app-url";
 export * from "./review-queue";

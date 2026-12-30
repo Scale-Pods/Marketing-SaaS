@@ -6,13 +6,14 @@ import {
   TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, dueInfo, formatDuration, resolutionOf, sortTickets, ticketKey, ticketStatusName, treeRows,
   type BoardTicket, type TicketSort,
 } from "@growth-os/shared";
+import type { BoardGroup } from "@growth-os/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Avatar, Priority, TypeDot } from "./parts";
 import { shortDate } from "./dates";
 import type { BoardProject, Person } from "./types";
 
-export const GROUPS = { none: "Nothing", status: "Column", project: "Project", assignee: "Assignee", reporter: "Reporter", priority: "Priority", type: "Type" } as const;
-export type Group = keyof typeof GROUPS;
+export const GROUPS: Record<BoardGroup, string> = { none: "Nothing", status: "Column", project: "Project", assignee: "Assignee", reporter: "Reporter", priority: "Priority", type: "Type" };
+export type Group = BoardGroup;
 
 interface Props {
   tickets: BoardTicket[];

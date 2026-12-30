@@ -501,6 +501,10 @@ insert into public.ai_chat_messages (org_id, chat_id, user_id, role, body)
 insert into public.ai_chat_files (org_id, chat_id, message_id, user_id, path, name, content_type, size_bytes)
   select m.org_id, m.chat_id, m.id, m.user_id, 'org/' || m.org_id || '/brand/none/chat-file/fixture.png', 'secret.png', 'image/png', 10 from public.ai_chat_messages m;
 insert into public.ai_chat_settings (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
+
+-- Saved Board views: one of each workspace owner's
+insert into public.board_views (org_id, user_id, name, settings)
+  select isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'secret view', '{}'::jsonb from unnest(array['a', 'b']) as x;
 insert into public.ai_chat_actions (org_id, chat_id, message_id, user_id, kind, params, show)
   select m.org_id, m.chat_id, m.id, m.user_id, 'create_task', '{}'::jsonb, '{}'::jsonb from public.ai_chat_messages m;
 
@@ -6224,6 +6228,70 @@ begin
 
   delete from public.ai_chats where id = v_chat;
   perform isolation_test.record('ask_actions', 'ai_chat_actions', 'postgres', 'cards go with their chat', not exists (select 1 from public.ai_chat_actions where org_id = v_g));
+end;
+$$;
+
+-- Saved Board views: each person's own, never anyone else's, not even the owner's to see.
+do $$
+declare
+  v_g uuid; v_owner uuid; v_viewer uuid; res record; v_id uuid; f text; v_n int; i int;
+  v_save text := 'select public.board_view_save(%L, %L, %L::jsonb)';
+begin
+  insert into isolation_test.ids values ('view_owner', 'af000000-0000-0000-0000-000000000001'), ('view_viewer', 'af000000-0000-0000-0000-000000000002');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    select v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', k || '@isolation.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now()
+    from isolation_test.ids where k like 'view\_%';
+  v_owner := isolation_test.id('view_owner'); v_viewer := isolation_test.id('view_viewer');
+  select * into res from isolation_test.try('view_owner', $q$select public.create_organization('Org View','iso-org-view')$q$);
+  if res.state is not null then raise exception 'seed failed (saved views): %', res.msg; end if;
+  select id into v_g from public.organizations where slug = 'iso-org-view';
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_viewer, 'viewer');
+
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, '  My urgent work ', '{"layout":"list"}'));
+  select id into v_id from public.board_views where org_id = v_g and user_id = v_viewer;
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'positive control: a viewer saves their own, name trimmed',
+    res.state is null and (select name from public.board_views where id = v_id) = 'My urgent work', coalesce(res.msg, ''));
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, 'my URGENT work', '{"layout":"board"}'));
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'the same name writes over it', res.state is null
+    and (select count(*) from public.board_views where org_id = v_g and user_id = v_viewer) = 1
+    and (select settings ->> 'layout' from public.board_views where id = v_id) = 'board', coalesce(res.msg, ''));
+
+  perform isolation_test.record('board_views', 'board_views', 'view_viewer', 'positive control: reads their own',
+    isolation_test.count_as('view_viewer', format('select count(*) from public.board_views where org_id = %L', v_g)) = 1);
+  foreach f in array array['view_owner', 'b_owner'] loop
+    perform isolation_test.record('board_views', 'board_views', f, 'cannot read someone else''s view',
+      isolation_test.count_as(f, format('select count(*) from public.board_views where org_id = %L', v_g)) = 0);
+    select * into res from isolation_test.try(f, format('select public.board_view_delete(%L)', v_id));
+    perform isolation_test.record('board_views', 'board_view_delete', f, 'cannot delete someone else''s view', exists (select 1 from public.board_views where id = v_id));
+  end loop;
+  select * into res from isolation_test.try('b_owner', format(v_save, v_g, 'Intruder', '{}'));
+  perform isolation_test.record('board_views', 'board_view_save', 'b_owner', 'cannot save into another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, '   ', '{}'));
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'a name is needed', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, 'Not an object', '[1]'));
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'settings must be an object', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  for i in 2..30 loop
+    select * into res from isolation_test.try('view_viewer', format(v_save, v_g, 'View ' || i, '{}'));
+  end loop;
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, 'One too many', '{}'));
+  select count(*) into v_n from public.board_views where org_id = v_g and user_id = v_viewer;
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'thirty at most', res.state = '22023' and v_n = 30, v_n::text);
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, 'View 2', '{"layout":"list"}'));
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'a full list can still be changed', res.state is null, coalesce(res.msg, ''));
+
+  select * into res from isolation_test.try('view_viewer', format('select public.board_view_delete(%L)', v_id));
+  perform isolation_test.record('board_views', 'board_view_delete', 'view_viewer', 'positive control: deletes their own', not exists (select 1 from public.board_views where id = v_id), coalesce(res.msg, ''));
+
+  -- Board access taken away: nothing left to read, save or delete
+  insert into public.feature_access (org_id, user_id, feature, level) values (v_g, v_viewer, 'board', 'none');
+  select id into v_id from public.board_views where org_id = v_g and user_id = v_viewer limit 1;
+  select * into res from isolation_test.try('view_viewer', format(v_save, v_g, 'After', '{}'));
+  perform isolation_test.record('board_views', 'board_view_save', 'view_viewer', 'no board access, no saving', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('view_viewer', format('select public.board_view_delete(%L)', v_id));
+  perform isolation_test.record('board_views', 'board_view_delete', 'view_viewer', 'no board access, no deleting', exists (select 1 from public.board_views where id = v_id));
+  perform isolation_test.record('board_views', 'board_views', 'view_viewer', 'no board access, nothing read',
+    isolation_test.count_as('view_viewer', format('select count(*) from public.board_views where org_id = %L', v_g)) = 0);
 end;
 $$;
 
