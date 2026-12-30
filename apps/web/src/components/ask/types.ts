@@ -1,4 +1,12 @@
-import type { AskLevel, AskModel, AskRates, AskSource } from "@growth-os/shared";
+import type { AskActionKind, AskActionStatus, AskCard, AskLevel, AskModel, AskRates, AskSource } from "@growth-os/shared";
+
+export interface ChatCard {
+  id: string;
+  kind: AskActionKind;
+  show: AskCard;
+  status: AskActionStatus;
+  ticketNumber: number | null;
+}
 
 export interface ChatSummary {
   id: string;
@@ -21,6 +29,7 @@ export interface ChatMessage {
   problem: string | null;
   credits: number;
   files: { name: string; contentType: string }[];
+  cards: ChatCard[];
 }
 
 export type ModelChoice = AskModel & { rates: AskRates };

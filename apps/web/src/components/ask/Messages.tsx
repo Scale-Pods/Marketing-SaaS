@@ -6,6 +6,7 @@ import { AlertTriangle, Check, Copy, FileText, Image as ImageIcon } from "lucide
 import { ASK_LEVEL_LABELS, ASK_MODELS, type AskLevel } from "@growth-os/shared";
 import { Markdown } from "@/components/ui/Markdown";
 import { Spinner } from "@/components/ui/Spinner";
+import { ActionCard } from "./ActionCard";
 import type { ChatMessage } from "./types";
 
 const modelName = (id: string | null) => ASK_MODELS.find((m) => m.id === id)?.label ?? id ?? "";
@@ -60,6 +61,7 @@ export function Messages({ messages, looking, onAskAgain }: Props) {
         ) : (
           <li key={m.id} className="space-y-2" aria-busy={m.status === "pending"}>
             {m.body && <Markdown text={m.body} />}
+            {m.status !== "failed" && m.status !== "pending" && m.cards.map((c) => <ActionCard key={c.id} card={c} />)}
             {m.status === "pending" && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
                 <Spinner />

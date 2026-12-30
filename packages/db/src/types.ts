@@ -1639,6 +1639,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      ai_chat_actions: {
+        Row: { id: string; org_id: string; chat_id: string; message_id: string; user_id: string; seq: number; kind: "create_task" | "change_task" | "send_for_check"; params: Record<string, unknown>; show: Record<string, unknown>; status: "pending" | "done" | "dismissed"; ticket_number: number | null; created_at: string; decided_at: string | null };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       ai_chat_settings: {
         Row: { org_id: string; models: string[] | null; updated_at: string };
         Insert: never;
@@ -2191,6 +2197,9 @@ export type Database = {
       ai_chat_update: { Args: { p_chat: string; p_title: string | null; p_pinned: boolean | null; p_move: boolean; p_project: string | null }; Returns: boolean };
       ai_chat_delete: { Args: { p_chat: string }; Returns: string[] };
       ai_chat_set_models: { Args: { p_org: string; p_models: string[] | null }; Returns: undefined };
+      ai_chat_actions_add: { Args: { p_answer: string; p_actions: unknown }; Returns: number };
+      ai_chat_action_confirm: { Args: { p_action: string }; Returns: number };
+      ai_chat_action_dismiss: { Args: { p_action: string }; Returns: boolean };
       task_rules_save: { Args: { p_org: string; p_overdue_on: boolean; p_repeat: number; p_tell_leads: boolean; p_sendback_on: boolean; p_due_days: number }; Returns: undefined };
       task_rules_remind: { Args: { p_now?: string }; Returns: number };
       support_ask: {

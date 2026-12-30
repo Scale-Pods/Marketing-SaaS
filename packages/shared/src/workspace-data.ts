@@ -93,6 +93,7 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "support_requests" },
   // Which Ask AI models the workspace allows. The chats themselves are private to each person (below).
   { table: "ai_chat_settings", omit: ["carry_credits"] },
+  { table: "ai_chat_actions" },
 ];
 
 /**

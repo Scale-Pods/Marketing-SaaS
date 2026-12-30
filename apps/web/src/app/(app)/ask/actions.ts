@@ -1,7 +1,8 @@
 "use server";
 
 import { z } from "zod";
-import { AppError, ASK_MODELS } from "@growth-os/shared";
+import { revalidatePath } from "next/cache";
+import { AppError, ASK_MODELS, askActionSchema } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { askError } from "@/lib/server-only/ask";
 import { deleteObject } from "@/lib/server-only/r2";
@@ -58,3 +59,23 @@ export const setAskModelsAction = withOrgAction(
     return { ok: true };
   },
 );
+
+/** The button on a card. The database does it as this person, with this person's rights, once. */
+export const confirmAskActionAction = withOrgAction({ ...MEMBER, input: askActionSchema }, async (ctx, i) => {
+  const { data, error } = await ctx.supabase.rpc("ai_chat_action_confirm", { p_action: i.actionId });
+  if (error) {
+    if (error.code === "42501") throw new AppError("FORBIDDEN", error.message, 403);
+    if (error.code === "P0002") throw new AppError("NOT_FOUND", "That card or task was not found.", 404);
+    if (error.code === "22023" || error.code === "P0001" || error.code === "23514") throw new AppError("VALIDATION_ERROR", error.message, 400);
+    ctx.log.error("a card could not be carried out", { error: error.message, code: error.code });
+    throw new AppError("INTERNAL_ERROR", "That did not work. Nothing was changed. Please try again.", 500);
+  }
+  revalidatePath("/board");
+  return { ticketNumber: data };
+});
+
+export const dismissAskActionAction = withOrgAction({ ...MEMBER, input: askActionSchema }, async (ctx, i) => {
+  const { error } = await ctx.supabase.rpc("ai_chat_action_dismiss", { p_action: i.actionId });
+  if (error) throw fail(error.message, "Could not dismiss the card.");
+  return { ok: true };
+});

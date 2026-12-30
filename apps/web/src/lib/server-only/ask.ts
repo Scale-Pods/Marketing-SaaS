@@ -1,7 +1,7 @@
 import "server-only";
 import {
-  ASK_LIMITS, ASK_MODELS, AppError, askModelsFor, parseObjectKey, pdfPages, sniffContentType,
-  type AskFileWeight, type AskModel, type AskProviderId, type AskRates, type AskSend,
+  ASK_LIMITS, ASK_MODELS, AppError, askCardNote, askCardNotes, askModelsFor, parseObjectKey, pdfPages, sniffContentType,
+  type AskActionStatus, type AskCard, type AskFileWeight, type AskModel, type AskProviderId, type AskRates, type AskSend,
 } from "@growth-os/shared";
 import {
   claudeChat, geminiChat, openAiChat, openAiModerator,
@@ -46,13 +46,19 @@ const fakeEngine: ChatEngine = (start) => {
   return {
     async turn({ signal, onText }) {
       const usage = { input: 4000, cached: 0, write: 0, output: 200 };
+      // a screen test names the tool it wants: `tool:suggest_task {"title":"..."}`
+      const asked = /^tool:(\w+) (\{.*\})$/.exec(question);
+      if (step === 0 && asked && start.tools.some((t) => t.name === asked[1])) {
+        step++;
+        return { stop: "tools", calls: [{ id: "s1", name: asked[1]!, args: JSON.parse(asked[2]!) as Record<string, unknown> }], usage };
+      }
       if (step++ === 0 && start.tools.some((t) => t.name === "find_tasks")) {
         return { stop: "tools", calls: [{ id: "1", name: "find_tasks", args: { state: "any" } }], usage };
       }
       const slow = question.includes("slow");
       const pieces = slow
         ? Array.from({ length: 60 }, (_, i) => `Line ${i + 1}.\n\n`)
-        : ["This is a **test answer**.\n\n", "| Task | Due |\n| --- | --- |\n", "| [T-1 Sample](/board?ticket=1) | today |\n\n", `Files seen: ${start.history.at(-1)?.files?.length ?? 0}. Earlier turns: ${start.history.length - 1}.`];
+        : ["This is a **test answer**.\n\n", "| Task | Due |\n| --- | --- |\n", "| [T-1 Sample](/board?ticket=1) | today |\n\n", `Files seen: ${start.history.at(-1)?.files?.length ?? 0}. Earlier turns: ${start.history.length - 1}.`, question === "what happened" ? `\n\n${start.history.map((t) => /\[(Cards shown[^\]]*)\]/.exec(t.text)?.[1] ?? "").join(" ")}` : ""];
       for (const piece of pieces) {
         await wait(slow ? 500 : 200, signal);
         onText(piece);
@@ -145,12 +151,13 @@ export interface Earlier {
  * failed is left out, as if it had not been asked.
  */
 export async function readChat(ctx: OrgContext, chatId: string): Promise<Earlier> {
-  const [chat, messages, files] = await Promise.all([
+  const [chat, messages, files, cards] = await Promise.all([
     ctx.supabase.from("ai_chats").select("id, project_id").eq("org_id", ctx.orgId).eq("id", chatId).maybeSingle(),
     ctx.supabase.from("ai_chat_messages").select("id, role, status, body").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("seq").limit(400),
     ctx.supabase.from("ai_chat_files").select("message_id, path, name, content_type, size_bytes").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("created_at"),
+    ctx.supabase.from("ai_chat_actions").select("message_id, show, status, ticket_number").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("seq"),
   ]);
-  const failed = chat.error ?? messages.error ?? files.error;
+  const failed = chat.error ?? messages.error ?? files.error ?? cards.error;
   if (failed) throw new AppError("INTERNAL_ERROR", "Could not load the chat.", 500, failed.message);
   if (!chat.data) throw new AppError("NOT_FOUND", "That chat was not found. Start a new one.", 404);
 
@@ -171,9 +178,14 @@ export async function readChat(ctx: OrgContext, chatId: string): Promise<Earlier
       file: { name: f.name, contentType: f.content_type, base64: Buffer.from(await readObject(f.path)).toString("base64") },
     })),
   );
+  // how each card of an earlier answer stands, so nothing is suggested twice or claimed as done
+  const notes = (messageId: string) => {
+    const mine = (cards.data ?? []).filter((c) => c.message_id === messageId);
+    return askCardNotes(mine.map((c) => askCardNote(c.status as AskActionStatus, (c.show as unknown as AskCard).title, c.ticket_number)));
+  };
   return {
     projectId: chat.data.project_id,
-    history: kept.map((m) => ({ role: m.role, text: m.body, files: loaded.filter((l) => l.messageId === m.id).map((l) => l.file) })),
+    history: kept.map((m) => ({ role: m.role, text: m.body + notes(m.id), files: loaded.filter((l) => l.messageId === m.id).map((l) => l.file) })),
     files: attached.map((f) => ({ contentType: f.content_type, size: f.size_bytes })),
   };
 }
@@ -202,6 +214,7 @@ export function askStore(
   input: AskSend,
   files: NewFile[],
   creditsPerUsd: number,
+  onError: (what: string, detail: string) => void,
 ): AskStore {
   const db = () => createAdminClient();
   return {
@@ -226,10 +239,19 @@ export function askStore(
       return { chatId: row.chat_id, answerId: row.answer_id };
     },
     async close(answerId, o) {
+      // the cards are saved while the answer is still being written; a failed answer keeps none
+      let body = o.body;
+      if (o.status !== "failed" && o.proposals.length) {
+        const saved = await db().rpc("ai_chat_actions_add", { p_answer: answerId, p_actions: o.proposals.map((p) => ({ kind: p.kind, params: p.params, show: p.show })) });
+        if (saved.error) {
+          onError("the cards could not be saved", saved.error.message);
+          body = `${body}\n\n_The card could not be saved. Please ask again._`;
+        }
+      }
       const { data, error } = await db().rpc("ai_chat_finish", {
         p_answer: answerId,
         p_status: o.status,
-        p_body: o.body,
+        p_body: body,
         p_problem: o.problem,
         p_lookups: o.lookups.map((s) => ({ label: s.label, href: s.href })),
         p_input: o.tokens.input,

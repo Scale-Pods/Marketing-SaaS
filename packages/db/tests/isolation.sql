@@ -501,6 +501,8 @@ insert into public.ai_chat_messages (org_id, chat_id, user_id, role, body)
 insert into public.ai_chat_files (org_id, chat_id, message_id, user_id, path, name, content_type, size_bytes)
   select m.org_id, m.chat_id, m.id, m.user_id, 'org/' || m.org_id || '/brand/none/chat-file/fixture.png', 'secret.png', 'image/png', 10 from public.ai_chat_messages m;
 insert into public.ai_chat_settings (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
+insert into public.ai_chat_actions (org_id, chat_id, message_id, user_id, kind, params, show)
+  select m.org_id, m.chat_id, m.id, m.user_id, 'create_task', '{}'::jsonb, '{}'::jsonb from public.ai_chat_messages m;
 
 -- Task rules: each workspace's switches, and one reminder that was sent
 insert into public.task_rules (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
@@ -6111,6 +6113,117 @@ begin
   perform isolation_test.record('task_rules', 'task_rule_runs', 'b_owner', 'another workspace sees none of it',
     v_n > 0 and isolation_test.count_as('b_owner', format('select count(*) from public.task_rule_runs where org_id = %L', v_g)) = 0
     and isolation_test.count_as('rule_viewer', format('select count(*) from public.task_rule_runs where org_id = %L', v_g)) = v_n);
+end;
+$$;
+
+-- Ask AI actions: a card does nothing until its own person presses it, then only with that person's rights.
+do $$
+declare
+  v_g uuid; v_owner uuid; v_editor uuid; v_viewer uuid; res record; f text; v_n int; v_chat uuid; v_q uuid; v_answer uuid; v_t public.tickets;
+  v_other uuid; v_foreign uuid; v_ids uuid[];
+  v_new text := 'select public.board_create_ticket(%L, %L, '''', ''task'', ''medium'', %L, null, %L, %L, null)';
+  v_confirm text := 'select public.ai_chat_action_confirm(%L)';
+  v_cards jsonb;
+begin
+  insert into isolation_test.ids values ('act_owner', 'ae000000-0000-0000-0000-000000000001'), ('act_editor', 'ae000000-0000-0000-0000-000000000002'), ('act_viewer', 'ae000000-0000-0000-0000-000000000003');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    select v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', k || '@isolation.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now()
+    from isolation_test.ids where k like 'act\_%';
+  v_owner := isolation_test.id('act_owner'); v_editor := isolation_test.id('act_editor'); v_viewer := isolation_test.id('act_viewer');
+  select * into res from isolation_test.try('act_owner', $q$select public.create_organization('Org Act','iso-org-act')$q$);
+  if res.state is not null then raise exception 'seed failed (Ask AI actions): %', res.msg; end if;
+  select id into v_g from public.organizations where slug = 'iso-org-act';
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_editor, 'editor'), (v_g, v_viewer, 'viewer');
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'grant', 100, 'fixture');
+  select * into res from isolation_test.try('act_owner', format(v_new, v_g, 'Owner work', 'in_progress', v_owner, v_owner));
+  select id into v_other from public.tickets where org_id = v_g and title = 'Owner work';
+  select id into v_foreign from public.tickets where org_id = isolation_test.id('org_b') limit 1;
+
+  select chat_id, question_id, answer_id into v_chat, v_q, v_answer
+    from public.ai_chat_start(v_g, v_editor, null, null, null, 'gpt-6-luna', 'low', 'make tasks', '[]', 5, 100, 10);
+
+  v_cards := jsonb_build_array(
+    jsonb_build_object('kind', 'create_task', 'show', '{"title":"Create a task"}'::jsonb, 'params', jsonb_build_object('title', 'From a card', 'description', 'Details', 'type', 'design', 'priority', 'high', 'assignee_id', v_editor, 'reviewer_id', v_owner, 'due_date', '2027-01-05')),
+    jsonb_build_object('kind', 'create_task', 'show', '{}'::jsonb, 'params', jsonb_build_object('title', 'For someone else', 'assignee_id', v_owner)),
+    jsonb_build_object('kind', 'change_task', 'show', '{}'::jsonb, 'params', jsonb_build_object('ticket_id', v_other, 'changes', jsonb_build_object('due_date', '2027-02-01'))),
+    jsonb_build_object('kind', 'change_task', 'show', '{}'::jsonb, 'params', jsonb_build_object('ticket_id', v_foreign, 'changes', jsonb_build_object('priority', 'low'))),
+    jsonb_build_object('kind', 'create_task', 'show', '{}'::jsonb, 'params', jsonb_build_object('title', 'To be dismissed')));
+
+  -- only the server adds cards, and no more than five
+  select * into res from isolation_test.try('act_editor', format('select public.ai_chat_actions_add(%L, %L::jsonb)', v_answer, v_cards));
+  perform isolation_test.record('ask_actions', 'ai_chat_actions_add', 'act_editor', 'server-only', res.state = '42501', coalesce(res.msg, 'ALLOWED'));
+  select * into res from isolation_test.try('postgres', format('select public.ai_chat_actions_add(%L, %L::jsonb)', v_answer, v_cards || v_cards));
+  perform isolation_test.record('ask_actions', 'ai_chat_actions_add', 'postgres', 'at most five', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  v_n := public.ai_chat_actions_add(v_answer, v_cards);
+  select array_agg(a.id order by a.seq) into v_ids from public.ai_chat_actions a where a.message_id = v_answer;
+  perform isolation_test.record('ask_actions', 'ai_chat_actions_add', 'postgres', 'positive control: five cards, nothing done yet',
+    v_n = 5 and cardinality(v_ids) = 5 and (select count(*) from public.tickets where org_id = v_g) = 1, v_n::text);
+
+  -- not while the answer is still being written
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[1]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'not before the answer is finished', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  perform public.ai_chat_finish(v_answer, 'done', 'Here are the cards.', null, '[]'::jsonb, 100, 0, 0, 20, 0, 100);
+  v_n := public.ai_chat_actions_add(v_answer, v_cards);
+  perform isolation_test.record('ask_actions', 'ai_chat_actions_add', 'postgres', 'nothing is added to a finished answer', v_n = 0, v_n::text);
+
+  -- another person, even the owner, and another workspace
+  foreach f in array array['act_owner', 'act_viewer', 'b_owner'] loop
+    select * into res from isolation_test.try(f, format(v_confirm, v_ids[1]));
+    perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', f, 'cannot press someone else''s card', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+    perform isolation_test.record('ask_actions', 'ai_chat_actions', f, 'cannot read someone else''s card',
+      isolation_test.count_as(f, format('select count(*) from public.ai_chat_actions where org_id = %L', v_g)) = 0);
+  end loop;
+
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[1]));
+  select * into v_t from public.tickets where org_id = v_g and title = 'From a card';
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'positive control: the task is made as shown, by that person',
+    res.state is null and v_t.reporter_id = v_editor and v_t.assignee_id = v_editor and v_t.reviewer_id = v_owner and v_t.status = 'not_started'
+    and v_t.due_date = date '2027-01-05' and v_t.priority = 'high' and v_t.type = 'design'
+    and (select a.status = 'done' and a.ticket_number = v_t.number from public.ai_chat_actions a where a.id = v_ids[1]), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[1]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'pressing twice makes one task', res.state is null
+    and (select count(*) from public.tickets where org_id = v_g and title = 'From a card') = 1, coalesce(res.msg, ''));
+
+  -- the person's own rights still apply, and a refused card stays waiting
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[2]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'an editor cannot give work to someone else', res.state = '42501'
+    and (select a.status from public.ai_chat_actions a where a.id = v_ids[2]) = 'pending', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[3]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'cannot change a task they are not on', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[4]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'a task of another workspace is not found', res.state = 'P0002' and v_foreign is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  select * into res from isolation_test.try('act_owner', format('select public.ai_chat_action_dismiss(%L)', v_ids[5]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_dismiss', 'act_owner', 'cannot dismiss someone else''s card', (select a.status from public.ai_chat_actions a where a.id = v_ids[5]) = 'pending');
+  select * into res from isolation_test.try('act_editor', format('select public.ai_chat_action_dismiss(%L)', v_ids[5]));
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[5]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'a dismissed card does nothing', res.state = '22023'
+    and not exists (select 1 from public.tickets where org_id = v_g and title = 'To be dismissed'), coalesce(res.msg, 'ACCEPTED'));
+
+  -- a change is limited to who, when and how urgent; sending to be checked never finishes a task
+  update public.ai_chat_actions set status = 'pending', kind = 'change_task', params = jsonb_build_object('ticket_id', v_t.id, 'changes', jsonb_build_object('title', 'Renamed')) where id = v_ids[2];
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[2]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'nothing but who, date and priority can change', res.state = '22023'
+    and (select title from public.tickets where id = v_t.id) = 'From a card', coalesce(res.msg, 'ACCEPTED'));
+  update public.ai_chat_actions set kind = 'send_for_check', params = jsonb_build_object('ticket_id', v_t.id) where id = v_ids[2];
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[2]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'sends the task to be checked', res.state is null
+    and (select status from public.tickets where id = v_t.id) = 'in_review', coalesce(res.msg, ''));
+  update public.ai_chat_actions set status = 'pending' where id = v_ids[2];
+  update public.tickets set status = 'done' where id = v_t.id;
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[2]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'a finished task is not reopened', res.state = '22023'
+    and (select status from public.tickets where id = v_t.id) = 'done', coalesce(res.msg, 'ACCEPTED'));
+
+  -- someone who is now a viewer can no longer press
+  update public.memberships set role = 'viewer' where org_id = v_g and user_id = v_editor;
+  update public.ai_chat_actions set status = 'pending', kind = 'create_task', params = '{"title":"Too late"}'::jsonb where id = v_ids[5];
+  select * into res from isolation_test.try('act_editor', format(v_confirm, v_ids[5]));
+  perform isolation_test.record('ask_actions', 'ai_chat_action_confirm', 'act_editor', 'a viewer cannot press', res.state = '42501'
+    and not exists (select 1 from public.tickets where org_id = v_g and title = 'Too late'), coalesce(res.msg, 'ACCEPTED'));
+
+  delete from public.ai_chats where id = v_chat;
+  perform isolation_test.record('ask_actions', 'ai_chat_actions', 'postgres', 'cards go with their chat', not exists (select 1 from public.ai_chat_actions where org_id = v_g));
 end;
 $$;
 

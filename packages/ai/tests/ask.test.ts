@@ -332,6 +332,43 @@ const wants = { stop: "tools" as const, calls: [{ id: "1", name: "tasks", args: 
   await assert.rejects(answerQuestion(args), (e: unknown) => e instanceof AppError && e.code === "INSUFFICIENT_CREDITS");
 }
 
+{
+  // suggested actions are kept with the answer, and go through the safety check with it
+  const card = { kind: "create_task" as const, params: { title: "Banner" }, show: { title: "Create a task: Banner", rows: [["For", "Asha"]] as [string, string][] } };
+  const checked: string[] = [];
+  const s = script([wants, { stop: "done", calls: [], usage }]);
+  const { args, log } = setup(s.engine, {
+    runTool: async () => ({ content: "card shown", sources: [], proposal: card }),
+    moderator: { flagged: async (text) => (checked.push(text), false) },
+  });
+  const r = await answerQuestion(args);
+  assert.equal(r.status, "done");
+  assert.deepEqual(r.proposals, [card]);
+  assert.equal(r.body, "I have put it in a card below for you to check.", "a card with no words is still an answer");
+  assert.match(checked.at(-1)!, /Create a task: Banner[\s\S]*Asha/);
+  assert.equal(log.closed!.proposals.length, 1);
+  // a blocked answer keeps no card
+  const t = script([wants, { stop: "done", calls: [], usage, text: "Here." }]);
+  let n = 0;
+  const bad = setup(t.engine, { runTool: async () => ({ content: "card shown", sources: [], proposal: card }), moderator: { flagged: async () => ++n > 1 } });
+  const b = await answerQuestion(bad.args);
+  assert.equal(b.status, "failed");
+  assert.deepEqual(b.proposals, []);
+  // five at most, however many the model asks for
+  const many = { stop: "tools" as const, calls: Array.from({ length: 8 }, (_, i) => ({ id: String(i), name: "tasks", args: {} })), usage };
+  const u = script([many, { stop: "done", calls: [], usage, text: "ok" }]);
+  const lots = setup(u.engine, { runTool: async () => ({ content: "card shown", sources: [], proposal: card }) });
+  assert.equal((await answerQuestion(lots.args)).proposals.length, 5);
+  assert.equal(u.results[0]!.filter((x) => /five cards/.test(x)).length, 3);
+}
+{
+  // the note about earlier cards is for the model; a copy of it is never kept
+  const s = script([{ stop: "done", calls: [], usage, text: 'Done below.\n\n[Cards shown with this answer: "X": not pressed, so nothing was done]' }]);
+  const { args, log } = setup(s.engine);
+  assert.equal((await answerQuestion(args)).body, "Done below.");
+  assert.equal(log.closed!.body, "Done below.");
+}
+
 console.log("ask: all checks passed");
 }
 

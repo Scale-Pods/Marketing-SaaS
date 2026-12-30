@@ -3,7 +3,7 @@
  * may look things up first) -> check the answer -> charge what it really cost, or nothing -> record the usage.
  * The hold, the charge and the record are one database function each (ai_chat_start / ai_chat_finish).
  */
-import { AppError, ASK_LIMITS, askCostUsd, holdCredits, type AskLevel, type AskRates, type AskSource, type AskTokens, type AskFileWeight } from "@growth-os/shared";
+import { AppError, ASK_LIMITS, MAX_ASK_ACTIONS, askCardText, askCostUsd, holdCredits, stripAskCardNotes, type AskProposal, type AskLevel, type AskRates, type AskSource, type AskTokens, type AskFileWeight } from "@growth-os/shared";
 import { mapReserveError, UNTRUSTED_DATA_RULE } from "../gateway";
 import { ProviderFailure } from "../ports";
 import type { ChatModerator } from "./moderation";
@@ -15,6 +15,8 @@ export interface AskOutcome {
   /** Why it failed, in words for the person. */
   problem: string | null;
   lookups: AskSource[];
+  /** Cards suggested with this answer. None is carried out here. */
+  proposals: AskProposal[];
   tokens: AskTokens;
   costUsd: number;
 }
@@ -40,7 +42,7 @@ export interface AskArgs {
   history: ChatHistoryTurn[];
   /** Every attached file in the chat, for sizing the hold. */
   files: AskFileWeight[];
-  runTool(call: ChatToolCall): Promise<{ content: string; sources: AskSource[] }>;
+  runTool(call: ChatToolCall): Promise<{ content: string; sources: AskSource[]; proposal?: AskProposal }>;
   onStart(ids: { chatId: string; answerId: string }): void;
   /** Must not throw: a closed window does not stop the accounting. */
   onText(piece: string): void;
@@ -57,6 +59,8 @@ export interface AskResult extends AskOutcome {
 }
 
 const LIMIT_REACHED = "No more lookups can be made for this answer. Answer now with what you have, and say what you could not check.";
+const CARDS_FULL = "There are already five cards on this answer, so this one was not added. Suggest no more and answer now.";
+const CARD_ONLY = "I have put it in a card below for you to check.";
 const CUT_OFF = "\n\n_The answer reached the length limit of this level and was cut off._";
 const addTokens = (a: AskTokens, b: AskTokens): AskTokens => ({ input: a.input + b.input, cached: a.cached + b.cached, write: a.write + b.write, output: a.output + b.output });
 const guess = (chars: number) => Math.ceil(chars / 4);
@@ -103,6 +107,7 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
   let body = "";
   let tokens: AskTokens = { input: 0, cached: 0, write: 0, output: 0 };
   const lookups = new Map<string, AskSource>();
+  const proposals: AskProposal[] = [];
   let problem: string | null = null;
   let status: AskOutcome["status"] = "done";
   // what the turn under way has read and written, for counting a turn that is stopped part way
@@ -158,7 +163,7 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
         break;
       }
       if (result.stop === "done") {
-        if (!body.trim()) {
+        if (!stripAskCardNotes(body).trim() && !proposals.length) {
           status = "failed";
           problem = "The model sent an empty answer. Nothing was charged. Please try again.";
         }
@@ -166,7 +171,7 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
       }
       // it wants to look things up
       if (closed) {
-        if (!body.trim()) {
+        if (!body.trim() && !proposals.length) {
           status = "failed";
           problem = "This needed more lookups than one answer allows. Nothing was charged. Ask about one thing at a time.";
         }
@@ -174,8 +179,8 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
       }
       const spent = askCostUsd(a.rates, tokens) * 100;
       closed = round + 1 >= ASK_LIMITS.maxLookupRounds || spent >= hold * 0.6;
-      const results: ChatToolResult[] = await Promise.all(
-        result.calls.map(async (call): Promise<ChatToolResult> => {
+      const answered = await Promise.all(
+        result.calls.map(async (call): Promise<ChatToolResult & { proposal?: AskProposal }> => {
           const base = { id: call.id, name: call.name };
           if (round >= ASK_LIMITS.maxLookupRounds) return { ...base, content: LIMIT_REACHED, isError: true };
           if (!call.args) return { ...base, content: "The arguments could not be read. Send them again as a JSON object.", isError: true };
@@ -183,7 +188,7 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
           try {
             const found = await a.runTool(call);
             for (const s of found.sources) lookups.set(s.href + s.label, s);
-            return { ...base, content: found.content.slice(0, ASK_LIMITS.maxLookupChars) + (closed ? `\n\n${LIMIT_REACHED}` : ""), isError: false };
+            return { ...base, content: found.content.slice(0, ASK_LIMITS.maxLookupChars) + (closed ? `\n\n${LIMIT_REACHED}` : ""), isError: false, proposal: found.proposal };
           } catch (e) {
             // the model is told, so it says so instead of answering as though there were nothing there
             a.onError(`lookup ${call.name} failed`, e instanceof Error ? e.message : String(e));
@@ -191,13 +196,24 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
           }
         }),
       );
+      // kept in the order the model asked, up to the limit
+      const results: ChatToolResult[] = answered.map(({ proposal, ...r }) => {
+        if (!proposal) return r;
+        if (proposals.length >= MAX_ASK_ACTIONS) return { ...r, content: CARDS_FULL, isError: true };
+        proposals.push(proposal);
+        return r;
+      });
       context += result.usage.output + results.reduce((n, r) => n + guess(r.content.length), 0);
       session.results(results);
       if (await a.store.stopRequested(ids.answerId)) stop.abort();
       if (signal.aborted) throw new ProviderFailure("stopped between turns", null, false);
     }
 
-    if (status === "done" && (await check("the answer could not be checked and was not kept", body))) {
+    body = stripAskCardNotes(body);
+    if (status === "done" && !body.trim() && proposals.length) body = CARD_ONLY;
+    // the cards are words the model wrote too
+    const shown = [body, ...proposals.map((p) => `${askCardText(p.show)}\n${String(p.params.description ?? "")}`)].join("\n\n");
+    if (status === "done" && (await check("the answer could not be checked and was not kept", shown))) {
       status = "failed";
       problem = "The answer was blocked by our safety check. Nothing was charged.";
     }
@@ -221,12 +237,15 @@ export async function answerQuestion(a: AskArgs): Promise<AskResult> {
     clearInterval(watcher);
   }
 
+  // a stopped answer may have been part way through copying a note
+  body = stripAskCardNotes(body);
   const outcome: AskOutcome = {
     status,
     // a failed answer is not kept: it was either not shown or has to be withdrawn
     body: status === "failed" ? "" : body,
     problem,
     lookups: [...lookups.values()].slice(0, 30),
+    proposals: status === "failed" ? [] : proposals,
     tokens,
     costUsd: askCostUsd(a.rates, tokens),
   };

@@ -40,6 +40,7 @@ export * from "./projects";
 export * from "./planning";
 export * from "./versions";
 export * from "./ask-ai";
+export * from "./ask-actions";
 export * from "./task-rules";
 export * from "./workspace-data";
 export * from "./manual";

@@ -6,6 +6,7 @@ import {
 import { answerQuestion, askSystemPrompt } from "@growth-os/ai";
 import { withOrg } from "@/lib/api/with-org";
 import { askChoices, askEngine, askModerator, askStore, readChat, readNewFiles, type Earlier } from "@/lib/server-only/ask";
+import { suggestionsFor } from "@/lib/server-only/ask-actions";
 import { lookupSays, lookupsFor } from "@/lib/server-only/ask-tools";
 
 export const maxDuration = 300;
@@ -55,8 +56,9 @@ export const POST = withOrg({ ...MEMBER, input: askSendSchema }, async (ctx, i) 
 
   const now = todayIn(i.timeZone);
   const lookups = lookupsFor(access);
+  const suggestions = suggestionsFor(access);
   const lookupContext = { supabase: ctx.supabase, orgId: ctx.orgId, userId: ctx.user.id, brandId: brand?.id ?? null, today: now.date, timeZone: now.timeZone, levels: access };
-  const store = askStore({ orgId: ctx.orgId, userId: ctx.user.id, brandId: brand?.id ?? null }, { ...i, level }, files, CREDIT_DEFAULTS.CREDITS_PER_USD);
+  const store = askStore({ orgId: ctx.orgId, userId: ctx.user.id, brandId: brand?.id ?? null }, { ...i, level }, files, CREDIT_DEFAULTS.CREDITS_PER_USD, (what, detail) => ctx.log.error(`ask: ${what}`, { error: detail }));
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -86,17 +88,18 @@ export const POST = withOrg({ ...MEMBER, input: askSendSchema }, async (ctx, i) 
             brandName: brand?.name ?? null,
             projectName,
             canRead: lookups.canRead,
+            canSuggest: suggestions.tools.length > 0,
           }),
-          tools: lookups.tools,
+          tools: [...lookups.tools, ...suggestions.tools],
           history: [...earlier.history, { role: "user", text: i.message, files: files.map((f) => ({ name: f.name, contentType: f.contentType, base64: f.base64 })) }],
           files: [...earlier.files, ...files],
-          runTool: (call) => lookups.run(lookupContext, call),
+          runTool: (call) => (suggestions.has(call.name) ? suggestions.run({ ...lookupContext, projectId: earlier.projectId }, call) : lookups.run(lookupContext, call)),
           onStart: (ids) => send({ type: "start", ...ids }),
           onText: (text) => send({ type: "text", text }),
           onLookup: (name) => send({ type: "lookup", says: lookupSays(name) }),
           onError: (what, detail) => ctx.log.error(`ask: ${what}`, { error: detail, model: model.id }),
         });
-        send({ type: "done", status: answer.status, body: answer.body, problem: answer.problem, lookups: answer.lookups, credits: answer.credits });
+        send({ type: "done", status: answer.status, body: answer.body, problem: answer.problem, lookups: answer.lookups, credits: answer.credits, cards: answer.proposals.length });
       } catch (e) {
         const known = e instanceof AppError;
         if (!known || e.statusCode >= 500) ctx.log.error("ask failed", { error: e instanceof Error ? e.message : String(e), reason: known ? JSON.stringify(e.details ?? null) : undefined });
@@ -114,16 +117,18 @@ export const POST = withOrg({ ...MEMBER, input: askSendSchema }, async (ctx, i) 
 
 /** The messages of one of the person's own chats. */
 export const GET = withOrg({ ...MEMBER, input: z.object({ chatId: z.string().uuid() }).strict() }, async (ctx, i) => {
-  const [messages, files] = await Promise.all([
+  const [messages, files, cards] = await Promise.all([
     ctx.supabase.from("ai_chat_messages").select("id, role, status, body, model, level, lookups, problem, credits, created_at").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("seq").limit(400),
     ctx.supabase.from("ai_chat_files").select("message_id, name, content_type").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("created_at"),
+    ctx.supabase.from("ai_chat_actions").select("id, message_id, kind, show, status, ticket_number").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("seq"),
   ]);
-  const failed = messages.error ?? files.error;
+  const failed = messages.error ?? files.error ?? cards.error;
   if (failed) throw new AppError("INTERNAL_ERROR", "Could not load the chat.", 500, failed.message);
   return {
     messages: (messages.data ?? []).map((m) => ({
       ...m,
       files: (files.data ?? []).filter((f) => f.message_id === m.id).map((f) => ({ name: f.name, contentType: f.content_type })),
+      cards: (cards.data ?? []).filter((c) => c.message_id === m.id).map((c) => ({ id: c.id, kind: c.kind, show: c.show, status: c.status, ticketNumber: c.ticket_number })),
     })),
   };
 });

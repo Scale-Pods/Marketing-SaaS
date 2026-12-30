@@ -475,4 +475,4 @@ export function lookupsFor(levels: ReadonlyMap<string, number>) {
 }
 
 /** "Looking at ..." while a lookup runs. */
-export const lookupSays = (name: string): string => LOOKUPS.find((l) => l.tool.name === name)?.says ?? "the workspace";
+export const lookupSays = (name: string): string => (name.startsWith("suggest_") ? "who is on the board" : (LOOKUPS.find((l) => l.tool.name === name)?.says ?? "the workspace"));

@@ -36,11 +36,11 @@ type Event =
   | { type: "start"; chatId: string; answerId: string }
   | { type: "text"; text: string }
   | { type: "lookup"; says: string }
-  | { type: "done"; status: ChatMessage["status"]; body: string; problem: string | null; lookups: AskSource[]; credits: number }
+  | { type: "done"; status: ChatMessage["status"]; body: string; problem: string | null; lookups: AskSource[]; credits: number; cards: number }
   | { type: "error"; message: string };
 
 const blank = (role: ChatMessage["role"], over: Partial<ChatMessage>): ChatMessage => ({
-  id: `${role}-${Math.random().toString(36).slice(2)}`, role, status: "done", body: "", model: null, level: null, lookups: [], problem: null, credits: 0, files: [], ...over,
+  id: `${role}-${Math.random().toString(36).slice(2)}`, role, status: "done", body: "", model: null, level: null, lookups: [], problem: null, credits: 0, files: [], cards: [], ...over,
 });
 
 export function AskView({ initialChats, initialChat, models, possible, allowed, canChoose, projects, brandName, storageKey }: Props) {
@@ -257,6 +257,11 @@ export function AskView({ initialChats, initialChat, models, possible, allowed, 
           } else if (event.type === "done") {
             finished = true;
             change(() => ({ status: event.status, body: event.body, problem: event.problem, lookups: event.lookups, credits: event.credits }));
+            // the cards have their ids only once saved, so the chat is read again
+            if (event.cards > 0 && here) {
+              const saved = await load(here);
+              if (saved && onScreen()) setMessages(saved);
+            }
           } else {
             finished = true;
             giveBack(event.message);
@@ -355,7 +360,7 @@ export function AskView({ initialChats, initialChat, models, possible, allowed, 
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center gap-4 text-center">
               <p className="text-lg font-semibold text-foreground">What do you want to know?</p>
               <p className="text-sm text-muted-foreground">
-                It looks things up in your workspace, only what you are allowed to see, and writes drafts. This chat is private to you.
+                It looks things up in your workspace, only what you are allowed to see, writes drafts and suggests tasks for you to confirm. This chat is private to you.
               </p>
               <ul className="grid w-full gap-2 sm:grid-cols-2">
                 {ASK_STARTERS.map((q) => (
