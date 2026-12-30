@@ -459,7 +459,8 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         href: "/settings",
         what: "How you get in, and why a screen or button may be missing.",
         steps: [
-          "Sign in with your email and password. “Forgot password?” on the sign-in page sends a reset link.",
+          "Sign in with your email and password, or press “Email me a code instead” and type the code we send you.",
+          "“Forgot password?” on the sign-in page sends a reset link.",
           "To join a team, open the invitation link you were given and sign in or create an account.",
           "Screens you have no access to are not in the menu. An owner or admin can change that in Team & access.",
           "The bell at the top holds your notifications.",

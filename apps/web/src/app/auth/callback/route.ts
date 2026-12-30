@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { createLogger } from "@growth-os/shared";
+import { audit } from "@/lib/api/audit";
 import { safeRedirect } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/server";
 
@@ -9,8 +11,13 @@ export async function GET(request: Request) {
 
   if (code) {
     const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      try {
+        await audit({ userId: data.user.id }, "auth.sign_in", { type: "user", id: data.user.id }, { method: data.session.provider_token ? "google" : "email_link" });
+      } catch (e) {
+        createLogger({ user_id: data.user.id }).error("audit write failed", { error: e instanceof Error ? e.message : String(e) });
+      }
       return NextResponse.redirect(`${origin}${next}`);
     }
   }

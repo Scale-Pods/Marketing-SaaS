@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { createLogger, isEmailLinkSession, isOrgKind, isTeamSize, passwordProblem, workspaceSlug } from "@growth-os/shared";
+import { createLogger, isEmailLinkSession, isOrgKind, isTeamSize, loginCodeFrom, loginCodeSendResult, passwordProblem, workspaceSlug } from "@growth-os/shared";
 import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/api/audit";
@@ -53,6 +53,66 @@ export async function login(prevState: AuthActionResult | null, formData: FormDa
     } catch (e) {
       createLogger({ user_id: signedIn.user.id }).error("audit write failed", { error: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  revalidatePath("/", "layout");
+  redirect(redirectTo);
+}
+
+export interface CodeRequestResult {
+  error?: string;
+  /** The address a code was asked for, once Supabase has accepted the request. */
+  sentTo?: string;
+}
+
+/**
+ * Emails a sign-in code to someone who already has an account. It never creates one, and the answer is the same
+ * whether the address has an account or not.
+ */
+export async function requestLoginCode(prevState: CodeRequestResult | null, formData: FormData): Promise<CodeRequestResult> {
+  const supabase = await createClient();
+  const email = ((formData.get("email") as string) || "").trim();
+  if (!email) return { error: "Enter your email address." };
+
+  const captcha = captchaTokenFrom(formData);
+  if (captcha.error) return { error: captcha.error };
+
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: {
+      shouldCreateUser: false,
+      captchaToken: captcha.token,
+      // if the email carries a link as well, it comes back here
+      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback`,
+    },
+  });
+
+  const result = loginCodeSendResult(error);
+  if (result === "sent") return { sentTo: email };
+  createLogger({}).warn("sign-in code not sent", { code: error?.code, status: error?.status });
+  if (result === "wait") return { error: "Too many codes were asked for. Wait a minute and try again. A code already sent still works." };
+  if (result === "captcha") return { error: "The verification check did not pass. Please try again." };
+  return { error: "We could not send the code. Please try again later, or use your password." };
+}
+
+/** Signs in with the emailed code. A code works once; Supabase limits how often one can be guessed. */
+export async function verifyLoginCode(prevState: AuthActionResult | null, formData: FormData): Promise<AuthActionResult> {
+  const supabase = await createClient();
+  const email = ((formData.get("email") as string) || "").trim();
+  const redirectTo = safeRedirect(formData.get("redirectTo") as string);
+  const token = loginCodeFrom(formData.get("code") as string);
+  if (!email || !token) return { error: "Enter the code from the email. It is numbers only." };
+
+  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+  if (error || !data.user) {
+    if (error?.status === 429) return { error: "Too many tries. Wait a few minutes, then ask for a new code." };
+    return { error: "That code is not right, or it has expired. Use the newest one, or ask for a new code." };
+  }
+
+  try {
+    await audit({ userId: data.user.id }, "auth.sign_in", { type: "user", id: data.user.id }, { method: "email_code" });
+  } catch (e) {
+    createLogger({ user_id: data.user.id }).error("audit write failed", { error: e instanceof Error ? e.message : String(e) });
   }
 
   revalidatePath("/", "layout");

@@ -43,7 +43,8 @@ export default function PrivacyPage() {
               <ul>
                 <li>
                   <strong>Account details.</strong> Your name, work email and password. Passwords are handled by our sign-in provider and stored only as a
-                  secure hash; we never see them in plain text.
+                  secure hash; we never see them in plain text. If you sign in with Google, Google gives us your name, email address and profile picture, and no
+                  password.
                 </li>
                 <li>
                   <strong>Workspace content.</strong> Brand details you enter (name, logo, colours, tone of voice, approved facts), strategies, drafts, posts,

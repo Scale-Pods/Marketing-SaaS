@@ -198,7 +198,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   {
     id: "password",
     problem: "Forgotten password",
-    help: "Use “Forgot password?” on the sign-in page, which sends a reset link. It can also be changed from Settings.",
+    help: "Use “Forgot password?” on the sign-in page, which sends a reset link. It can also be changed from Settings. To get in without it, use “Email me a code instead”.",
     screens: ["settings"],
   },
   {

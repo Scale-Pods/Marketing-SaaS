@@ -58,7 +58,7 @@ export async function updateSession(request: NextRequest) {
   // they asked for once they have signed in.
   const isProtectedRoute = PROTECTED.has(pathname.split("/")[1] ?? "");
 
-  const isAuthRoute = pathname === "/login" || pathname === "/signup";
+  const isAuthRoute = pathname === "/login" || pathname === "/login/code" || pathname === "/signup";
 
   if (!user && isProtectedRoute) {
     const redirectUrl = request.nextUrl.clone();

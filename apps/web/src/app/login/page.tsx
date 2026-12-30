@@ -65,7 +65,7 @@ function LoginForm() {
       {callbackError && (
         <div className="mb-6 panel !p-3 !bg-destructive/10 text-destructive text-sm flex items-center gap-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span>Authentication link expired or invalid. Please sign in with your password.</span>
+          <span>That sign-in did not finish, or the link has expired. Please sign in again.</span>
         </div>
       )}
 
@@ -123,6 +123,15 @@ function LoginForm() {
           <SubmitButton />
         </div>
       </form>
+
+      <div className="mt-4 text-center text-xs">
+        <Link
+          href={redirectTo === "/dashboard" ? "/login/code" : `/login/code?redirect=${encodeURIComponent(redirectTo)}`}
+          className="font-medium text-primary transition-colors hover:underline"
+        >
+          Email me a code instead
+        </Link>
+      </div>
 
       {/* Footer */}
       <div className="mt-6 text-center text-xs text-muted-foreground">

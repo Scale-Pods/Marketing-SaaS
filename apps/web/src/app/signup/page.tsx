@@ -137,6 +137,19 @@ function SignupForm() {
           </div>
         </form>
 
+        {/* covers both ways in: the form above and Google */}
+        <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
+          By creating an account you agree to our{" "}
+          <Link href="/legal/terms" target="_blank" className="font-medium text-primary underline underline-offset-2">
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link href="/legal/privacy" target="_blank" className="font-medium text-primary underline underline-offset-2">
+            Privacy Policy
+          </Link>
+          .
+        </p>
+
         {/* Footer */}
         <div className="mt-6 text-center text-xs text-muted-foreground">
           Already have an account?{" "}
