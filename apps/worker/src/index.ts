@@ -18,6 +18,7 @@ import {
   type JobQueueName,
 } from "@growth-os/shared";
 import { FLOW_CHECK_SECONDS, workOptions } from "./polling";
+import { removeRetiredQueues } from "./retired-queues";
 import { runJob, type Handler } from "./runner";
 import { supabaseJobStore } from "./store";
 import { dummyHandler } from "./handlers/dummy";
@@ -231,6 +232,7 @@ async function main() {
   ]) {
     await boss.createQueue(name, QUEUE_RETRY);
   }
+  await removeRetiredQueues(boss, log);
 
   let shuttingDown = false;
   let inFlight = 0;
