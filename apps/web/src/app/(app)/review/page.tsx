@@ -1,5 +1,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { ReviewView } from "@/components/review/ReviewView";
 import type { ReviewAttachment, ReviewCommentItem, ReviewContentItem } from "@/components/review/types";
 import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, ContentItemMedia, ContentMediaHistory } from "@growth-os/db";
@@ -10,6 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ item?: string | string[] }> }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand, brands } = ctx;
 
   const { data: itemsData } = await supabase
@@ -171,6 +174,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
+      <JourneyBar step="review" />
       <ReviewView
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}

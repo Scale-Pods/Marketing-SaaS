@@ -1,4 +1,6 @@
 import { getAppContext } from "@/lib/app-context";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { IntelligenceView } from "@/components/intelligence/IntelligenceView";
 import type { IntelligenceReport } from "@growth-os/db";
@@ -8,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function IntelligencePage() {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand, brands } = ctx;
 
   const { data } = await supabase
@@ -37,6 +40,7 @@ export default async function IntelligencePage() {
 
   return (
     <>
+      <JourneyBar step="intelligence" />
       <PageHeader
         title="Business"
         serifWord="intelligence"

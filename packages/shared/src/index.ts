@@ -48,3 +48,4 @@ export * from "./workspace-data";
 export * from "./manual";
 export * from "./help";
 export * from "./setup";
+export * from "./journey";

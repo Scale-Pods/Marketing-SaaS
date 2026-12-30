@@ -8,6 +8,7 @@ import type { Brand, Strategy, StudioJob, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
+import { BackToPlan } from "@/components/journey/BackToPlan";
 import { StudioHistory } from "./StudioHistory";
 import { StudioJobPanel } from "./StudioJobPanel";
 import { StudioSetupForm } from "./StudioSetupForm";
@@ -92,6 +93,7 @@ export function StudioView({
         <p className="card p-6 text-center text-sm text-muted-foreground">Setting up your post…</p>
       ) : (
         <>
+          <BackToPlan strategyId={initialPlanned?.strategyId} />
           <StudioSetupForm
             key={brandId}
             brands={brands}

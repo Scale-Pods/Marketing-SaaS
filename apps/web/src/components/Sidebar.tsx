@@ -35,6 +35,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   X,
+  ChevronDown,
 } from "lucide-react";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { BrandSwitcher } from "./BrandSwitcher";
@@ -52,9 +53,12 @@ interface NavItemConfig {
 
 interface NavGroupConfig {
   header: string;
+  /** Closed until someone opens it, so a new person is not met by every screen at once. */
+  folds?: boolean;
   items: NavItemConfig[];
 }
 
+/** In the order of the journey, then the team's own tools, then settings. The manual has the same groups. */
 const NAV_GROUPS: NavGroupConfig[] = [
   {
     header: "Overview",
@@ -63,35 +67,44 @@ const NAV_GROUPS: NavGroupConfig[] = [
     ],
   },
   {
-    header: "Marketing Strategy",
+    header: "Research",
     items: [
       { key: "business", label: "Business", href: "/clients", icon: Building2 },
       { key: "intelligence", label: "Intelligence", href: "/intelligence", icon: BrainCircuit },
       { key: "trends", label: "Trends", href: "/trends", icon: TrendingUp },
       { key: "trend_alerts", label: "Trend Alerts", href: "/trend-alerts", icon: BellRing },
-      { key: "strategy", label: "Strategy", href: "/strategy", icon: Target },
     ],
   },
   {
-    header: "Content Generation",
+    header: "Plan & create",
     items: [
+      { key: "strategy", label: "Strategy", href: "/strategy", icon: Target },
       { key: "studio", label: "AI Studio", href: "/studio", icon: Wand2 },
       { key: "carousel_studio", label: "Carousel Studio", href: "/carousel-studio", icon: Clapperboard },
       { key: "video_studio", label: "Video Studio", href: "/video-studio", icon: Film },
       // Content Factory is hidden (2026-12-25): /content redirects to Creative Review (next.config). Its code is kept.
-      { key: "review", label: "Creative Review", href: "/review", icon: CheckSquare },
-    ],
-  },
-  {
-    header: "Publishing Engine",
-    items: [
-      { key: "calendar", label: "Calendar", href: "/calendar", icon: CalendarDays },
-      { key: "publishing", label: "Publishing", href: "/publishing", icon: Send },
       { key: "blog", label: "Blog", href: "/blog", icon: Newspaper },
     ],
   },
   {
+    header: "Review & publish",
+    items: [
+      { key: "review", label: "Creative Review", href: "/review", icon: CheckSquare },
+      { key: "calendar", label: "Calendar", href: "/calendar", icon: CalendarDays },
+      { key: "publishing", label: "Publishing", href: "/publishing", icon: Send },
+    ],
+  },
+  {
+    header: "Results",
+    items: [
+      { key: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
+      { key: "leads", label: "Leads", href: "/leads", icon: Inbox },
+      { key: "automations", label: "Automations", href: "/automations", icon: Zap },
+    ],
+  },
+  {
     header: "Team",
+    folds: true,
     items: [
       { key: "ask", label: "Ask AI", href: "/ask", icon: Sparkles },
       { key: "projects", label: "Projects", href: "/projects", icon: FolderKanban },
@@ -102,11 +115,9 @@ const NAV_GROUPS: NavGroupConfig[] = [
     ],
   },
   {
-    header: "Insight",
+    header: "Settings",
+    folds: true,
     items: [
-      { key: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
-      { key: "leads", label: "Leads", href: "/leads", icon: Inbox },
-      { key: "automations", label: "Automations", href: "/automations", icon: Zap },
       { key: "settings", label: "Settings", href: "/settings", icon: Settings },
       { key: "channels", label: "Channels", href: "/settings/channels", icon: Share2 },
       { key: "team", label: "Team & access", href: "/settings/team", icon: Users },
@@ -163,12 +174,14 @@ export function Sidebar({
   const [pinned, setPinned] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [ready, setReady] = useState(false);
+  const [unfolded, setUnfolded] = useState<string[]>([]);
 
   useEffect(() => {
     const saved = localStorage.getItem("sp-sidebar-pinned");
     if (saved !== null) {
       setPinned(saved === "true");
     }
+    setUnfolded((localStorage.getItem("sp-sidebar-open") ?? "").split("|").filter(Boolean));
     // Turn the width animation on only after the saved choice is applied, so an unpinned
     // sidebar does not visibly shrink on every page load.
     const id = requestAnimationFrame(() => setReady(true));
@@ -184,6 +197,22 @@ export function Sidebar({
   };
 
   const isExpanded = pinned || hovered;
+
+  const isActive = (href: string) =>
+    href === "/dashboard"
+      ? pathname === "/dashboard"
+      : href === "/settings"
+        ? pathname.startsWith("/settings") && !/^\/settings\/(channels|team|platform)/.test(pathname)
+        : pathname.startsWith(href);
+
+  // The group of the open screen stays open, so its name is a plain heading there and not a button that does nothing.
+  const canFold = (g: NavGroupConfig) => Boolean(g.folds) && !g.items.some((i) => isActive(i.href));
+  const isOpen = (g: NavGroupConfig) => !canFold(g) || unfolded.includes(g.header);
+  const toggleGroup = (header: string) => {
+    const next = unfolded.includes(header) ? unfolded.filter((h) => h !== header) : [...unfolded, header];
+    setUnfolded(next);
+    localStorage.setItem("sp-sidebar-open", next.join("|"));
+  };
 
   // Filter navigation items by user role and permissions
   const filteredGroups = NAV_GROUPS.map((group) => {
@@ -250,23 +279,29 @@ export function Sidebar({
 
       {/* Scrolling Nav Groups */}
       <nav className="relative flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
-        <ActiveGlider place={`${pathname}|${isExpanded}|${filteredGroups.map((g) => g.items.length).join()}`} />
+        <ActiveGlider place={`${pathname}|${isExpanded}|${filteredGroups.map((g) => (isOpen(g) ? g.items.length : 0)).join()}`} />
         {filteredGroups.map((group) => (
           <div key={group.header}>
-            {isExpanded && (
-              <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                {group.header}
-              </div>
-            )}
+            {isExpanded &&
+              (canFold(group) ? (
+                <button
+                  type="button"
+                  aria-expanded={isOpen(group)}
+                  onClick={() => toggleGroup(group.header)}
+                  className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {group.header}
+                  <ChevronDown aria-hidden className={clsx("h-3.5 w-3.5 transition-transform", isOpen(group) && "rotate-180")} />
+                </button>
+              ) : (
+                <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                  {group.header}
+                </div>
+              ))}
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {(isOpen(group) ? group.items : []).map((item) => {
                 const Icon = item.icon;
-                const active =
-                  item.href === "/dashboard"
-                    ? pathname === "/dashboard"
-                    : item.href === "/settings"
-                      ? pathname.startsWith("/settings") && !/^\/settings\/(channels|team|platform)/.test(pathname)
-                      : pathname.startsWith(item.href);
+                const active = isActive(item.href);
 
                 return (
                   <Link

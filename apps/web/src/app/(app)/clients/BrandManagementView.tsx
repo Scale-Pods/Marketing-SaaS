@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { normalizePlatform } from "@growth-os/shared";
 import { LogoUpload } from "@/components/LogoUpload";
 import { clsx } from "clsx";
 import {
@@ -43,6 +44,8 @@ interface BrandManagementViewProps {
   kit: BrandKit | null;
   voice: BrandVoice | null;
   facts: BrandFact[];
+  /** Platforms with a working connection. */
+  connectedPlatforms: string[];
   competitors: Competitor[];
   assets: BrandAssetItem[];
   /** Each brand's logo address, by brand id, for the All Brands list. */
@@ -60,6 +63,7 @@ export function BrandManagementView({
   kit: initialKit,
   voice: initialVoice,
   facts,
+  connectedPlatforms,
   competitors: initialCompetitors,
   assets,
   brandLogos,
@@ -177,7 +181,7 @@ export function BrandManagementView({
         tagline={profile?.tagline ?? null}
         industry={profile?.industry ?? null}
         regionCount={profile?.service_areas?.length ?? 0}
-        platformCount={profile?.target_platforms?.length ?? 0}
+        platformCount={new Set([...connectedPlatforms, ...(profile?.target_platforms ?? []).map((p) => normalizePlatform(p) ?? p)]).size}
         status={currentBrand.status}
         logoUrl={logoUrl}
         coverUrl={coverUrl}

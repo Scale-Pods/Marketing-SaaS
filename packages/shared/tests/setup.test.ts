@@ -27,14 +27,14 @@ assert.equal(normalizeWebsite("acme.com"), "https://acme.com");
 assert.equal(normalizeWebsite("http://www.acme.co.in/about"), "http://www.acme.co.in/about");
 for (const bad of ["acme", "javascript:alert(1)", "ftp://acme.com", "my company", "https://user:pw@acme.com"]) assert.equal(normalizeWebsite(bad), undefined, bad);
 
-// ---- the getting-started list ----
-const none = { hasBusinessProfile: false, channels: 0, reports: 0, approvedPlans: 0, posts: 0 };
-assert.deepEqual(setupSteps(none, "owner", []).map((s) => s.id), ["business", "channels", "intelligence", "strategy", "studio"]);
-assert.ok(!setupSteps(none, "editor", []).some((s) => s.id === "channels"), "only owners and admins connect channels");
-assert.ok(!setupSteps(none, "editor", [{ feature: "studio", level: "none" }]).some((s) => s.id === "studio"));
-assert.deepEqual(setupSteps(none, "viewer", []), []);
-assert.deepEqual(setupSteps({ ...none, hasBusinessProfile: true, posts: 2 }, "owner", []).filter((s) => s.done).map((s) => s.id), ["business", "studio"]);
-for (const s of setupSteps(none, "owner", [])) assert.ok(hasScreen(s.href), `no page for ${s.href}`);
+// ---- setting up that is not a step of the journey (that is in journey.test.ts) ----
+const team = { channels: 0, people: 1, teamSize: "2-5" };
+assert.deepEqual(setupSteps({ channels: 0 }, "owner", []).map((s) => s.id), ["channels"]);
+assert.deepEqual(setupSteps(team, "owner", []).map((s) => s.id), ["channels", "team"]);
+assert.deepEqual(setupSteps({ ...team, teamSize: "solo" }, "admin", []).map((s) => s.id), ["channels"], "someone working alone is not asked to invite");
+for (const role of ["editor", "viewer"]) assert.deepEqual(setupSteps(team, role, []), [], "only owners and admins connect channels and invite");
+assert.deepEqual(setupSteps({ ...team, channels: 2 }, "owner", []).filter((s) => s.done).map((s) => s.id), ["channels"]);
+for (const s of setupSteps(team, "owner", [])) assert.ok(hasScreen(s.href), `no page for ${s.href}`);
 
 // ---- a new customer is never handed another company's details ----
 const screens = ["SetupSteps.tsx", "WorkspaceCreationCard.tsx", "page.tsx"].map((f) => readFileSync(join(root, "apps/web/src/app/onboarding", f), "utf8")).join("\n");

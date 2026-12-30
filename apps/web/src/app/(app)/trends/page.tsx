@@ -1,4 +1,6 @@
 import { getAppContext } from "@/lib/app-context";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { TrendsView } from "@/components/trends/TrendsView";
 import type { TrendRun } from "@growth-os/db";
 
@@ -6,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function TrendsPage() {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand, brands } = ctx;
 
   const { data: runsData } = await supabase
@@ -43,6 +46,7 @@ export default async function TrendsPage() {
 
   return (
     <>
+      <JourneyBar step="trends" />
       <TrendsView brands={brands} defaultBrandId={brand?.id ?? brands[0]?.id ?? null} runs={runs} signalCountByRun={signalCountByRun} reportByBrand={reportByBrand} />
     </>
   );

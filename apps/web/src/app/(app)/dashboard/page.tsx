@@ -12,6 +12,8 @@ import Link from "next/link";
 import { setupSteps, type SetupFacts } from "@growth-os/shared";
 import { GettingStarted } from "@/components/dashboard/GettingStarted";
 import { Sparkles, Target, Plus } from "lucide-react";
+import { NextStepCard } from "@/components/journey/NextStepCard";
+import { loadJourney } from "@/lib/journey";
 import { loadOpenWork } from "@/lib/server-only/planning";
 import { TeamStrip } from "@/components/planning/TeamStrip";
 
@@ -89,22 +91,14 @@ async function loadDashboard({ supabase, org, brand }: Ctx): Promise<{ data: Das
 /** What the workspace has so far, for the getting-started list. null when it cannot be read: then no list is shown. */
 async function loadSetup({ supabase, org }: Ctx): Promise<SetupFacts | null> {
   const count = { count: "exact", head: true } as const;
-  const [profiles, channels, reports, plans, posts, people, about] = await Promise.all([
-    supabase.from("brand_profiles").select("brand_id", count).eq("org_id", org.id).or("description.not.is.null,website_url.not.is.null,products_services.not.is.null"),
+  const [channels, people, about] = await Promise.all([
     supabase.from("social_accounts").select("id", count).eq("org_id", org.id).neq("status", "disconnected"),
-    supabase.from("intelligence_reports").select("id", count).eq("org_id", org.id).eq("status", "completed"),
-    supabase.from("strategies").select("id", count).eq("org_id", org.id).eq("status", "approved"),
-    supabase.from("content_items").select("id", count).eq("org_id", org.id),
     supabase.from("memberships").select("user_id", count).eq("org_id", org.id).eq("status", "active"),
     supabase.from("organizations").select("team_size").eq("id", org.id).single(),
   ]);
-  if ([profiles, channels, reports, plans, posts, people, about].some((r) => r.error)) return null;
+  if ([channels, people, about].some((r) => r.error)) return null;
   return {
-    hasBusinessProfile: (profiles.count ?? 0) > 0,
     channels: channels.count ?? 0,
-    reports: reports.count ?? 0,
-    approvedPlans: plans.count ?? 0,
-    posts: posts.count ?? 0,
     people: people.count ?? 1,
     teamSize: about.data?.team_size ?? null,
   };
@@ -114,7 +108,7 @@ export default async function DashboardPage() {
   const ctx = await getAppContext();
   const { org, brand } = ctx;
   const seesBoard = ctx.features.some((f) => f.feature === "board" && f.level !== "none");
-  const [loaded, setup, work] = await Promise.all([loadDashboard(ctx), loadSetup(ctx), seesBoard ? loadOpenWork(ctx) : null]);
+  const [loaded, journey, setup, work] = await Promise.all([loadDashboard(ctx), loadJourney(), loadSetup(ctx), seesBoard ? loadOpenWork(ctx) : null]);
   const steps = setup ? setupSteps(setup, ctx.role, ctx.features) : [];
   const isSample = !loaded.hasActivity;
   const data = isSample ? sampleDashboard() : loaded.data;
@@ -147,6 +141,8 @@ export default async function DashboardPage() {
           </div>
         }
       />
+
+      {journey && <NextStepCard facts={journey} role={ctx.role} features={ctx.features} />}
 
       {steps.length > 0 && <GettingStarted steps={steps} storageKey={`getting-started:${ctx.user.id}:${org.id}`} />}
 

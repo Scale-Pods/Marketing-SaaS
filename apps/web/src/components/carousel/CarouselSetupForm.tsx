@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
 import { Chip } from "@/components/trend-alerts/Chip";
+import type { PlannedPick } from "@/lib/planned-post";
 import { startCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
 
 type SourceKind = "topic" | "trend" | "strategy";
@@ -34,20 +35,26 @@ interface CarouselSetupFormProps {
   onBrandChange: (brandId: string) => void;
   signals: TrendSignal[];
   strategies: Strategy[];
+  /** A planned post picked on the Strategy screen. */
+  initialPlanned: PlannedPick | null;
   onOutlineStarted: (carouselJobId: string, jobId: string) => void;
 }
 
 /** The "New carousel" panel: what it is about, a few choices, and one button that drafts the slides. */
-export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, signals, strategies, onOutlineStarted }: CarouselSetupFormProps) {
+export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, signals, strategies, initialPlanned, onOutlineStarted }: CarouselSetupFormProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const [sourceKind, setSourceKind] = useState<SourceKind>("topic");
-  const [topic, setTopic] = useState("");
+  const planned = strategies.find((s) => s.id === initialPlanned?.strategyId);
+  const plannedItem = planned?.content_calendar?.[initialPlanned!.index];
+  const plannedPlatform = STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase());
+
+  const [sourceKind, setSourceKind] = useState<SourceKind>(plannedItem ? "strategy" : "topic");
+  const [topic, setTopic] = useState(plannedItem?.title ?? "");
   const [signalId, setSignalId] = useState("");
-  const [strategyId, setStrategyId] = useState("");
-  const [calendarIndex, setCalendarIndex] = useState(0);
-  const [platform, setPlatform] = useState<StudioPlatformId>("instagram");
+  const [strategyId, setStrategyId] = useState(plannedItem ? planned!.id : "");
+  const [calendarIndex, setCalendarIndex] = useState(plannedItem ? initialPlanned!.index : 0);
+  const [platform, setPlatform] = useState<StudioPlatformId>(plannedPlatform ?? "instagram");
   const [aspectRatio, setAspectRatio] = useState<CarouselRatio>("4:5");
   const [slideCount, setSlideCount] = useState<number>(CAROUSEL_SLIDE_LIMITS.default);
 

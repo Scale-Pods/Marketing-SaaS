@@ -3,6 +3,8 @@ import { Plus } from "lucide-react";
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { toPostViews } from "@/lib/server-only/post-views";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PublishingView } from "@/components/publishing/PublishingView";
 import type { ContentItemMedia, ScheduledPost, SocialAccount } from "@growth-os/db";
@@ -16,6 +18,7 @@ const READY = 60;
 
 export default async function PublishingPage({ searchParams }: { searchParams: Promise<{ post?: string | string[] }> }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand } = ctx;
   const { post: postParam } = await searchParams;
 
@@ -96,6 +99,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
 
   return (
     <>
+      <JourneyBar step="publish" />
       <PageHeader
         title="Publishing"
         serifWord="engine"

@@ -1,13 +1,18 @@
 import { getAppContext } from "@/lib/app-context";
+import { pickPlanned } from "@/lib/planned-post";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { VideoStudioView } from "@/components/video/VideoStudioView";
 import type { CarouselJob, Strategy, TrendSignal, VideoJob } from "@growth-os/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoStudioPage() {
+export default async function VideoStudioPage({ searchParams }: { searchParams: Promise<{ job?: string; strategy?: string; item?: string }> }) {
+  const params = await searchParams;
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand, brands } = ctx;
 
   const [videosRes, carouselsRes, signalsRes, strategiesRes] = await Promise.all([
@@ -47,12 +52,16 @@ export default async function VideoStudioPage() {
 
   return (
     <>
+      <JourneyBar step="create" />
       <PageHeader
         title="Video"
         serifWord="studio"
         subtitle="Write a storyboard, add a voiceover and music, then make a video from AI clips or from your carousel slides."
       />
       <VideoStudioView
+        key={[params.job, params.strategy, params.item].join()}
+        initialJobId={params.job ?? null}
+        initialPlanned={pickPlanned((strategiesRes.data ?? []) as Strategy[], params.strategy, params.item)}
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         videos={videos}

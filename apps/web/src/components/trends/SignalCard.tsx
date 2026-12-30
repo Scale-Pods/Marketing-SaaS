@@ -76,7 +76,7 @@ export function SignalCard({ sig, businessName, showDate, selected, onToggleSele
         <Link
           href={`/studio?signal=${sig.id}`}
           className="btn-ghost w-full justify-center !py-2 text-xs !text-secondary"
-          title="Build a post from this trend in the AI Studio"
+          title="One picture post about this trend, made in AI Studio without a plan"
         >
           <Wand2 className="h-3 w-3" /> Create Post
         </Link>

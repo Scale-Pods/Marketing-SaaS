@@ -174,7 +174,7 @@ export function AnalyticsView({
 
       <Card className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid min-w-0 flex-1 basis-full gap-3 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))] xl:basis-0">
             <div className="space-y-1">
               <label htmlFor="analytics-brand" className="text-xs font-semibold text-foreground">
                 Brand

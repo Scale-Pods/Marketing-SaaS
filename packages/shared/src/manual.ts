@@ -73,9 +73,11 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         id: "dashboard",
         label: "Dashboard",
         href: "/dashboard",
-        what: "What is waiting, what is going out this week, and which accounts are connected.",
+        what: "The one thing to do next, what is going out this week, and which accounts are connected.",
         steps: [
-          "Read the numbers at the top: “Approved & ready”, “Published this month”, “Total engagement” and “Pending review”.",
+          "Start with “Your next step”: it always names one thing to do and takes you there. The row under it shows how far you are, from Business to Results.",
+          "The same row is at the top of every screen of the journey, with what comes next.",
+          "Read the numbers: “Approved & ready”, “Published this month”, “Total engagement” and “Pending review”.",
           "“This week” shows what is due to go out, and “Recent activity” what happened lately.",
           "Use “Create Post” or “Generate Strategy” to get straight to work.",
         ],
@@ -84,8 +86,8 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
     ],
   },
   {
-    section: "Marketing Strategy",
-    blurb: "Teach the system about the business, then decide what to talk about.",
+    section: "Research",
+    blurb: "Teach the system about the business, then find what to talk about.",
     entries: [
       {
         id: "business",
@@ -124,7 +126,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Press “Run manual scan”, choose where to look and what to search for, then “Start scan”. The window shows the cost.",
           "Scans run only when you start them.",
           "Look at the “Latest scan” or a longer period. Each card links to its source so you can check it.",
-          "Select the trends worth using, then press “Generate Strategy”.",
+          "Tick the trends worth using, or press “Pick the strongest”, then “Generate Strategy”.",
           "Or press “Create Post” on a single trend to build one post in AI Studio.",
         ],
         tip: "The search topics come from your Intelligence report, so make that first.",
@@ -143,6 +145,12 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         ],
         tip: "A new watch item has no alert rule. Without one, stories appear in the feed but nobody is notified.",
       },
+    ],
+  },
+  {
+    section: "Plan & create",
+    blurb: "Decide what to post, then make it.",
+    entries: [
       {
         id: "strategy",
         label: "Strategy",
@@ -152,16 +160,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Press “Generate strategy”, pick trends if you want them, choose the scope, platform and content type, then “Generate”.",
           "Open a strategy to read its sections and its calendar. “Regenerate” redoes one section without touching the rest.",
           "Press “Approve” on the strategy you want to work from.",
-          "Press “Create post” to build one of the planned posts in AI Studio.",
+          "Once it is approved, “Make the first post” opens the next planned post, filled in, in the studio that makes it: picture, carousel or video. “Create post” lets you pick another one. “Back to the plan” brings you back.",
         ],
         tip: "Every strategy is kept. A new one never replaces the approved one until you approve it.",
       },
-    ],
-  },
-  {
-    section: "Content Generation",
-    blurb: "Make the posts, then have someone sign them off.",
-    entries: [
       {
         id: "studio",
         label: "AI Studio",
@@ -205,6 +207,25 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         tip: "Shots already made are kept and not paid for twice. One video can never cost more than the limit shown.",
       },
       {
+        id: "blog",
+        label: "Blog",
+        href: "/blog",
+        what: "Articles in your brand's design, approved and then published to your website.",
+        steps: [
+          "Press “Draft with AI” and answer the short questions, or “New post” to write it yourself.",
+          "Edit the text, pictures and design, and check it with “Preview”.",
+          "Press “Send for approval”. The approver presses “Approve” or “Send back”.",
+          "“Publish to your website” works for a connected WordPress, Webflow or own website. Otherwise press “Download”.",
+        ],
+        tip: "Changing an approved article means it needs approval again. Websites are connected in Channels.",
+      },
+    ],
+  },
+  {
+    section: "Review & publish",
+    blurb: "Have someone sign posts off, then send them out.",
+    entries: [
+      {
         id: "review",
         label: "Creative Review",
         href: "/review",
@@ -219,12 +240,6 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         ],
         tip: "Approving needs Full access to Creative Review. Where your plan requires approval, someone other than the writer does it.",
       },
-    ],
-  },
-  {
-    section: "Publishing Engine",
-    blurb: "Decide when things go out, and send them.",
-    entries: [
       {
         id: "calendar",
         label: "Calendar",
@@ -249,18 +264,48 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         ],
         tip: "“Post now” is public and cannot be taken back from here, so it asks you to confirm. Connect your accounts in Channels first.",
       },
+    ],
+  },
+  {
+    section: "Results",
+    blurb: "See what worked, and answer the people who respond.",
+    entries: [
       {
-        id: "blog",
-        label: "Blog",
-        href: "/blog",
-        what: "Articles in your brand's design, approved and then published to your website.",
+        id: "analytics",
+        label: "Analytics",
+        href: "/analytics",
+        what: "What happened after publishing: engagement, likes, comments, views and your best posts.",
         steps: [
-          "Press “Draft with AI” and answer the short questions, or “New post” to write it yourself.",
-          "Edit the text, pictures and design, and check it with “Preview”.",
-          "Press “Send for approval”. The approver presses “Approve” or “Send back”.",
-          "“Publish to your website” works for a connected WordPress, Webflow or own website. Otherwise press “Download”.",
+          "Choose the brand, date range and channel.",
+          "Press “Refresh now” for new numbers, or “Export CSV” to take them away.",
+          "Open a top post to see its own figures.",
+          "Press “Get advice” for AI notes on what is working. The cost is shown first.",
         ],
-        tip: "Changing an approved article means it needs approval again. Websites are connected in Channels.",
+        tip: "Numbers appear within 12 hours of a post going out. “Best time to post” needs at least 5 posts with results.",
+      },
+      {
+        id: "leads",
+        label: "Leads",
+        href: "/leads",
+        what: "Everyone who commented on your Instagram posts, and whether they were sent your message.",
+        steps: [
+          "Press “Sync comments now” to bring in recent comments.",
+          "Filter by post or message status.",
+          "“Retry failed” sends failed messages again. “Export CSV” downloads the list.",
+        ],
+        tip: "This needs a connected Instagram professional account.",
+      },
+      {
+        id: "automations",
+        label: "Automations",
+        href: "/automations",
+        what: "Send a private message when someone comments a keyword on your Instagram post.",
+        steps: [
+          "Choose the post: one published here, or one “Already on Instagram” by pasting its link.",
+          "Add the trigger keywords and try a comment to see whether it would match.",
+          "Write the private message, with an optional link and public reply, then press “Save automation”.",
+        ],
+        tip: "One automation per post. Instagram allows one message per comment, within 7 days of it.",
       },
     ],
   },
@@ -364,46 +409,9 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
     ],
   },
   {
-    section: "Insight",
-    blurb: "See what worked, and answer the people who respond.",
+    section: "Settings",
+    blurb: "Your account, your channels and who can do what.",
     entries: [
-      {
-        id: "analytics",
-        label: "Analytics",
-        href: "/analytics",
-        what: "What happened after publishing: engagement, likes, comments, views and your best posts.",
-        steps: [
-          "Choose the brand, date range and channel.",
-          "Press “Refresh now” for new numbers, or “Export CSV” to take them away.",
-          "Open a top post to see its own figures.",
-          "Press “Get advice” for AI notes on what is working. The cost is shown first.",
-        ],
-        tip: "Numbers appear within 12 hours of a post going out. “Best time to post” needs at least 5 posts with results.",
-      },
-      {
-        id: "leads",
-        label: "Leads",
-        href: "/leads",
-        what: "Everyone who commented on your Instagram posts, and whether they were sent your message.",
-        steps: [
-          "Press “Sync comments now” to bring in recent comments.",
-          "Filter by post or message status.",
-          "“Retry failed” sends failed messages again. “Export CSV” downloads the list.",
-        ],
-        tip: "This needs a connected Instagram professional account.",
-      },
-      {
-        id: "automations",
-        label: "Automations",
-        href: "/automations",
-        what: "Send a private message when someone comments a keyword on your Instagram post.",
-        steps: [
-          "Choose the post: one published here, or one “Already on Instagram” by pasting its link.",
-          "Add the trigger keywords and try a comment to see whether it would match.",
-          "Write the private message, with an optional link and public reply, then press “Save automation”.",
-        ],
-        tip: "One automation per post. Instagram allows one message per comment, within 7 days of it.",
-      },
       {
         id: "settings",
         label: "Settings",
@@ -466,6 +474,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Sign in with your email and password, or press “Email me a code instead” and type the code we send you.",
           "“Forgot password?” on the sign-in page sends a reset link.",
           "To join a team, open the invitation link you were given and sign in or create an account.",
+          "In the menu, Team and Settings open and close when you press their names.",
           "Screens you have no access to are not in the menu. An owner or admin can change that in Team & access.",
           "The bell at the top holds your notifications.",
           "For help at any time, press the round button at the bottom right: ask the assistant, or “Talk to our team”.",

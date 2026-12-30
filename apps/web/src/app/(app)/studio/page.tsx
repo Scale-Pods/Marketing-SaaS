@@ -1,7 +1,10 @@
 import { getAppContext } from "@/lib/app-context";
+import { pickPlanned } from "@/lib/planned-post";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { DEFAULT_IMAGE_MODEL, imageModels } from "@growth-os/ai";
 import { estimateStudioImages } from "@/lib/api/studio-jobs";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StudioView } from "@/components/studio/StudioView";
 import type {
@@ -18,6 +21,7 @@ export default async function StudioPage({
   searchParams: Promise<{ job?: string; signal?: string; strategy?: string; item?: string }>;
 }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand, brands } = ctx;
   const resolvedParams = await searchParams;
 
@@ -71,12 +75,7 @@ export default async function StudioPage({
 
   // "Create post" on the Strategy screen: open the form on that planned post. Only a strategy of this workspace that is
   // already in the list above can be picked.
-  const plannedStrategy = Object.values(strategiesByBrand).flat().find((s) => s.id === resolvedParams.strategy) ?? null;
-  const plannedIndex = Number(resolvedParams.item ?? 0);
-  const initialPlanned =
-    plannedStrategy && Number.isInteger(plannedIndex) && plannedStrategy.content_calendar?.[plannedIndex]
-      ? { strategyId: plannedStrategy.id, index: plannedIndex, brandId: plannedStrategy.brand_id }
-      : null;
+  const initialPlanned = pickPlanned(strategies, resolvedParams.strategy, resolvedParams.item);
 
   const mediaPaths: (string | null | undefined)[] = [];
   for (const job of studioJobs) {
@@ -105,12 +104,15 @@ export default async function StudioPage({
 
   return (
     <>
+      <JourneyBar step="create" />
       <PageHeader
         title="AI"
         serifWord="studio"
         subtitle="Write branded post briefs, edit prompts or carousel slides, and generate images with transparent credit pricing."
       />
       <StudioView
+        // another planned post or trend, opened from this same screen, starts the form again
+        key={[resolvedParams.job, resolvedParams.signal, resolvedParams.strategy, resolvedParams.item].join()}
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         initialJobId={resolvedParams.job ?? null}

@@ -205,8 +205,8 @@ export function HelpAssistant({ userKey, workspaceName }: { userKey: string; wor
   return (
     <>
       {!open && (
-        <button type="button" onClick={() => setOpen(true)} aria-label="Help" title="Help" className="btn-primary fixed bottom-4 right-4 z-40 !h-14 !w-14 !rounded-full !p-0 shadow-lg">
-          <HelpCircle className="h-6 w-6" aria-hidden />
+        <button type="button" onClick={() => setOpen(true)} aria-label="Help" title="Help" className="btn-primary fixed bottom-3 right-3 z-40 !h-11 !w-11 !rounded-full !p-0 shadow-lg">
+          <HelpCircle className="h-5 w-5" aria-hidden />
         </button>
       )}
 

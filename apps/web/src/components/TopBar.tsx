@@ -54,14 +54,14 @@ export function TopBar({
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="hidden sm:flex items-center gap-2 text-sm">
-          <span className="font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]">
+        <div className="hidden min-w-0 sm:flex items-center gap-2 text-sm">
+          <span className="min-w-0 font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]">
             {currentOrg.name}
           </span>
           {currentBrand && (
             <>
               <span className="text-muted-foreground/60">/</span>
-              <span className="text-secondary truncate max-w-[120px] sm:max-w-[180px]">
+              <span className="min-w-0 text-secondary truncate max-w-[120px] sm:max-w-[180px]">
                 {currentBrand.name}
               </span>
             </>
@@ -70,7 +70,7 @@ export function TopBar({
       </div>
 
       {/* Right: Actions, Badges & Profile */}
-      <div className="flex items-center gap-2.5 sm:gap-4">
+      <div className="flex shrink-0 items-center gap-2.5 pl-3 sm:gap-4">
         <CreditsPill />
 
         {/* Notifications Bell */}

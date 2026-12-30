@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeft, CheckCircle2, RefreshCw, Sparkles, Wand2 } from "lucide-react";
-import { ESTIMATED_CREDITS } from "@growth-os/shared";
+import { ESTIMATED_CREDITS, plannedPostHref, studioFor, type PlanProgress } from "@growth-os/shared";
 import type { Strategy, StrategySectionKey } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +12,8 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
+import { NextUp } from "@/components/journey/NextUp";
+import { useCan } from "@/components/Permissions";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { approveStrategyAction, regenerateStrategySectionAction } from "@/app/research/actions";
@@ -21,12 +23,16 @@ import { STATUS_META, TABS, localCalendarDate, type TabKey } from "./strategy-me
 
 interface Props {
   strategy: Strategy;
+  /** How many of its posts are made, for the plan in use. */
+  progress: PlanProgress | null;
+  /** The bar at the top already leads to the next post of this plan, so it is not offered twice. */
+  guided: boolean;
   /** The brand's content pillars and the share each should get. */
   pillars: { name: string; target: number }[];
 }
 
 /** How the planned posts split across the brand's pillars, next to the split the brand asked for. */
-function PillarBalance({ strategy, pillars }: Props) {
+function PillarBalance({ strategy, pillars }: Pick<Props, "strategy" | "pillars">) {
   const planned = strategy.content_calendar ?? [];
   if (pillars.length === 0 || planned.length === 0) return null;
   const share = (name: string) => Math.round((planned.filter((p) => (p.pillar ?? "").trim().toLowerCase() === name.trim().toLowerCase()).length / planned.length) * 100);
@@ -60,7 +66,7 @@ function PillarBalance({ strategy, pillars }: Props) {
   );
 }
 
-export function StrategyDetail({ strategy, pillars }: Props) {
+export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -107,7 +113,10 @@ export function StrategyDetail({ strategy, pillars }: Props) {
     });
   }
 
-  const createPost = (index: number) => router.push(`/studio?strategy=${strategy.id}&item=${index}`);
+  const carousel = useCan("carousel_studio");
+  const video = useCan("video_studio");
+  const canOpen = (screen: string) => (screen === "carousel_studio" ? carousel : screen === "video_studio" ? video : { allowed: true }).allowed;
+  const createPost = (index: number) => router.push(plannedPostHref(strategy.id, index, items[index]?.content_type, canOpen));
   const regenButton = (section: StrategySectionKey | "content_calendar", label: string) => (
     <Button variant="ghost" onClick={() => regenerate(section, label)} disabled={busy} className="min-h-[36px]">
       <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Regenerate ({ESTIMATED_CREDITS["strategy.regenerate_section"]} credits)
@@ -139,6 +148,11 @@ export function StrategyDetail({ strategy, pillars }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={STATUS_META[strategy.status].tone}>{STATUS_META[strategy.status].label}</Badge>
           <Badge tone="blue">{strategy.scope}</Badge>
+          {progress && progress.planned > 0 && (
+            <Badge tone="grey">
+              {progress.made} of {progress.planned} posts made
+            </Badge>
+          )}
           {strategy.platform && <Badge tone="green">{strategy.platform}</Badge>}
           {strategy.content_type && <Badge tone="grey">{strategy.content_type}</Badge>}
           {(strategy.source_signals_snapshot ?? []).map((s) => (
@@ -157,6 +171,21 @@ export function StrategyDetail({ strategy, pillars }: Props) {
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{strategy.error_detail ?? "This strategy could not be generated."}</span>
         </div>
+      )}
+
+      {strategy.status === "approved" && progress && progress.planned > 0 && !guided && (
+        progress.next ? (
+          <NextUp
+            title={progress.made ? `${progress.made} of ${progress.planned} posts made` : "Plan approved. Next: make the posts"}
+            text={`${progress.made ? "Next" : "First"} in the plan: ${progress.next.title}`}
+            label={progress.made ? "Make the next post" : "Make the first post"}
+            href={progress.next.href}
+          />
+        ) : progress.over ? (
+          <NextUp title="This plan has finished" text="See what worked, then make the next one." label="See the results" href="/analytics" />
+        ) : (
+          <NextUp title={progress.made === progress.planned ? "Every post in this plan is made" : "Nothing left to make in this plan"} text="Check them, then choose when they go out." label="Open Creative Review" href="/review" />
+        )
       )}
 
       {ready && (
@@ -220,7 +249,7 @@ export function StrategyDetail({ strategy, pillars }: Props) {
       </Modal>
 
       <Modal open={picking} onClose={() => setPicking(false)} title="Create post" size="lg">
-        <p className="mb-3 text-xs text-muted-foreground">Pick which planned post to build in AI Studio.</p>
+        <p className="mb-3 text-xs text-muted-foreground">Pick a planned post. It opens, filled in, in the studio that makes it.</p>
         <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
           {items.map((it, i) => (
             <button key={i} type="button" onClick={() => createPost(i)} className="panel flex w-full items-center gap-3 !p-3 text-left hover:opacity-90">
@@ -229,7 +258,10 @@ export function StrategyDetail({ strategy, pillars }: Props) {
                 <span className="block truncate text-sm font-medium text-foreground">{it.title}</span>
                 {it.hook && <span className="block truncate text-xs text-muted-foreground">{it.hook}</span>}
               </span>
-              <span className="shrink-0 text-xs text-muted-foreground">{it.scheduled_date}</span>
+              <span className="shrink-0 text-right text-xs text-muted-foreground">
+                <span className="block capitalize">{studioFor(it.content_type)}</span>
+                {it.scheduled_date}
+              </span>
             </button>
           ))}
         </div>

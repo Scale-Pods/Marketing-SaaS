@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
-import { AlertCircle, Check, ExternalLink, FileText, Globe, Pencil, Plus, Save, Trash2, UploadCloud, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, ExternalLink, FileText, Globe, Pencil, Plus, Save, Trash2, UploadCloud, X } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import { Card } from "@/components/ui/Card";
 import { mediaUrl, uploadBrandFile } from "@/lib/client/upload";
@@ -344,22 +346,24 @@ function AssetsSection({ brandId, initial }: { brandId: string; initial: BrandAs
 }
 
 export function ProfileTab({ brandId, brandName, profile, competitors, assets, onSaved }: ProfileTabProps) {
-  const [saving, setSaving] = useState(false);
+  const [saving, startSaving] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const router = useRouter();
   const [platforms, setPlatforms] = useState<string[]>(profile?.target_platforms ?? ["linkedin", "instagram"]);
 
   const togglePlatform = (key: string) => setPlatforms((p) => (p.includes(key) ? p.filter((x) => x !== key) : [...p, key]));
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSaving(true);
     setMessage(null);
     const fd = new FormData(e.currentTarget);
-    const res = await saveBusinessProfileAction(brandId, fd);
-    setSaving(false);
-    if (res.error || !res.data) return setMessage({ ok: false, text: res.error ?? "Could not save." });
-    setMessage({ ok: true, text: "Business profile saved." });
-    onSaved({ name: String(fd.get("business_name") ?? brandName), profile: res.data });
+    startSaving(async () => {
+      const res = await saveBusinessProfileAction(brandId, fd);
+      if (res.error || !res.data) return setMessage({ ok: false, text: res.error ?? "Could not save." });
+      setMessage({ ok: true, text: "Business profile saved." });
+      onSaved({ name: String(fd.get("business_name") ?? brandName), profile: res.data });
+      router.refresh(); // the journey bar above moves on
+    });
   }
 
   const p = profile;
@@ -484,12 +488,18 @@ export function ProfileTab({ brandId, brandName, profile, competitors, assets, o
         <textarea name="additional_notes" rows={3} defaultValue={p?.additional_notes ?? ""} className="input resize-y text-xs" aria-label="Additional notes" />
       </Section>
 
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      {/* Stays in view, so nobody has to scroll a long form to save it. */}
+      <div className="card sticky bottom-4 z-30 ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-3 !px-4 !py-3 max-sm:mr-16 sm:mr-20">
         {message && (
           <p role="status" className={clsx("flex items-center gap-1.5 text-xs", message.ok ? "text-primary" : "text-destructive")}>
             {message.ok ? <Check className="h-3.5 w-3.5" /> : <AlertCircle className="h-3.5 w-3.5" />}
             {message.text}
           </p>
+        )}
+        {message?.ok && (
+          <Link href="/intelligence" className="btn-ghost inline-flex items-center gap-1.5 text-xs !px-4 !py-2.5">
+            Next: Intelligence <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         )}
         <button type="submit" disabled={saving} className="btn-primary text-xs !px-5 !py-2.5">
           <Save className="h-3.5 w-3.5" />

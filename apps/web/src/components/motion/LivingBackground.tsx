@@ -28,6 +28,8 @@ const PODS: Pod[] = [
 ];
 /** A phone gets fewer: its screen is small and its battery matters. */
 const PHONE_PODS = [PODS[0]!, PODS[1]!];
+/** The ones that are not in the middle of the page. */
+const EDGE_PODS = [PODS[0]!, PODS[1]!, PODS[4]!];
 const SPECKS = 34;
 
 const INNER = podRing(POD.inner);
@@ -81,7 +83,7 @@ const wrap = (v: number, size: number) => ((v % size) + size) % size;
  * the mark. They lean with the cursor, dots move away from it, and a click sends a ripple through them. Drawn behind
  * everything, takes no clicks, stops in a hidden tab, and stops for good on a computer that cannot keep up.
  */
-export function LivingBackground({ belowFold = false }: { /** Rest while the first screenful, which has its own video, covers it. */ belowFold?: boolean }) {
+export function LivingBackground({ belowFold = false, calm = false }: { /** Rest while the first screenful, which has its own video, covers it. */ belowFold?: boolean; /** Behind work screens: fainter, and only near the edges, so text stays easy to read. */ calm?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [on] = useBackgroundMotion();
   const [theme] = useTheme();
@@ -104,10 +106,10 @@ export function LivingBackground({ belowFold = false }: { /** Rest while the fir
     });
     const sharp = sprites(false);
     const blurred = sprites(true);
-    const strength = dark ? 0.46 : 0.36;
+    const strength = (dark ? 0.46 : 0.36) * (calm ? 0.4 : 1);
 
     const phone = window.matchMedia("(max-width: 767px)").matches;
-    const pods = phone ? PHONE_PODS : PODS;
+    const pods = phone ? PHONE_PODS : calm ? EDGE_PODS : PODS;
     // the same sky on every visit
     const specks = Array.from({ length: phone ? 14 : SPECKS }, (_, i) => ({ x: wrap(i * 0.618034, 1), y: wrap(i * 0.754877 + 0.1, 1), near: 0.1 + wrap(i * 0.381966, 0.6), r: 1 + wrap(i * 0.33, 1.3) }));
 
@@ -290,7 +292,7 @@ export function LivingBackground({ belowFold = false }: { /** Rest while the fir
       window.removeEventListener("pointerdown", onDown);
       document.documentElement.removeEventListener("pointerleave", onLeave);
     };
-  }, [on, theme, belowFold]);
+  }, [on, theme, belowFold, calm]);
 
   return <canvas ref={ref} aria-hidden="true" className="living-background" />;
 }

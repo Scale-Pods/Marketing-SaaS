@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
+import { BackToPlan } from "@/components/journey/BackToPlan";
+import type { PlannedPick } from "@/lib/planned-post";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { deleteCarouselAction, renderCarouselAction, startCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
@@ -25,17 +27,21 @@ interface CarouselViewProps {
   signalsByBrand: Record<string, TrendSignal[]>;
   strategiesByBrand: Record<string, Strategy[]>;
   signedUrls: Record<string, string>;
+  /** A carousel to open, and a planned post to start one from. */
+  initialJobId: string | null;
+  initialPlanned: PlannedPick | null;
   /** Owners and admins only. */
   canDelete: boolean;
 }
 
-export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand, strategiesByBrand, signedUrls, canDelete }: CarouselViewProps) {
+export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand, strategiesByBrand, signedUrls, initialJobId, initialPlanned, canDelete }: CarouselViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const [brandId, setBrandId] = useState(defaultBrandId ?? brands[0]?.id ?? "");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const initialJob = carousels.find((c) => c.id === initialJobId);
+  const [brandId, setBrandId] = useState(initialJob?.brand_id ?? initialPlanned?.brandId ?? defaultBrandId ?? brands[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState<string | null>(initialJob?.id ?? null);
   const [started, setStarted] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState(false);
 
@@ -98,6 +104,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
 
   return (
     <div className="space-y-5">
+      <BackToPlan strategyId={current?.source_ref.strategy_id ?? initialPlanned?.strategyId} />
       <CarouselSetupForm
         key={brandId}
         brands={brands}
@@ -108,6 +115,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
         }}
         signals={signalsByBrand[brandId] ?? []}
         strategies={strategiesByBrand[brandId] ?? []}
+        initialPlanned={initialPlanned}
         onOutlineStarted={(carouselId, jobId) => {
           select(carouselId);
           jobStarted(carouselId, jobId);

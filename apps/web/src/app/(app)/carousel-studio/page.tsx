@@ -1,5 +1,8 @@
 import { getAppContext } from "@/lib/app-context";
+import { pickPlanned } from "@/lib/planned-post";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CarouselView } from "@/components/carousel/CarouselView";
 import type {
@@ -10,8 +13,10 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export default async function CarouselStudioPage() {
+export default async function CarouselStudioPage({ searchParams }: { searchParams: Promise<{ job?: string; strategy?: string; item?: string }> }) {
+  const params = await searchParams;
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand, brands } = ctx;
 
   const [carouselsRes, strategiesRes, signalsRes] = await Promise.all([
@@ -60,12 +65,16 @@ export default async function CarouselStudioPage() {
 
   return (
     <>
+      <JourneyBar step="create" />
       <PageHeader
         title="Carousel"
         serifWord="studio"
         subtitle="Topic in, branded carousel out. Draft the slides, review them, then render them as images, a PDF or videos."
       />
       <CarouselView
+        key={[params.job, params.strategy, params.item].join()}
+        initialJobId={params.job ?? null}
+        initialPlanned={pickPlanned(strategies, params.strategy, params.item)}
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         carousels={carousels}

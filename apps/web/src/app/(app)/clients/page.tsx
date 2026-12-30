@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { normalizePlatform } from "@growth-os/shared";
 import { requireMfaOrRedirect } from "@/lib/mfa";
+import { JourneyBar } from "@/components/journey/JourneyBar";
 import { BrandManagementView } from "./BrandManagementView";
 import type {
   Organization,
@@ -113,6 +115,7 @@ export default async function ClientsPage() {
     { data: assetRows },
     { data: kitRows },
     { data: facts, error: factsError },
+    { data: channels },
   ] = await Promise.all([
     supabase
       .from("brand_profiles")
@@ -143,6 +146,7 @@ export default async function ClientsPage() {
       .limit(60),
     supabase.from("brand_kits").select("brand_id, logo_url").eq("org_id", activeOrg.id),
     supabase.from("brand_facts").select("*").eq("brand_id", activeBrand.id).order("created_at", { ascending: true }),
+    supabase.from("social_accounts").select("platform").eq("brand_id", activeBrand.id).eq("status", "active"),
   ]);
   // an empty list must not look like "no facts" when they could not be read
   if (factsError) throw new Error(`Could not load the approved facts: ${factsError.message}`);
@@ -162,6 +166,7 @@ export default async function ClientsPage() {
 
   return (
     <>
+      <JourneyBar step="business" />
       <BrandManagementView
         currentOrg={activeOrg}
         currentBrand={activeBrand}
@@ -169,6 +174,7 @@ export default async function ClientsPage() {
         profile={brandProfile as BrandProfile | null}
         kit={brandKit as BrandKit | null}
         voice={brandVoice as BrandVoice | null}
+        connectedPlatforms={[...new Set((channels ?? []).map((c) => normalizePlatform(c.platform) ?? c.platform))]}
         facts={(facts ?? []) as BrandFact[]}
         competitors={(competitors as Competitor[]) || []}
         assets={assets}

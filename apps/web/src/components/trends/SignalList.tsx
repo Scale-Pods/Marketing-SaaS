@@ -27,8 +27,8 @@ interface SignalListProps {
   onToggleSelect: (sig: TrendSignal) => void;
   /** Changes when something outside the query changed what is in the database (a scan just finished). */
   refreshKey?: string;
-  /** Called with the total after each load, so the page can say how many signals it is showing. */
-  onTotal?: (total: number) => void;
+  /** Called after each load of a new list, with how many signals there are and the first of them (the strongest). */
+  onLoaded?: (total: number, first: TrendSignal[]) => void;
   emptyTitle?: string;
   emptyHint?: string;
 }
@@ -37,7 +37,7 @@ interface SignalListProps {
  * A page of signals with source chips and "Load more". Used for the main view and for every expanded History row,
  * so they look and behave the same. It fetches its own pages: the browser never holds more than what was asked for.
  */
-export function SignalList({ query, businessName, showDate, selectedIds, onToggleSelect, refreshKey, onTotal, emptyTitle, emptyHint }: SignalListProps) {
+export function SignalList({ query, businessName, showDate, selectedIds, onToggleSelect, refreshKey, onLoaded, emptyTitle, emptyHint }: SignalListProps) {
   const [source, setSource] = useState<string | null>(null);
   const [items, setItems] = useState<TrendSignal[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -48,8 +48,8 @@ export function SignalList({ query, businessName, showDate, selectedIds, onToggl
   const [error, setError] = useState<string | null>(null);
   // Answers can arrive out of order when filters change quickly: only the newest request may update the screen.
   const requestId = useRef(0);
-  const onTotalRef = useRef(onTotal);
-  onTotalRef.current = onTotal;
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   const queryKey = JSON.stringify(query);
 
@@ -76,7 +76,7 @@ export function SignalList({ query, businessName, showDate, selectedIds, onToggl
       setCounts(res.data.counts);
       setTotal(res.data.total);
       setHasMore(res.data.hasMore);
-      onTotalRef.current?.(res.data.total);
+      onLoadedRef.current?.(res.data.total, res.data.items);
     });
     return () => {
       cancelled = true;

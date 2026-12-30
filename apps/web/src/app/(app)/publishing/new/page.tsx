@@ -3,6 +3,8 @@ import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { isDayKey } from "@growth-os/shared";
 import { blockedReason } from "@/lib/publish-rules";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PostComposer, type ComposerItem } from "@/components/composer/PostComposer";
@@ -14,6 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function NewPostPage({ searchParams }: { searchParams: Promise<{ item?: string | string[]; date?: string | string[] }> }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand } = ctx;
   const { item: itemParam, date } = await searchParams;
   // Set when the post was started from a day on the calendar: the time field opens on that day.
@@ -65,6 +68,7 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
+      <JourneyBar step="publish" />
       <PageHeader
         title="Compose &"
         serifWord="schedule"

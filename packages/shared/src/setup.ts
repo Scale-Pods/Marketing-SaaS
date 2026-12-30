@@ -1,4 +1,4 @@
-/** Setting up a new workspace: its address, the website typed in, and the getting-started list on the Dashboard. */
+/** Setting up a new workspace: its address, the website typed in, and the setting-up list on the Dashboard. */
 import { canOpenScreen, type ScreenFeatures } from "./manual";
 
 /**
@@ -27,11 +27,7 @@ export function normalizeWebsite(input: string): string | null | undefined {
 }
 
 export interface SetupFacts {
-  hasBusinessProfile: boolean;
   channels: number;
-  reports: number;
-  approvedPlans: number;
-  posts: number;
   /** What was answered when the workspace was made; null for one made before it was asked. */
   teamSize?: string | null;
   people?: number;
@@ -45,12 +41,9 @@ export interface SetupStep {
   done: boolean;
 }
 
+/** The journey itself, from the business profile to results, is in journey.ts. */
 const STEPS: readonly (Omit<SetupStep, "done"> & { screen: string; done: (f: SetupFacts) => boolean })[] = [
-  { id: "business", screen: "business", title: "Tell us about your business", hint: "Everything the AI writes starts from this.", href: "/clients", done: (f) => f.hasBusinessProfile },
   { id: "channels", screen: "channels", title: "Connect a channel", hint: "So you can publish from here.", href: "/settings/channels", done: (f) => f.channels > 0 },
-  { id: "intelligence", screen: "intelligence", title: "Get your first report", hint: "What your website, competitors and audience show.", href: "/intelligence", done: (f) => f.reports > 0 },
-  { id: "strategy", screen: "strategy", title: "Approve a plan", hint: "What to post, where and when.", href: "/strategy", done: (f) => f.approvedPlans > 0 },
-  { id: "studio", screen: "studio", title: "Make your first post", hint: "Picture and words together.", href: "/studio", done: (f) => f.posts > 0 },
   { id: "team", screen: "team", title: "Invite your team", hint: "Give each person a role.", href: "/settings/team", done: (f) => (f.people ?? 1) > 1 },
 ];
 

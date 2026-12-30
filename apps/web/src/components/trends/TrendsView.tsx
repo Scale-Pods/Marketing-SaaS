@@ -116,6 +116,7 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun, rep
   const [scanOpen, setScanOpen] = useState(false);
   const [jobByBrand, setJobByBrand] = useState<Record<string, string>>({});
   const [totalShown, setTotalShown] = useState<number | null>(null);
+  const [strongest, setStrongest] = useState<TrendSignal[]>([]);
   // Picked trends stay picked while the filters change, so a strategy can mix trends from different days.
   const [selected, setSelected] = useState<Map<string, { source: string; topic: string }>>(new Map());
 
@@ -355,6 +356,19 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun, rep
         </Card>
       )}
 
+      {/* What the trends are for. Once one is picked, the bar at the bottom takes over. */}
+      {strongest.length > 0 && selected.size === 0 && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
+          <div className="min-w-0 flex-1 basis-60">
+            <h2 className="text-base font-semibold text-foreground">Next: Strategy</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">Tick the trends you like below, or start with the strongest. They become a plan with posts and dates.</p>
+          </div>
+          <Button type="button" onClick={() => setSelected(new Map(strongest.map((s) => [s.id, { source: s.source, topic: s.topic }])))} className="text-xs !px-4 !py-2">
+            <Target className="mr-1.5 h-4 w-4" /> Pick the strongest {strongest.length === 1 ? "one" : strongest.length}
+          </Button>
+        </Card>
+      )}
+
       {/* The signals */}
       {needsStart ? null : !isRangeView && !latestDone ? (
         <EmptyState
@@ -370,7 +384,10 @@ export function TrendsView({ brands, defaultBrandId, runs, signalCountByRun, rep
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}
           refreshKey={latestDone?.id}
-          onTotal={setTotalShown}
+          onLoaded={(total, first) => {
+            setTotalShown(total);
+            setStrongest(first.slice(0, 3));
+          }}
           emptyTitle={isRangeView ? "No signals in this period" : "No signals from this scan"}
           emptyHint={isRangeView ? "Signals appear as scans run. Run a scan, or widen the range." : undefined}
         />

@@ -53,6 +53,9 @@ export function normalizePlatform(raw: string | null | undefined): StudioPlatfor
 
 const VIDEO = /video|reel|short|live|tiktok/i;
 
+/** Whether a planned post is a video, from the type written in the plan. */
+export const isVideoPost = (contentType: string | null | undefined): boolean => VIDEO.test(contentType ?? "");
+
 function addDays(day: string, n: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -80,7 +83,7 @@ export function selectBatchItems(
     const title = (c.title ?? "").trim() || `Calendar item ${i + 1}`;
     const date = c.scheduled_date ?? null;
     if (!opts.indexes && (!date || date < opts.today || date > end)) continue;
-    if (VIDEO.test(c.content_type ?? "")) {
+    if (isVideoPost(c.content_type)) {
       skipped.push({ calendarIndex: i, title, reason: "Video is never made automatically. Make it in Video Studio." });
       continue;
     }

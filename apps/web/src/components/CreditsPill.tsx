@@ -36,7 +36,7 @@ export function CreditsPill() {
       <div className="w-4 h-4 rounded-full bg-primary/20 flex items-center justify-center">
         <Coins className="w-2.5 h-2.5" />
       </div>
-      <span className="font-mono tracking-tight">
+      <span className="whitespace-nowrap font-mono tracking-tight">
         {balance === null ? "— Credits" : `${balance.toLocaleString()} Credits`}
       </span>
     </Link>

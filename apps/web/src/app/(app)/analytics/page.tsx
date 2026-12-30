@@ -1,6 +1,8 @@
 import { INSIGHTS_DAYS, analyticsRange, type AnalyticsRow, type InsightsContent } from "@growth-os/shared";
 import type { PostAnalytics } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AnalyticsView, type ChannelProblem } from "@/components/analytics/AnalyticsView";
 import type { InsightsData } from "@/components/analytics/Insights";
@@ -14,6 +16,7 @@ type Params = Promise<{ range?: string; from?: string; to?: string }>;
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Params }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand } = ctx;
   const params = await searchParams;
   const range = analyticsRange(params, new Date());
@@ -136,6 +139,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pa
 
   return (
     <>
+      <JourneyBar step="results" />
       <PageHeader
         title="Performance"
         serifWord="analytics"

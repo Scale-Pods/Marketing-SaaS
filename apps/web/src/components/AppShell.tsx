@@ -7,6 +7,7 @@ import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { WorkspaceStatusBanner } from "./WorkspaceStatusBanner";
 import { LivingBackground } from "./motion/LivingBackground";
+import { RefreshNudge } from "./loading/RefreshNudge";
 import { PointerGlow } from "./motion/PointerGlow";
 import { HelpAssistant } from "./help/HelpAssistant";
 import type { Organization, Brand, Profile, OrgRole } from "@growth-os/db";
@@ -46,8 +47,9 @@ export function AppShell({
   return (
     <PermissionsProvider role={userRole} features={features}>
     <ToastProvider>
-    <LivingBackground />
+    <LivingBackground calm />
     <PointerGlow />
+    <RefreshNudge />
     <div className="min-h-screen flex text-foreground transition-colors">
       {/* Sidebar */}
       <Sidebar

@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
+import { BackToPlan } from "@/components/journey/BackToPlan";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { generateStudioAction, startStudioBriefAction } from "@/app/(app)/studio/actions";
@@ -84,7 +85,8 @@ export function StudioJobPanel({ studioJob, signedUrls, startedJobId, onStarted,
         <Badge tone="blue">{studioJob.aspect_ratio}</Badge>
         <Badge tone="orange">{getStudioStyle(studioJob.style_id)?.label ?? studioJob.style_id}</Badge>
         {studioJob.post_type === "carousel" && <Badge tone="grey">Carousel</Badge>}
-        <span className="min-w-0 truncate text-xs text-muted-foreground">{studioJob.topic}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{studioJob.topic}</span>
+        <BackToPlan strategyId={studioJob.source_ref.strategy_id} />
       </div>
 
       {liveJobId && !finished && <JobProgress jobId={liveJobId} label={studioJob.status === "drafting" ? "Writing the brief" : "Making pictures"} />}

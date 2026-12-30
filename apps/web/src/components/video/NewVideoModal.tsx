@@ -25,6 +25,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Chip } from "@/components/trend-alerts/Chip";
 import { startMotionVideoAction, startVideoStoryboardAction } from "@/app/(app)/video-studio/actions";
+import type { PlannedPick } from "@/lib/planned-post";
 import type { VideoAccess } from "./VideoWorkPanel";
 
 export type CarouselChoice = Pick<CarouselJob, "id" | "brand_id" | "topic" | "platform" | "aspect_ratio" | "slide_count" | "status" | "created_at">;
@@ -46,6 +47,8 @@ interface Props {
   signals: TrendSignal[];
   strategies: Strategy[];
   access: VideoAccess;
+  /** A planned post picked on the Strategy screen. */
+  initialPlanned: PlannedPick | null;
   onClose: () => void;
   onStarted: (videoJobId: string, brandId: string) => void;
 }
@@ -60,16 +63,17 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /** Everything chosen before a video is started. Nothing paid is made from here beyond the storyboard. */
-export function NewVideoModal({ brands, defaultBrandId, carousels, signals, strategies, access, onClose, onStarted }: Props) {
+export function NewVideoModal({ brands, defaultBrandId, carousels, signals, strategies, access, initialPlanned, onClose, onStarted }: Props) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
   const [brandId, setBrandId] = useState(defaultBrandId);
   const [mode, setMode] = useState<"clips" | "motion">("clips");
   const [videoType, setVideoType] = useState<string>(VIDEO_TYPES[0]!.id);
-  const [source, setSource] = useState<Source>("topic");
-  const [topic, setTopic] = useState("");
-  const [platform, setPlatform] = useState<Platform>("instagram");
+  const plannedItem = strategies.find((s) => s.id === initialPlanned?.strategyId)?.content_calendar?.[initialPlanned!.index];
+  const [source, setSource] = useState<Source>(plannedItem ? "strategy" : "topic");
+  const [topic, setTopic] = useState(plannedItem?.title ?? "");
+  const [platform, setPlatform] = useState<Platform>(STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase()) ?? "instagram");
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
   const [resolution, setResolution] = useState<VideoResolution>("720p");
   const [shotCount, setShotCount] = useState<number>(VIDEO_TYPES[0]!.defaultShots);
@@ -194,7 +198,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
                 ) : (
                   <select
                     aria-label="Planned post"
-                    defaultValue=""
+                    defaultValue={plannedItem ? `${initialPlanned!.strategyId}:${initialPlanned!.index}` : ""}
                     onChange={(e) => {
                       const item = planned.find((p) => p.key === e.target.value)?.item;
                       setTopic(item?.title ?? "");

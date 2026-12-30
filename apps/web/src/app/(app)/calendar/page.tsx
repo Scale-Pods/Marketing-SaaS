@@ -3,6 +3,8 @@ import { Plus, Wand2 } from "lucide-react";
 import { gridRange, parseMonthKey } from "@growth-os/shared";
 import { getAppContext } from "@/lib/app-context";
 import { toPostViews } from "@/lib/server-only/post-views";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CalendarView } from "@/components/calendar/CalendarView";
 import type { ScheduledPost, SocialAccount } from "@growth-os/db";
@@ -13,6 +15,7 @@ const LIMIT = 500;
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const { supabase, org, brand } = ctx;
   const month = parseMonthKey((await searchParams).month, new Date().toISOString().slice(0, 7));
   const { from, to } = gridRange(month);
@@ -43,6 +46,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
+      <JourneyBar step="publish" />
       <PageHeader
         title="Publishing"
         serifWord="calendar"

@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
+import { BackToPlan } from "@/components/journey/BackToPlan";
+import type { PlannedPick } from "@/lib/planned-post";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { NewVideoModal, type CarouselChoice } from "./NewVideoModal";
@@ -27,6 +29,9 @@ interface VideoStudioViewProps {
   strategies: Strategy[];
   signedUrls: Record<string, string>;
   access: VideoAccess;
+  /** A video to open, and a planned post to start one from. */
+  initialJobId: string | null;
+  initialPlanned: PlannedPick | null;
   /** Owners and admins only. */
   canDelete: boolean;
 }
@@ -72,11 +77,12 @@ function Tile({ video, signedUrls, onOpen }: { video: VideoJob; signedUrls: Reco
   );
 }
 
-export function VideoStudioView({ brands, defaultBrandId, videos, carousels, signals, strategies, signedUrls, access, canDelete }: VideoStudioViewProps) {
+export function VideoStudioView({ brands, defaultBrandId, videos, carousels, signals, strategies, signedUrls, access, initialJobId, initialPlanned, canDelete }: VideoStudioViewProps) {
   const router = useRouter();
-  const [brandId, setBrandId] = useState(defaultBrandId ?? brands[0]?.id ?? "");
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const initialJob = videos.find((v) => v.id === initialJobId);
+  const [brandId, setBrandId] = useState(initialJob?.brand_id ?? initialPlanned?.brandId ?? defaultBrandId ?? brands[0]?.id ?? "");
+  const [openId, setOpenId] = useState<string | null>(initialJob?.id ?? null);
+  const [creating, setCreating] = useState(initialPlanned !== null && access !== "view");
 
   const brandVideos = videos.filter((v) => v.brand_id === brandId);
   const open = openId ? (videos.find((v) => v.id === openId) ?? null) : null;
@@ -111,6 +117,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
 
   return (
     <div className="space-y-4">
+      <BackToPlan strategyId={initialPlanned?.strategyId} />
       {access === "view" && (
         <p role="status" className="panel flex items-center gap-2 !p-3 text-xs text-muted-foreground">
           <Lock className="h-3.5 w-3.5" /> You can look at videos here. Making one needs Edit or Full access to Video Studio.
@@ -152,6 +159,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
           signals={signals}
           strategies={strategies}
           access={access}
+          initialPlanned={initialPlanned}
           onClose={() => setCreating(false)}
           onStarted={(id, forBrand) => {
             setCreating(false);

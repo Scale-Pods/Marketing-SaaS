@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 import type { SetupStep } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 
-/** What a new workspace does first. Ticks itself off from what is really there, and goes away when all is done. */
+/** Setting up that is not a step of the journey. Ticks itself off from what is really there, and goes away when all is done. */
 export function GettingStarted({ steps, storageKey }: { steps: SetupStep[]; storageKey: string }) {
   // shown only once the browser has said it was not hidden, so it does not flash up and vanish
   const [shown, setShown] = useState(false);
@@ -20,7 +20,7 @@ export function GettingStarted({ steps, storageKey }: { steps: SetupStep[]; stor
     <Card className="mt-6 space-y-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-foreground">
-          Getting started <span className="text-xs font-normal text-muted-foreground">· {done} of {steps.length} done</span>
+          Finish setting up <span className="text-xs font-normal text-muted-foreground">· {done} of {steps.length} done</span>
         </h2>
         <button
           type="button"

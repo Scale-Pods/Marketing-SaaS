@@ -1,5 +1,7 @@
 import type { CompetitorCandidate, Strategy, TrendSignal } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
+import { JourneyBar } from "@/components/journey/JourneyBar";
+import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StrategyList } from "@/components/strategy/StrategyList";
 
@@ -9,6 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function StrategyPage({ searchParams }: { searchParams: Promise<{ signals?: string }> }) {
   const ctx = await getAppContext();
+  void loadJourney(); // for the bar at the top, read alongside the rest
   const sp = await searchParams;
   const { supabase, org, brand, brands } = ctx;
 
@@ -47,6 +50,7 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
+      <JourneyBar step="strategy" />
       <PageHeader title="Marketing" serifWord="strategy" subtitle="Every strategy generated for your brand. Pick a scope and trends, generate, and approve the one that should drive your content." />
       <StrategyList
         brands={brands}
