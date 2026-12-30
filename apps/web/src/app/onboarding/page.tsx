@@ -35,6 +35,11 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   if (memberships.length === 0) {
     const { data: locked } = await supabase.rpc("has_locked_workspace");
     if (locked) redirect("/workspace-unavailable");
+    // A client has no workspace of their own unless they ask for one (?new=1).
+    if ((await searchParams).new !== "1") {
+      const { data: client } = await supabase.rpc("is_client");
+      if (client) redirect("/client");
+    }
   }
   if (memberships.length === 0 || (await searchParams).new === "1") {
     return <WorkspaceCreationCard userEmail={user.email ?? ""} hasWorkspace={memberships.length > 0} />;

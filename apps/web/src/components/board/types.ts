@@ -27,13 +27,27 @@ export interface TaskFile {
   download: string;
 }
 
+/** What a task means to the client its project is shown to (Client View). */
+export interface TaskClient {
+  shared: boolean;
+  names: string[];
+  hidden: boolean;
+  state: "awaiting" | "changes" | "approved" | null;
+  /** The version they were last sent, and whether that is still the newest. */
+  sentNumber: number | null;
+  latestSent: boolean;
+  note: string | null;
+  briefBy: string | null;
+}
+
 export interface TicketDetail {
   ticket: BoardTicket;
   /** What this task is part of, when it is a subtask. */
   parent: { number: number; title: string } | null;
   subtasks: BoardTicket[];
   time: { id: string; userId: string | null; minutes: number; day: string; note: string }[];
-  comments: { id: string; authorId: string | null; body: string; at: string; versionId: string | null }[];
+  comments: { id: string; authorId: string | null; body: string; at: string; versionId: string | null; clientVisible: boolean; clientName: string | null }[];
+  client: TaskClient;
   /** Newest first. */
   versions: (TicketVersion & { files: TaskFile[] })[];
   /** The post in Creative Review this task is about, and the ones it could be. */

@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { localToday, shortDate } from "@/components/board/dates";
+import { ClientAccess, type ProjectClient } from "./ClientAccess";
 import { ProjectForm, type ProjectChoices } from "./ProjectForm";
 import { STATUS_TONE } from "./ProjectsView";
 import { Progress } from "./Progress";
@@ -21,9 +22,11 @@ interface Props extends ProjectChoices {
   project: Project;
   tasks: BoardTicket[];
   canManage: boolean;
+  /** The workspace's clients, for an owner or admin. Null for everyone else. */
+  clients: ProjectClient[] | null;
 }
 
-export function ProjectHeader({ project, tasks, canManage, ...choices }: Props) {
+export function ProjectHeader({ project, tasks, canManage, clients, ...choices }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [editing, setEditing] = useState(false);
@@ -100,6 +103,7 @@ export function ProjectHeader({ project, tasks, canManage, ...choices }: Props) 
               </div>
             ))}
           </dl>
+          {clients && <ClientAccess projectId={project.id} projectName={project.name} clients={clients} />}
           {canManage && (
             <div className="flex gap-2">
               <Button variant="ghost" onClick={() => setEditing(true)} className="min-h-[36px] text-xs">

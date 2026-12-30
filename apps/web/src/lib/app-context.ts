@@ -38,7 +38,10 @@ async function loadAppContext() {
     // A teammate of a locked workspace sees no membership at all. Say it is locked, instead of sending them off to
     // create a new workspace.
     const { data: locked } = await supabase.rpc("has_locked_workspace");
-    redirect(locked ? "/workspace-unavailable" : "/onboarding");
+    if (locked) redirect("/workspace-unavailable");
+    const { data: client, error: clientError } = await supabase.rpc("is_client");
+    if (clientError) throw new Error(`Could not check your access: ${clientError.message}`);
+    redirect(client ? "/client" : "/onboarding");
   }
 
   const preferred = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;

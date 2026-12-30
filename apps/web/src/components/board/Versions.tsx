@@ -107,9 +107,15 @@ export function Versions({ ticket, detail, people, brandId, meId, canChange, can
   const button = "min-h-[36px] !px-3 text-xs";
   const side = (id: string) => versions.find((v) => v.id === id);
 
+  // asked and not yet answered: delivery would be refused
+  const waitingForClient = detail.client.state === "awaiting" || detail.client.state === "changes";
+
   return (
     <div className="space-y-4">
-      {ticket.status === "done" && (
+      {ticket.status === "done" && waitingForClient && !ticket.deliveredAt && (
+        <p className="rounded-xl border border-border/60 p-3 text-sm text-muted-foreground">Accepted by your team. It can be delivered once the client approves it.</p>
+      )}
+      {ticket.status === "done" && !(waitingForClient && !ticket.deliveredAt) && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 p-3 text-sm">
           <PackageCheck aria-hidden className={`h-4 w-4 ${ticket.deliveredAt ? "text-[var(--accent-green)]" : "text-muted-foreground"}`} />
           <span className="min-w-0 flex-1 text-foreground">

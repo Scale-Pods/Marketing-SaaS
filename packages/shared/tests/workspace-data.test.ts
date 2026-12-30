@@ -43,6 +43,7 @@ for (const t of exported) assert.equal(t in EXPORT_EXCLUDED, false, `${t} is bot
 // Hashes, pointers to stored secrets and addresses that work as passwords never leave.
 const omit = (table: string) => [...(EXPORT_TABLES.find((t) => t.table === table)?.omit ?? [])].sort();
 assert.deepEqual(omit("invitations"), ["token_hash"]);
+assert.deepEqual(omit("client_people"), ["token_expires_at", "token_hash"]);
 assert.deepEqual(omit("blog_sites"), ["key_hash", "secret_id"]);
 assert.deepEqual(omit("trend_rules"), ["target"]);
 for (const secret of ["social_account_credentials", "oauth_pending_pages", "social_connect_states"]) {

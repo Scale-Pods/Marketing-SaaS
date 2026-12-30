@@ -64,6 +64,9 @@ export interface BoardTicket {
   source: string | null;
   /** Set on a subtask. One level only. */
   parentId: string | null;
+  /** Client View: what the client was asked or said, and whether they sent this request. */
+  clientState?: "awaiting" | "changes" | "approved" | null;
+  fromClient?: boolean;
   estimateMinutes: number | null;
   /** The total of its time entries. */
   loggedMinutes: number;
@@ -266,6 +269,10 @@ export function ticketActivityText(a: { action: string; detail: Record<string, u
     case "delivered": return "marked it as delivered";
     case "undelivered": return "took back the delivery";
     case "rule": return d.closed ? "marked it done with its main task (task rule)" : `added the subtask T-${String(d.made ?? "")} (task rule)`;
+    case "client_sent": return `sent version ${String(d.number ?? "")} to the client`;
+    case "client_approved": return "approved it (client)";
+    case "client_changes": return `asked for changes (client): “${String(d.note ?? "")}”`;
+    case "client_brief": return "sent this request (client)";
     default: return a.action;
   }
 }
@@ -316,7 +323,7 @@ export const logTimeSchema = z
 
 export const moveTicketSchema = z.object({ ticketId: uuid, status, position: z.number().finite().nullable(), note: z.string().trim().max(1000).optional() }).strict();
 
-export const ticketCommentSchema = z.object({ ticketId: uuid, body: z.string().trim().min(1, "Write something first.").max(2000), mentions: z.array(uuid).max(10), versionId: uuid.optional() }).strict();
+export const ticketCommentSchema = z.object({ ticketId: uuid, body: z.string().trim().min(1, "Write something first.").max(2000), mentions: z.array(uuid).max(10), versionId: uuid.optional(), showClient: z.boolean().optional() }).strict();
 
 export const ticketAttachmentSchema = z
   .object({

@@ -95,6 +95,8 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "ai_chat_settings", omit: ["carry_credits"] },
   { table: "ai_chat_actions" },
   { table: "board_views" },
+  { table: "client_people", omit: ["token_hash", "token_expires_at"] },
+  { table: "client_projects" },
 ];
 
 /**

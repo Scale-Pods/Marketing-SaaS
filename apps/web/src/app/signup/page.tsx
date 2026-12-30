@@ -76,7 +76,7 @@ function SignupForm() {
         )}
 
         {/* Form */}
-        {redirectTo.startsWith("/invite/") && (
+        {(redirectTo.startsWith("/invite/") || redirectTo.startsWith("/client/join/")) && (
           <p className="mb-6 panel !p-3 text-xs text-muted-foreground">
             Create your account with the email address your invitation was sent to. You will come back to the invitation.
           </p>

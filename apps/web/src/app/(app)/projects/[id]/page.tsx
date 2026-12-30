@@ -18,6 +18,16 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   // The list is read with the viewer's own session, so only this workspace's projects can be found.
   const project = board.projects.find((p) => p.id === id);
   if (!project) notFound();
+  // Who outside the team sees projects is decided by owners and admins, so only they are shown it.
+  let clients = null;
+  if (ctx.role === "owner" || ctx.role === "admin") {
+    const [people, shares] = await Promise.all([
+      ctx.supabase.from("client_people").select("id, name, email, accepted_at, removed_at").eq("org_id", ctx.org.id).is("removed_at", null).order("name"),
+      ctx.supabase.from("client_projects").select("client_id, project_id").eq("org_id", ctx.org.id),
+    ]);
+    if (people.error || shares.error) throw new Error("Could not load your clients.");
+    clients = people.data.map((c) => ({ id: c.id, name: c.name, email: c.email, joined: c.accepted_at !== null, projectIds: shares.data.filter((s) => s.client_id === c.id).map((s) => s.project_id) }));
+  }
 
   return (
     <div className="space-y-5">
@@ -31,6 +41,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         teams={board.teams}
         people={board.people}
         canManage={level === "full"}
+        clients={clients}
       />
       <BoardView
         tickets={board.tickets}

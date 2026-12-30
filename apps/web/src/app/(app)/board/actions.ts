@@ -111,9 +111,18 @@ export const removeTimeAction = withOrgAction({ feature: FEATURE, level: "edit",
 
 export const addTicketCommentAction = withOrgAction({ feature: FEATURE, level: "edit", input: ticketCommentSchema }, async (ctx, i) => {
   await assertHere(ctx, i.ticketId);
-  const { error } = await ctx.supabase.rpc("board_add_comment", { p_ticket: i.ticketId, p_body: i.body, p_mentions: i.mentions, p_version: i.versionId ?? null });
+  const { data: commentId, error } = await ctx.supabase.rpc("board_add_comment", { p_ticket: i.ticketId, p_body: i.body, p_mentions: i.mentions, p_version: i.versionId ?? null });
   if (error) throw dbFailure(ctx, "comment failed", error);
-  return done();
+  done();
+  // A comment is private until this works, so a failure here never shows the client anything by mistake.
+  if (i.showClient) {
+    const shown = await ctx.supabase.rpc("ticket_comment_share", { p_comment: commentId, p_visible: true });
+    if (shown.error) {
+      ctx.log.error("showing a comment to the client failed", { error: shown.error.message });
+      throw new AppError("INTERNAL_ERROR", "The comment was saved for your team, but the client cannot see it yet. Use “Show to client” on it.", 500);
+    }
+  }
+  return {};
 });
 
 export const addVersionAction = withOrgAction(
@@ -190,4 +199,27 @@ export const deleteBoardViewAction = withOrgAction({ feature: FEATURE, level: "v
   if (!data) throw new AppError("NOT_FOUND", "That view was not found.", 404);
   revalidatePath("/board");
   return {};
+});
+
+// ---- Client View ----
+export const sendToClientAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ ticketId: uuid }).strict() }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("ticket_client_send", { p_ticket: i.ticketId });
+  if (error) throw dbFailure(ctx, "send to client failed", error);
+  return done();
+});
+
+export const hideFromClientAction = withOrgAction({ feature: FEATURE, level: "full", input: z.object({ ticketId: uuid, hidden: z.boolean() }).strict() }, async (ctx, i) => {
+  await assertHere(ctx, i.ticketId);
+  const { error } = await ctx.supabase.rpc("ticket_client_hide", { p_ticket: i.ticketId, p_hidden: i.hidden });
+  if (error) throw dbFailure(ctx, "hide from client failed", error);
+  return done();
+});
+
+export const shareCommentAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ commentId: uuid, visible: z.boolean() }).strict() }, async (ctx, i) => {
+  const { data } = await ctx.supabase.from("ticket_comments").select("id").eq("id", i.commentId).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That comment was not found.", 404);
+  const { error } = await ctx.supabase.rpc("ticket_comment_share", { p_comment: i.commentId, p_visible: i.visible });
+  if (error) throw dbFailure(ctx, "change who sees a comment failed", error);
+  return done();
 });

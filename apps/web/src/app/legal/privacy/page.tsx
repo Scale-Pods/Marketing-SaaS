@@ -51,6 +51,10 @@ export default function PrivacyPage() {
                   comments and approvals from your team, and files you upload.
                 </li>
                 <li>
+                  <strong>Clients of a workspace.</strong> If a workspace invites you to see its work, we hold your name, email address, comments, requests and
+                  approvals for that workspace. You see only what it chooses to share with you.
+                </li>
+                <li>
                   <strong>Connected social accounts.</strong> When you connect a Facebook, Instagram, LinkedIn, YouTube or other channel, we receive the
                   account’s name, ID, profile picture and connection status, and permission to publish on your behalf. We do not receive or store your social
                   media passwords.

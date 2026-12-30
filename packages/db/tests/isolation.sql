@@ -505,6 +505,12 @@ insert into public.ai_chat_settings (org_id) select isolation_test.id('org_' || 
 -- Saved Board views: one of each workspace owner's
 insert into public.board_views (org_id, user_id, name, settings)
   select isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'secret view', '{}'::jsonb from unnest(array['a', 'b']) as x;
+
+-- Client View: one client of each workspace, shown its project
+insert into public.client_people (org_id, email, name)
+  select isolation_test.id('org_' || x), 'client-' || x || '@secret.test', 'Org ' || x || ' secret client' from unnest(array['a', 'b']) as x;
+insert into public.client_projects (org_id, client_id, project_id)
+  select c.org_id, c.id, p.id from public.client_people c join lateral (select id from public.projects where org_id = c.org_id limit 1) p on true;
 insert into public.ai_chat_actions (org_id, chat_id, message_id, user_id, kind, params, show)
   select m.org_id, m.chat_id, m.id, m.user_id, 'create_task', '{}'::jsonb, '{}'::jsonb from public.ai_chat_messages m;
 
@@ -6292,6 +6298,260 @@ begin
   perform isolation_test.record('board_views', 'board_view_delete', 'view_viewer', 'no board access, no deleting', exists (select 1 from public.board_views where id = v_id));
   perform isolation_test.record('board_views', 'board_views', 'view_viewer', 'no board access, nothing read',
     isolation_test.count_as('view_viewer', format('select count(*) from public.board_views where org_id = %L', v_g)) = 0);
+end;
+$$;
+
+-- Client View: a client is not a member. They reach their shared projects through the client_* functions, nothing else.
+do $$
+declare
+  v_g uuid; v_owner uuid; v_editor uuid; v_sale uuid; v_secret uuid; res record; f text; r record; v_n int; i int;
+  v_t uuid; v_hidden uuid; v_sub uuid; v_other uuid; v_loose uuid; v_ann uuid; v_path1 text; v_path2 text; v_v1 uuid; v_v2 uuid; v_file uuid;
+  v_home jsonb; v_task jsonb; v_comment uuid; v_brief uuid;
+  v_hash text := 'select encode(sha256(convert_to(%L, ''UTF8'')), ''hex'')';
+  v_invite text := 'select public.client_invite(%L, %L, %L, %L, array[%L]::uuid[])';
+  v_new text := 'select public.board_create_ticket(%L, %L, ''team notes'', ''design'', ''medium'', ''in_progress'', null, %L, %L, null, p_project => %L)';
+  v_add text := 'select public.board_add_version(%L, ''team note'', array[%L]::text[], array[''work.png'']::text[], true)';
+  v_move text := 'select public.board_move_ticket(%L, %L, null, null)';
+begin
+  insert into isolation_test.ids values ('cl_owner', 'b1000000-0000-0000-0000-000000000001'), ('cl_editor', 'b1000000-0000-0000-0000-000000000002'),
+    ('cl_ann', 'b1000000-0000-0000-0000-000000000003'), ('cl_ben', 'b1000000-0000-0000-0000-000000000004'), ('cl_eve', 'b1000000-0000-0000-0000-000000000005');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    select v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', k || '@isolation.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now()
+    from isolation_test.ids where k like 'cl\_%';
+  v_owner := isolation_test.id('cl_owner'); v_editor := isolation_test.id('cl_editor');
+  select * into res from isolation_test.try('cl_owner', $q$select public.create_organization('Org Client','iso-org-client')$q$);
+  if res.state is not null then raise exception 'seed failed (client view): %', res.msg; end if;
+  select id into v_g from public.organizations where slug = 'iso-org-client';
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_editor, 'editor');
+  insert into public.projects (org_id, name) values (v_g, 'Sale') returning id into v_sale;
+  insert into public.projects (org_id, name, brief) values (v_g, 'Secret', 'internal brief') returning id into v_secret;
+  select * into res from isolation_test.try('cl_owner', format(v_new, v_g, 'Shared banner', v_editor, v_owner, v_sale));
+  select * into res from isolation_test.try('cl_owner', format(v_new, v_g, 'Hidden money matter', v_editor, v_owner, v_sale));
+  select * into res from isolation_test.try('cl_owner', format(v_new, v_g, 'A private step', v_editor, v_owner, v_sale));
+  select * into res from isolation_test.try('cl_owner', format(v_new, v_g, 'Other project work', v_editor, v_owner, v_secret));
+  select * into res from isolation_test.try('cl_owner', format(v_new, v_g, 'No project work', v_editor, v_owner, null));
+  select id into v_t from public.tickets where org_id = v_g and title = 'Shared banner';
+  select id into v_hidden from public.tickets where org_id = v_g and title = 'Hidden money matter';
+  select id into v_sub from public.tickets where org_id = v_g and title = 'A private step';
+  select id into v_other from public.tickets where org_id = v_g and title = 'Other project work';
+  select id into v_loose from public.tickets where org_id = v_g and title = 'No project work';
+  if v_t is null or v_loose is null then raise exception 'seed failed (client view tickets): %', res.msg; end if;
+  update public.tickets set parent_id = v_t where id = v_sub;
+  select * into res from isolation_test.try('cl_editor', format('select public.ticket_client_hide(%L, true)', v_hidden));
+  perform isolation_test.record('client_view', 'ticket_client_hide', 'cl_editor', 'needs full board access', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format('select public.ticket_client_hide(%L, true)', v_hidden));
+
+  -- ---- inviting --------------------------------------------------------------------------------------------------
+  execute format(v_hash, 'ann-link') into f;
+  select * into res from isolation_test.try('cl_editor', format(v_invite, v_g, 'cl_ann@isolation.test', 'Ann', f, v_sale));
+  perform isolation_test.record('client_view', 'client_invite', 'cl_editor', 'only an owner or admin', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('b_owner', format(v_invite, v_g, 'x@isolation.test', 'X', f, v_sale));
+  perform isolation_test.record('client_view', 'client_invite', 'b_owner', 'not into another workspace', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format(v_invite, v_g, 'cl_editor@isolation.test', 'Teammate', f, v_sale));
+  perform isolation_test.record('client_view', 'client_invite', 'cl_owner', 'a teammate is not a client', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format(v_invite, v_g, 'cl_ann@isolation.test', 'Ann', f, (select id from public.projects where org_id = isolation_test.id('org_a') limit 1)));
+  perform isolation_test.record('client_view', 'client_invite', 'cl_owner', 'only this workspace''s projects', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format(v_invite, v_g, ' CL_Ann@isolation.test ', 'Ann', f, v_sale));
+  select id into v_ann from public.client_people where org_id = v_g and email = 'cl_ann@isolation.test';
+  perform isolation_test.record('client_view', 'client_invite', 'cl_owner', 'positive control: invited, one project', res.state is null and v_ann is not null
+    and (select count(*) from public.client_projects where client_id = v_ann) = 1, coalesce(res.msg, ''));
+  execute format(v_hash, 'ben-link') into f;
+  select * into res from isolation_test.try('cl_owner', format(v_invite, v_g, 'cl_ben@isolation.test', 'Ben', f, v_secret));
+  perform isolation_test.record('client_view', 'client_people', 'cl_owner', 'the link''s hash is not readable', isolation_test.count_as('cl_owner', 'select count(token_hash)::int from public.client_people') = -1);
+
+  select * into res from isolation_test.try('cl_eve', 'select public.client_accept(''ann-link'')');
+  perform isolation_test.record('client_view', 'client_accept', 'cl_eve', 'only the invited address', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', 'select public.client_accept(''wrong-link'')');
+  perform isolation_test.record('client_view', 'client_accept', 'cl_ann', 'a wrong link does nothing', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', 'select public.client_accept(''ann-link'')');
+  perform isolation_test.record('client_view', 'client_accept', 'cl_ann', 'positive control: accepted', res.state is null
+    and (select user_id = isolation_test.id('cl_ann') and token_hash is null from public.client_people where id = v_ann), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('cl_ann', 'select public.client_accept(''ann-link'')');
+  perform isolation_test.record('client_view', 'client_accept', 'cl_ann', 'a link works once', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ben', 'select public.client_accept(''ben-link'')');
+
+  -- ---- a client reads nothing from any table ----------------------------------------------------------------------
+  for r in
+    select c.relname from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id' and not a.attisdropped
+    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+  loop
+    v_n := isolation_test.count_as('cl_ann', format('select count(*)::int from public.%I where org_id = %L', r.relname, v_g));
+    perform isolation_test.record('client_view', r.relname, 'cl_ann', 'a client reads none of the table', v_n in (0, -1), v_n::text);
+  end loop;
+  perform isolation_test.record('client_view', 'organizations', 'cl_ann', 'a client reads no workspace row', isolation_test.count_as('cl_ann', 'select count(*)::int from public.organizations') in (0, -1));
+  perform isolation_test.record('client_view', 'profiles', 'cl_ann', 'a client reads no one else''s profile',
+    isolation_test.count_as('cl_ann', format('select count(*)::int from public.profiles where id <> %L', isolation_test.id('cl_ann'))) in (0, -1));
+
+  -- ---- what is shown ----------------------------------------------------------------------------------------------
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ann')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', isolation_test.id('cl_ann'), 'role', 'authenticated')::text, true);
+  v_home := public.client_home();
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'client_home', 'cl_ann', 'only the shared project and its shown task',
+    jsonb_array_length(v_home) = 1 and jsonb_array_length(v_home -> 0 -> 'projects') = 1
+    and v_home -> 0 -> 'projects' -> 0 ->> 'name' = 'Sale' and jsonb_array_length(v_home -> 0 -> 'projects' -> 0 -> 'tasks') = 1
+    and v_home -> 0 -> 'projects' -> 0 -> 'tasks' -> 0 ->> 'title' = 'Shared banner'
+    and v_home::text not like '%Hidden money%' and v_home::text not like '%private step%' and v_home::text not like '%Other project%' and v_home::text not like '%No project%'
+    and v_home::text not like '%team notes%' and v_home::text not like '%internal brief%', v_home::text);
+  foreach f in array array[v_hidden::text, v_sub::text, v_other::text, v_loose::text, (select id::text from public.tickets where org_id = isolation_test.id('org_a') limit 1)] loop
+    select * into res from isolation_test.try('cl_ann', format('select public.client_task(%L)', f));
+    perform isolation_test.record('client_view', 'client_task', 'cl_ann', 'anything not shown is not found', res.state = 'P0002', coalesce(res.msg, 'SHOWN ' || f));
+    select * into res from isolation_test.try('cl_ann', format('select public.client_comment(%L, ''hello'')', f));
+    perform isolation_test.record('client_view', 'client_comment', 'cl_ann', 'cannot write on what is not shown', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED ' || f));
+  end loop;
+  foreach f in array array['cl_editor', 'cl_owner', 'cl_eve', 'cl_ben'] loop
+    select * into res from isolation_test.try(f, format('select public.client_task(%L)', v_t));
+    perform isolation_test.record('client_view', 'client_task', f, 'not their task to open this way', res.state = 'P0002', coalesce(res.msg, 'SHOWN'));
+  end loop;
+
+  -- ---- comments ---------------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('cl_editor', format('select public.board_add_comment(%L, ''internal grumble'')', v_t));
+  select id into v_comment from public.ticket_comments where ticket_id = v_t and body = 'internal grumble';
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ann')::text, true);
+  v_task := public.client_task(v_t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'client_task', 'cl_ann', 'team comments stay private',
+    jsonb_array_length(v_task -> 'comments') = 0 and v_task::text not like '%grumble%' and v_task::text not like '%team notes%' and v_task ->> 'brief' is null, v_task::text);
+  select * into res from isolation_test.try('b_owner', format('select public.ticket_comment_share(%L, true)', v_comment));
+  perform isolation_test.record('client_view', 'ticket_comment_share', 'b_owner', 'another workspace cannot show it', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', format('select public.ticket_comment_share(%L, true)', v_comment));
+  perform isolation_test.record('client_view', 'ticket_comment_share', 'cl_ann', 'a client cannot show themselves one', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_editor', format('select public.ticket_comment_share(%L, true)', v_comment));
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ann')::text, true);
+  v_task := public.client_task(v_t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'ticket_comment_share', 'cl_editor', 'its writer can show it', res.state is null and v_task -> 'comments' -> 0 ->> 'body' = 'internal grumble', coalesce(res.msg, ''));
+  delete from public.notifications where org_id = v_g;
+  select * into res from isolation_test.try('cl_ann', format('select public.client_comment(%L, ''Looks good so far'')', v_t));
+  perform isolation_test.record('client_view', 'client_comment', 'cl_ann', 'positive control: the team sees it and is told', res.state is null
+    and exists (select 1 from public.ticket_comments where ticket_id = v_t and client_id = v_ann and client_visible)
+    and exists (select 1 from public.notifications where org_id = v_g and user_id = v_editor), coalesce(res.msg, ''));
+
+  -- ---- versions, sending, deciding --------------------------------------------------------------------------------
+  v_path1 := 'org/' || v_g || '/brand/none/ticket-file/one.png';
+  v_path2 := 'org/' || v_g || '/brand/none/ticket-file/two.png';
+  insert into public.media_assets (org_id, path, kind, content_type, size_bytes) values (v_g, v_path1, 'ticket-file', 'image/png', 100), (v_g, v_path2, 'ticket-file', 'image/png', 100);
+  select * into res from isolation_test.try('cl_editor', format(v_add, v_t, v_path1));
+  select id into v_v1 from public.ticket_versions where ticket_id = v_t and number = 1;
+  select id into v_file from public.ticket_attachments where version_id = v_v1;
+  select * into res from isolation_test.try('cl_ann', format('select public.client_file(%L)', v_file));
+  perform isolation_test.record('client_view', 'client_file', 'cl_ann', 'a version not sent has no files for them', res.state = 'P0002', coalesce(res.msg, 'GIVEN'));
+  select * into res from isolation_test.try('cl_owner', format('select public.ticket_client_send(%L)', v_t));
+  perform isolation_test.record('client_view', 'ticket_client_send', 'cl_owner', 'the team checks it first', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format(v_move, v_t, 'done'));
+  select * into res from isolation_test.try('cl_editor', format('select public.ticket_client_send(%L)', v_t));
+  perform isolation_test.record('client_view', 'ticket_client_send', 'cl_editor', 'only the checker or full access sends', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format('select public.ticket_client_send(%L)', v_loose));
+  perform isolation_test.record('client_view', 'ticket_client_send', 'cl_owner', 'only a task a client is shown', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format('select public.ticket_client_send(%L)', v_t));
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ann')::text, true);
+  v_task := public.client_task(v_t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'ticket_client_send', 'cl_owner', 'positive control: waiting for the client, without the team''s note',
+    res.state is null and v_task ->> 'stage' = 'review' and v_task ->> 'awaitingVersionId' = v_v1::text and jsonb_array_length(v_task -> 'versions') = 1
+    and jsonb_array_length(v_task -> 'versions' -> 0 -> 'files') = 1 and v_task::text not like '%team note%', coalesce(res.msg, v_task::text));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_file(%L)', v_file));
+  perform isolation_test.record('client_view', 'client_file', 'cl_ann', 'positive control: the sent file', res.state is null, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('cl_ben', format('select public.client_file(%L)', v_file));
+  perform isolation_test.record('client_view', 'client_file', 'cl_ben', 'another client gets nothing', res.state = 'P0002', coalesce(res.msg, 'GIVEN'));
+  select * into res from isolation_test.try('cl_ben', format('select public.client_decide(%L, %L, true, null)', v_t, v_v1));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_ben', 'another client cannot decide', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format('select public.client_decide(%L, %L, true, null)', v_t, v_v1));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_owner', 'the team cannot approve for the client', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format('select public.board_deliver_ticket(%L, true)', v_t));
+  perform isolation_test.record('client_view', 'board_deliver_ticket', 'cl_owner', 'not while the client has not answered', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_decide(%L, %L, true, null)', v_t, gen_random_uuid()));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_ann', 'only the version on screen', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_decide(%L, %L, false, ''  '')', v_t, v_v1));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_ann', 'changes need words', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_decide(%L, %L, false, ''Bigger logo'')', v_t, v_v1));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_ann', 'asking for changes reopens the task', res.state is null
+    and (select status = 'in_progress' and client_state = 'changes' and rejection_note = 'Bigger logo' from public.tickets where id = v_t)
+    and (select client_decision = 'changes' from public.ticket_versions where id = v_v1), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_decide(%L, %L, true, null)', v_t, v_v1));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_ann', 'an answered request is closed', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format(v_move, v_t, 'done'));
+  select * into res from isolation_test.try('cl_owner', format('select public.ticket_client_send(%L)', v_t));
+  perform isolation_test.record('client_view', 'ticket_client_send', 'cl_owner', 'the refused version is not sent again', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_owner', format(v_move, v_t, 'in_progress'));
+  select * into res from isolation_test.try('cl_editor', format(v_add, v_t, v_path2));
+  select id into v_v2 from public.ticket_versions where ticket_id = v_t and number = 2;
+  select * into res from isolation_test.try('cl_owner', format(v_move, v_t, 'done'));
+  select * into res from isolation_test.try('cl_owner', format('select public.ticket_client_send(%L)', v_t));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_decide(%L, %L, true, ''Love it'')', v_t, v_v2));
+  perform isolation_test.record('client_view', 'client_decide', 'cl_ann', 'positive control: V2 approved', res.state is null
+    and (select client_state = 'approved' and status = 'done' from public.tickets where id = v_t), coalesce(res.msg, ''));
+  select * into res from isolation_test.try('cl_owner', format('select public.board_deliver_ticket(%L, true)', v_t));
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ann')::text, true);
+  v_task := public.client_task(v_t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'board_deliver_ticket', 'cl_owner', 'approved work is delivered', res.state is null and v_task ->> 'stage' = 'delivered', coalesce(res.msg, v_task ->> 'stage'));
+  select * into res from isolation_test.try('cl_owner', format('select public.board_deliver_ticket(%L, false)', v_t));
+  select * into res from isolation_test.try('cl_owner', format(v_move, v_t, 'in_progress'));
+  perform isolation_test.record('client_view', 'tickets', 'cl_owner', 'reopening withdraws the approval',
+    (select client_state is null and client_version_id is null from public.tickets where id = v_t), coalesce(res.msg, ''));
+
+  -- ---- moved to another client's project: nothing the first one saw goes along --------------------------------------
+  select * into res from isolation_test.try('cl_owner', format('select public.board_update_ticket(%L, %L::jsonb)', v_t, jsonb_build_object('project_id', v_secret)));
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ben')::text, true);
+  v_task := public.client_task(v_t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'client_task', 'cl_ben', 'a moved task brings no versions or comments', res.state is null
+    and jsonb_array_length(v_task -> 'versions') = 0 and jsonb_array_length(v_task -> 'comments') = 0 and v_task ->> 'stage' = 'production', coalesce(res.msg, v_task::text));
+  select * into res from isolation_test.try('cl_ben', format('select public.client_file(%L)', v_file));
+  perform isolation_test.record('client_view', 'client_file', 'cl_ben', 'nor the other client''s files', res.state = 'P0002', coalesce(res.msg, 'GIVEN'));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_task(%L)', v_t));
+  perform isolation_test.record('client_view', 'client_task', 'cl_ann', 'and leaves the first client''s view', res.state = 'P0002', coalesce(res.msg, 'SHOWN'));
+  -- moved back, as the checks below expect; what was withdrawn stays withdrawn
+  update public.tickets set project_id = v_sale where id = v_t;
+  update public.ticket_versions set sent_to_client_at = now() where ticket_id = v_t and number = 2;
+
+  -- ---- a new request -----------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('cl_ann', format('select public.client_brief(%L, ''A new flyer'', ''Blue please'', null)', v_secret));
+  perform isolation_test.record('client_view', 'client_brief', 'cl_ann', 'not into a project they are not shown', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_eve', format('select public.client_brief(%L, ''A new flyer'', '''', null)', v_sale));
+  perform isolation_test.record('client_view', 'client_brief', 'cl_eve', 'only a client can send one', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('cl_ann', format('select public.client_brief(%L, ''A new flyer'', ''Blue please'', null)', v_sale));
+  select id into v_brief from public.tickets where org_id = v_g and title = 'A new flyer';
+  perform isolation_test.record('client_view', 'client_brief', 'cl_ann', 'positive control: lands in the backlog, reported by the owner', res.state is null
+    and (select status = 'backlog' and source = 'app' and reporter_id = v_owner and client_brief_by = v_ann and assignee_id is null from public.tickets where id = v_brief), coalesce(res.msg, ''));
+  update public.tickets set description = 'team scribbles' where id = v_brief;
+  perform set_config('request.jwt.claim.sub', isolation_test.id('cl_ann')::text, true);
+  v_task := public.client_task(v_brief);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform isolation_test.record('client_view', 'client_task', 'cl_ann', 'their own words, not the team''s later ones', v_task ->> 'brief' = 'Blue please' and v_task::text not like '%scribbles%', v_task::text);
+  for i in 2..10 loop
+    select * into res from isolation_test.try('cl_ann', format('select public.client_brief(%L, %L, '''', null)', v_sale, 'Request ' || i));
+  end loop;
+  select * into res from isolation_test.try('cl_ann', format('select public.client_brief(%L, ''One too many'', '''', null)', v_sale));
+  perform isolation_test.record('client_view', 'client_brief', 'cl_ann', 'ten a day at most', res.state = '22023'
+    and (select count(*) from public.tickets where org_id = v_g and client_brief_by = v_ann) = 10, coalesce(res.msg, 'ACCEPTED'));
+
+  -- ---- a client has no team powers ----------------------------------------------------------------------------------
+  foreach f in array array[
+    format(v_new, v_g, 'Client made', null, null, v_sale), format('select public.board_add_comment(%L, ''as team'')', v_t),
+    format(v_move, v_t, 'done'), format('select public.ticket_client_send(%L)', v_t), format('select public.ticket_client_hide(%L, false)', v_hidden),
+    format('select public.client_set_projects(%L, array[%L]::uuid[])', v_ann, v_secret), format('select public.client_remove(%L)', v_ann),
+    format(v_invite, v_g, 'friend@isolation.test', 'Friend', repeat('a', 64), v_sale), format('select public.board_view_save(%L, ''x'', ''{}'')', v_g)
+  ] loop
+    select * into res from isolation_test.try('cl_ann', f);
+    perform isolation_test.record('client_view', 'team functions', 'cl_ann', 'refused to a client', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || f));
+  end loop;
+  perform isolation_test.record('client_view', 'board_people', 'cl_ann', 'the team''s names are not listed', isolation_test.count_as('cl_ann', format('select count(*)::int from public.board_people(%L)', v_g)) in (0, -1));
+
+  -- ---- taking it away -----------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('cl_owner', format('select public.client_remove(%L)', v_ann));
+  perform isolation_test.record('client_view', 'client_remove', 'cl_owner', 'removed client is shown nothing', res.state is null
+    and isolation_test.count_as('cl_ann', 'select jsonb_array_length(public.client_home())') = 0, coalesce(res.msg, ''));
+  foreach f in array array[format('select public.client_task(%L)', v_t), format('select public.client_file(%L)', v_file)] loop
+    select * into res from isolation_test.try('cl_ann', f);
+    perform isolation_test.record('client_view', 'client_remove', 'cl_ann', 'and can open nothing', res.state = 'P0002', coalesce(res.msg, 'SHOWN'));
+  end loop;
+  perform isolation_test.record('client_view', 'is_client', 'cl_ben', 'positive control: another client still is one', isolation_test.count_as('cl_ben', 'select public.is_client()::int') = 1);
+  update public.organizations set status = 'suspended' where id = v_g;
+  perform isolation_test.record('client_view', 'client_home', 'cl_ben', 'a suspended workspace shows its clients nothing',
+    isolation_test.count_as('cl_ben', 'select jsonb_array_length(public.client_home())') = 0 and isolation_test.count_as('cl_ben', 'select public.is_client()::int') = 0);
 end;
 $$;
 

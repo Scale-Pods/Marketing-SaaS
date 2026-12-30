@@ -360,7 +360,7 @@ export function BoardView({ tickets, people, brands, teams, projects, projectId,
                             <span aria-hidden className="mt-1 block h-1 overflow-hidden rounded-full bg-[var(--fill-secondary)]"><span className="block h-full bg-[var(--accent-green)]" style={{ width: `${done}%` }} /></span>
                           )}
                           <span className="mt-2 flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground"><TypeDot type={t.type} />{ticketKey(t.number)}</span>
+                            <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground"><TypeDot type={t.type} />{ticketKey(t.number)}{t.clientState === "awaiting" ? <Badge tone="blue">With client</Badge> : t.clientState === "changes" ? <Badge tone="orange">Client changes</Badge> : t.clientState === "approved" ? <Badge>Client approved</Badge> : t.fromClient ? <Badge tone="grey">From client</Badge> : null}</span>
                             <span className="flex items-center gap-1.5">
                               <Priority value={t.priority} />
                               <Avatar person={person(t.assigneeId)} size={20} />

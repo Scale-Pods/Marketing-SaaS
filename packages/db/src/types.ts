@@ -838,6 +838,12 @@ export type AnalyticsInsight = {
 
 /** A task on the team board. Read only for people: every change goes through a board_* function. */
 export type Ticket = {
+  /** Client View (migration 68). */
+  client_hidden: boolean;
+  client_state: "awaiting" | "changes" | "approved" | null;
+  client_version_id: string | null;
+  client_brief_by: string | null;
+  client_brief_text: string | null;
   id: string;
   org_id: string;
   brand_id: string | null;
@@ -886,8 +892,11 @@ export type Project = {
   created_at: string;
   updated_at: string;
 };
-export type TicketComment = { id: string; org_id: string; ticket_id: string; author_id: string | null; body: string; mentions: string[]; created_at: string; version_id: string | null };
+export type TicketComment = { id: string; org_id: string; ticket_id: string; author_id: string | null; body: string; mentions: string[]; created_at: string; version_id: string | null; client_visible: boolean; client_id: string | null };
 export type TicketVersionRow = {
+  sent_to_client_at: string | null;
+  client_decision: "approved" | "changes" | null;
+  client_note: string | null;
   id: string;
   org_id: string;
   ticket_id: string;
@@ -1639,6 +1648,19 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      client_people: {
+        /** token_hash is not readable by anyone signed in */
+        Row: { id: string; org_id: string; email: string; name: string; user_id: string | null; invited_by: string | null; accepted_at: string | null; removed_at: string | null; token_expires_at: string | null; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      client_projects: {
+        Row: { org_id: string; client_id: string; project_id: string; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       board_views: {
         Row: { id: string; org_id: string; user_id: string; name: string; settings: Record<string, unknown>; created_at: string; updated_at: string };
         Insert: never;
@@ -2203,6 +2225,20 @@ export type Database = {
       ai_chat_update: { Args: { p_chat: string; p_title: string | null; p_pinned: boolean | null; p_move: boolean; p_project: string | null }; Returns: boolean };
       ai_chat_delete: { Args: { p_chat: string }; Returns: string[] };
       ai_chat_set_models: { Args: { p_org: string; p_models: string[] | null }; Returns: undefined };
+      client_invite: { Args: { p_org: string; p_email: string; p_name: string; p_token_hash: string; p_projects: string[] }; Returns: unknown };
+      client_set_projects: { Args: { p_client: string; p_projects: string[] }; Returns: undefined };
+      client_remove: { Args: { p_client: string }; Returns: undefined };
+      client_accept: { Args: { p_token: string }; Returns: string };
+      is_client: { Args: Record<string, never>; Returns: boolean };
+      client_home: { Args: Record<string, never>; Returns: unknown };
+      client_task: { Args: { p_ticket: string }; Returns: unknown };
+      client_file: { Args: { p_attachment: string }; Returns: unknown };
+      client_comment: { Args: { p_ticket: string; p_body: string }; Returns: string };
+      client_decide: { Args: { p_ticket: string; p_version: string; p_approve: boolean; p_note: string }; Returns: undefined };
+      client_brief: { Args: { p_project: string; p_title: string; p_details: string; p_due: string | null }; Returns: string };
+      ticket_client_send: { Args: { p_ticket: string }; Returns: undefined };
+      ticket_client_hide: { Args: { p_ticket: string; p_hidden: boolean }; Returns: undefined };
+      ticket_comment_share: { Args: { p_comment: string; p_visible: boolean }; Returns: undefined };
       board_view_save: { Args: { p_org: string; p_name: string; p_settings: unknown }; Returns: string };
       board_view_delete: { Args: { p_view: string }; Returns: boolean };
       ai_chat_actions_add: { Args: { p_answer: string; p_actions: unknown }; Returns: number };

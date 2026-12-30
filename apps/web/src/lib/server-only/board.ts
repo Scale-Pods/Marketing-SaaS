@@ -33,6 +33,8 @@ export const toBoardTicket = (t: Ticket): BoardTicket => ({
   format: t.format,
   size: t.size,
   source: t.source,
+  clientState: t.client_state,
+  fromClient: t.client_brief_by !== null,
   parentId: t.parent_id,
   estimateMinutes: t.estimate_minutes,
   loggedMinutes: t.logged_minutes,
@@ -98,6 +100,15 @@ export async function loadBoard(ctx: Context, options: { projectId?: string; wan
         if (older.error) throw new Error("That task could not be loaded.");
         post = older.data;
       }
+      // Client View: is this task's project shown to anyone, and who.
+      const [shares, clients] = await Promise.all([
+        found.project_id ? supabase.from("client_projects").select("client_id").eq("org_id", org.id).eq("project_id", found.project_id) : Promise.resolve({ data: [] as { client_id: string }[], error: null }),
+        supabase.from("client_people").select("id, name, removed_at").eq("org_id", org.id),
+      ]);
+      if (shares.error || clients.error) throw new Error("That task could not be loaded.");
+      const clientNames = new Map((clients.data ?? []).map((c) => [c.id, c.name]));
+      const versionRows = (versions.data ?? []) as TicketVersionRow[];
+      const sent = versionRows.find((v) => v.id === found.client_version_id) ?? null;
       const attachments = (files.data ?? []) as TicketAttachment[];
       const urls = await signMediaPaths(org.id, attachments.map((a) => a.path));
       const stored = (a: TicketAttachment) => ({ id: a.id, name: a.name, type: fileType(a.content_type), view: a.path ? urls[a.path] ?? null : null, download: `/api/files/download?from=task&id=${a.id}` });
@@ -106,7 +117,18 @@ export async function loadBoard(ctx: Context, options: { projectId?: string; wan
         parent: parent.data ? { number: parent.data.number, title: parent.data.title } : null,
         subtasks: ((parts.data ?? []) as Ticket[]).map(toBoardTicket),
         time: ((time.data ?? []) as TicketTime[]).map((e) => ({ id: e.id, userId: e.user_id, minutes: e.minutes, day: e.day, note: e.note })),
-        comments: ((comments.data ?? []) as TicketComment[]).map((c) => ({ id: c.id, authorId: c.author_id, body: c.body, at: c.created_at, versionId: c.version_id })),
+        comments: ((comments.data ?? []) as TicketComment[]).map((c) => ({ id: c.id, authorId: c.author_id, body: c.body, at: c.created_at, versionId: c.version_id, clientVisible: c.client_visible, clientName: c.client_id ? (clientNames.get(c.client_id) ?? "Client") : null })),
+        client: {
+          // a subtask is never shown to a client
+          shared: !found.parent_id && (shares.data ?? []).length > 0,
+          names: (shares.data ?? []).map((s) => clientNames.get(s.client_id) ?? "Client"),
+          hidden: found.client_hidden,
+          state: found.client_state,
+          sentNumber: sent?.number ?? null,
+          latestSent: versionRows.length > 0 && found.client_version_id === versionRows[0]!.id,
+          note: sent?.client_note ?? null,
+          briefBy: found.client_brief_by ? (clientNames.get(found.client_brief_by) ?? "A client") : null,
+        },
         versions: ((versions.data ?? []) as TicketVersionRow[]).map((v) => ({
           id: v.id, number: v.number, note: v.note, createdBy: v.created_by, createdAt: v.created_at,
           decision: v.decision, decisionNote: v.decision_note, decidedBy: v.decided_by, decidedAt: v.decided_at,

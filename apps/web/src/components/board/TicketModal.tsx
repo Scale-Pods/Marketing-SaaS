@@ -7,7 +7,7 @@ import { CheckCircle2, Link2, Paperclip, Pencil, Send, Trash2, Undo2 } from "luc
 import {
   TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, extractMentions, formatDuration, parseDuration, resolutionOf, splitMentions, taskPercent, ticketActivityText, ticketKey,
   type BoardTicket, type TicketStatus, TICKET_FORMATS, TICKET_SIZES, TICKET_SOURCES } from "@growth-os/shared";
-import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, linkCreativeAction, removeTicketAttachmentAction, updateTicketAction } from "@/app/(app)/board/actions";
+import { addTicketAttachmentAction, addTicketCommentAction, deleteTicketAction, linkCreativeAction, removeTicketAttachmentAction, updateTicketAction, shareCommentAction } from "@/app/(app)/board/actions";
 import { uploadTicketFile } from "@/lib/client/upload";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -16,6 +16,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Avatar, Priority, TypeDot } from "./parts";
 import { Subtasks, TimeLog } from "./TaskParts";
+import { ClientPanel } from "./ClientPanel";
 import { Versions } from "./Versions";
 import type { BoardLevel, BoardProject, Person, TicketDetail } from "./types";
 
@@ -52,6 +53,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
   const [editing, setEditing] = useState<{ title: string; description: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [comment, setComment] = useState("");
+  const [showClient, setShowClient] = useState(false);
   const [link, setLink] = useState("");
   const [uploading, setUploading] = useState(false);
   const [due, setDue] = useState(ticket.dueDate ?? "");
@@ -201,6 +203,8 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{ticket.description || "No details."}</p>
           )}
 
+          {detail && <ClientPanel ticket={ticket} client={detail.client} hasVersion={detail.versions.length > 0} decides={decides} manage={manage} busy={isPending} run={run} />}
+
           {!ticket.parentId && <Subtasks ticket={ticket} subtasks={subtasks} people={people} canAdd={canAdd} onOpen={onOpen} />}
 
           <div className="flex flex-wrap gap-1 border-b border-border/60 pb-2" role="tablist">
@@ -223,7 +227,13 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                   <li key={c.id} className="flex gap-2.5">
                     <Avatar person={person(c.authorId)} size={26} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground"><strong className="text-foreground">{person(c.authorId)?.name ?? "Someone"}</strong> · <When at={c.at} />{c.versionId && ` · on V${detail.versions.find((v) => v.id === c.versionId)?.number ?? "?"}`}</p>
+                      <p className="text-xs text-muted-foreground"><strong className="text-foreground">{c.clientName ? `${c.clientName} (client)` : (person(c.authorId)?.name ?? "Someone")}</strong> · <When at={c.at} />{c.versionId && ` · on V${detail.versions.find((v) => v.id === c.versionId)?.number ?? "?"}`}{!c.clientName && c.clientVisible && " · the client sees this"}
+                        {!c.clientName && detail.client.shared && (manage || (canAdd && c.authorId === meId)) && (
+                          <button type="button" disabled={isPending} onClick={() => run(() => shareCommentAction({ commentId: c.id, visible: !c.clientVisible }))} className="ml-2 font-semibold text-primary underline underline-offset-2">
+                            {c.clientVisible ? "Hide from client" : "Show to client"}
+                          </button>
+                        )}
+                      </p>
                       <p className="whitespace-pre-wrap break-words text-sm text-foreground">
                         {splitMentions(c.body, people).map((part, i) => (part.mention ? <strong key={i} className="text-[var(--accent-green)]">{part.text}</strong> : <span key={i}>{part.text}</span>))}
                       </p>
@@ -236,7 +246,7 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                   className="space-y-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    run(() => addTicketCommentAction({ ticketId: ticket.id, body: comment, mentions: extractMentions(comment, people).slice(0, 10) }), () => setComment(""));
+                    run(() => addTicketCommentAction({ ticketId: ticket.id, body: comment, mentions: extractMentions(comment, people).slice(0, 10), ...(showClient ? { showClient: true } : {}) }), () => { setComment(""); setShowClient(false); });
                   }}
                 >
                   {suggestions.length > 0 && (
@@ -266,7 +276,13 @@ export function TicketModal({ ticket, detail, people, brands, projects, tickets,
                     void upload(new File([image], name, { type: image.type }));
                     setComment((c) => `${c}${c && !c.endsWith(" ") ? " " : ""}(${name} in Files) `);
                   }} />
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap items-center justify-end gap-3">
+                    {detail.client.shared && !detail.client.hidden && (
+                      <label className="mr-auto flex items-center gap-2 text-xs text-muted-foreground">
+                        <input type="checkbox" checked={showClient} onChange={(e) => setShowClient(e.target.checked)} />
+                        Show this to the client
+                      </label>
+                    )}
                     <Button type="submit" loading={isPending} disabled={!comment.trim()} className={button}>Comment</Button>
                   </div>
                 </form>
