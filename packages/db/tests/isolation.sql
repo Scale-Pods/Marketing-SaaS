@@ -388,6 +388,20 @@ begin
 end;
 $$;
 
+-- Plan run fixtures
+do $$
+declare
+  v_o text; v_s uuid; v_p uuid; v_r uuid;
+begin
+  foreach v_o in array array['a', 'b'] loop
+    insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'completed', 'day', '[{"title":"Secret plan","platform":"x"}]') returning id into v_s;
+    select id into v_p from public.plan_posts where strategy_id = v_s;
+    insert into public.plan_runs (org_id, brand_id, strategy_id, status, style_id, model) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), v_s, 'done', 'editorial-photo', 'm') returning id into v_r;
+    insert into public.plan_run_posts (org_id, run_id, plan_post_id, kind, platform, aspect_ratio, make_on, credits, state) values (isolation_test.id('org_' || v_o), v_r, v_p, 'picture', 'x', '1:1', current_date, 7, 'failed');
+  end loop;
+end;
+$$;
+
 -- P07b (Carousel Studio) fixtures
 do $$
 declare
@@ -6724,6 +6738,163 @@ begin
   delete from public.strategies where id = v_s;
   perform isolation_test.record('plan', 'strategies', 'postgres', 'deleting a plan keeps the finished post', (select count(*) from public.content_items where id = v_item and plan_post_id is null) = 1
     and not exists (select 1 from public.plan_posts where strategy_id = v_s));
+end;
+$$;
+
+-- Plan runs: one click makes a plan's posts, step by step, and stops where it should --------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_s uuid; v_draft uuid; v_run uuid; v_k text; v_q text; res record; v_n int; v_t text; v_job uuid; v_kind text;
+  p uuid[]; v_day date := current_date; v_posts jsonb; v_row uuid; v_item uuid; v_bal int;
+  v_start text := 'select public.start_plan_run(%L, %L, %L, ''editorial-photo'', ''gpt-image-2.6-flare'', %L::jsonb)';
+begin
+  insert into isolation_test.ids values ('pr_owner', '71000000-0000-0000-0000-000000000001');
+  v_owner := isolation_test.id('pr_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'pr_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('pr_owner', $q$select public.create_organization('Org Run','iso-org-run')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-run';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+  insert into public.strategies (org_id, brand_id, status, scope, created_by, content_calendar) values (v_g, v_brand, 'approved', 'month', v_owner, jsonb_build_array(
+    jsonb_build_object('scheduled_date', v_day, 'platform', 'instagram', 'content_type', 'post', 'title', 'Picture'),
+    jsonb_build_object('scheduled_date', v_day + 1, 'platform', 'linkedin', 'content_type', 'carousel', 'title', 'Slides'),
+    jsonb_build_object('scheduled_date', v_day + 2, 'platform', 'youtube', 'content_type', 'video', 'title', 'Video'),
+    jsonb_build_object('scheduled_date', v_day + 3, 'platform', 'x', 'content_type', 'post', 'title', 'Fourth'),
+    jsonb_build_object('scheduled_date', v_day + 20, 'platform', 'x', 'content_type', 'post', 'title', 'Later'))) returning id into v_s;
+  select array_agg(id order by position) into p from public.plan_posts where strategy_id = v_s;
+  select jsonb_agg(jsonb_build_object('id', x.id, 'kind', (array['picture','carousel','video','picture','picture'])[x.position + 1], 'platform', x.platform, 'aspect_ratio', '4:5',
+    'make_on', greatest(v_day, x.scheduled_date - 7), 'credits', (array[7,1,1,7,7])[x.position + 1])) into v_posts from public.plan_posts x where x.strategy_id = v_s;
+
+  -- ---- who may start it, and what is refused --------------------------------------------------------------------------------
+  foreach v_k in array array['pr_owner','b_owner','anon'] loop
+    foreach v_q in array array[format(v_start, v_g, v_s, v_owner, v_posts), format('select public.set_plan_run(%L, %L, %L, false)', v_g, v_s, v_owner), 'select * from public.plan_run_next()',
+      format('insert into public.plan_runs (org_id, brand_id, strategy_id, style_id, model) values (%L, %L, %L, ''a'', ''b'')', v_g, v_brand, v_s)] loop
+      select * into res from isolation_test.try(v_k, v_q);
+      perform isolation_test.record('plan_run', 'server only', v_k, 'browsers cannot start, stop or move it', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || v_q));
+    end loop;
+  end loop;
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_g, v_brand, 'completed', 'day', '[{"title":"T","platform":"x"}]') returning id into v_draft;
+  select * into res from isolation_test.try('postgres', format(v_start, v_g, v_draft, v_owner, (select jsonb_agg(jsonb_build_object('id', id, 'kind', 'picture', 'platform', 'x', 'aspect_ratio', '1:1', 'make_on', v_day, 'credits', 7)) from public.plan_posts where strategy_id = v_draft)));
+  perform isolation_test.record('plan_run', 'start_plan_run', 'postgres', 'a plan nobody approved is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_start, isolation_test.id('org_b'), v_s, v_owner, v_posts));
+  perform isolation_test.record('plan_run', 'start_plan_run', 'postgres', 'another workspace''s plan is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_start, v_g, v_s, v_owner, v_posts || jsonb_build_array(jsonb_build_object('id', (select id from public.plan_posts where strategy_id = v_draft), 'kind', 'picture', 'platform', 'x', 'aspect_ratio', '1:1', 'make_on', v_day, 'credits', 7))));
+  perform isolation_test.record('plan_run', 'start_plan_run', 'postgres', 'a post of another plan is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_start, v_g, v_s, v_owner, '[]'));
+  perform isolation_test.record('plan_run', 'start_plan_run', 'postgres', 'nothing to make is said', res.state = 'P0001' and not exists (select 1 from public.plan_runs where org_id = v_g), coalesce(res.msg, 'ACCEPTED'));
+
+  -- ---- the first steps ------------------------------------------------------------------------------------------------------
+  v_run := public.start_plan_run(v_g, v_s, v_owner, 'editorial-photo', 'gpt-image-2.6-flare', v_posts);
+  select string_agg(kind, '|' order by kind) into v_t from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'three posts at a time, each with its first step', v_t = 'carousel.outline|carousel.outline|studio.brief', coalesce(v_t, '-'));
+  select count(*) into v_n from public.plan_run_next();
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'asking again while they run starts nothing', v_n = 0 and (select count(*) from public.jobs where org_id = v_g) = 3, 'returned=' || v_n);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'the work belongs to the planned posts', (select plan_post_id from public.studio_jobs where org_id = v_g) = p[1]
+    and (select count(*) from public.carousel_jobs where org_id = v_g and plan_post_id in (p[2], p[3])) = 2);
+  perform isolation_test.record('plan_run', 'plan_run_posts', 'pr_owner', 'positive control: a member sees how it is going', isolation_test.count_as('pr_owner', format('select count(*)::int from public.plan_run_posts where run_id = %L', v_run)) = 5);
+  perform isolation_test.record('plan_run', 'plan_run_posts', 'b_owner', 'a stranger sees nothing', isolation_test.count_as('b_owner', 'select count(*)::int from public.plan_run_posts where org_id = ' || quote_literal(v_g)) in (0, -1));
+
+  -- a queue that lost a job gets it again, once
+  update public.plan_run_posts set sent_at = now() - interval '11 minutes' where plan_post_id = p[1];
+  select count(*), min(kind) into v_n, v_t from public.plan_run_next();
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a job the queue lost is handed over again, not made twice', v_n = 1 and v_t = 'studio.brief' and (select count(*) from public.jobs where org_id = v_g) = 3
+    and not exists (select 1 from public.plan_run_next()));
+
+  -- ---- picture: words, picture, saved -----------------------------------------------------------------------------------------
+  update public.jobs set status = 'done' where id = (select job_id from public.plan_run_posts where plan_post_id = p[1]) returning id into v_job;
+  update public.studio_jobs set status = 'draft_ready', image_prompt = 'A picture of a thing', copy = '{"hook":"Hook","body":"Body"}' where org_id = v_g;
+  select string_agg(kind, '|') into v_t from public.plan_run_next(null, v_job);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'after the words comes the picture', v_t = 'studio.generate', coalesce(v_t, '-'));
+  select job_id into v_job from public.plan_run_posts where plan_post_id = p[1];
+  update public.jobs set status = 'done' where id = v_job;
+  update public.studio_jobs set status = 'done', outputs = jsonb_build_array(jsonb_build_object('path', 'org/' || v_g || '/a.jpg', 'thumb_path', 'org/' || v_g || '/at.jpg', 'width', 10, 'height', 10)) where org_id = v_g;
+  select string_agg(kind, '|') into v_t from public.plan_run_next(null, v_job);
+  select id into v_item from public.content_items where plan_post_id = p[1] and status = 'ready' and created_by = v_owner;
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'the finished picture is saved for review, and the next post begins', v_item is not null and (select state from public.plan_run_posts where plan_post_id = p[1]) = 'done' and v_t = 'studio.brief', coalesce(v_t, '-'));
+
+  -- ---- carousel and video: slides are drawn by the app -------------------------------------------------------------------------
+  update public.jobs j set status = 'done' from public.plan_run_posts q where q.job_id = j.id and q.plan_post_id in (p[2], p[3]);
+  update public.carousel_jobs set status = 'draft_ready', outline = '[{"type":"cover","headline":"Head"},{"type":"step"},{"type":"cta"}]' where org_id = v_g;
+  select string_agg(kind, '|' order by kind) into v_t from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'slides become a carousel, or an animated video without AI clips', v_t = 'carousel.render|video.motion' and not exists (select 1 from public.video_jobs where org_id = v_g and mode <> 'motion'), coalesce(v_t, '-'));
+  update public.jobs j set status = 'done' from public.plan_run_posts q where q.job_id = j.id and q.plan_post_id in (p[2], p[3]);
+  update public.carousel_jobs set status = 'done', outputs = jsonb_build_object('slides', jsonb_build_array(jsonb_build_object('idx', 0, 'png_path', 'org/' || v_g || '/s.png', 'thumb_path', 'org/' || v_g || '/st.jpg'))) where plan_post_id = p[2];
+  update public.video_jobs set status = 'done', outputs = jsonb_build_object('video_path', 'org/' || isolation_test.id('org_b') || '/v.mp4') where org_id = v_g;
+  perform public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'the carousel is saved', (select type from public.content_items where plan_post_id = p[2]) = 'carousel');
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a file outside the workspace is never saved, and only that post fails', not exists (select 1 from public.content_items where plan_post_id = p[3])
+    and (select state || error_message from public.plan_run_posts where plan_post_id = p[3]) like 'failed%outside%' and (select status from public.plan_runs where id = v_run) = 'running');
+
+  -- ---- trying again keeps what was finished ------------------------------------------------------------------------------------
+  update public.video_jobs set outputs = jsonb_build_object('video_path', 'org/' || v_g || '/v.mp4', 'thumb_path', 'org/' || v_g || '/vt.jpg') where org_id = v_g;
+  select count(*) into v_n from public.jobs where org_id = v_g;
+  perform public.start_plan_run(v_g, v_s, v_owner, 'editorial-photo', 'gpt-image-2.6-flare', (select jsonb_agg(x) from jsonb_array_elements(v_posts) x where (x->>'id')::uuid = p[3]));
+  perform public.plan_run_next(v_run); perform public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'start_plan_run', 'postgres', 'trying again saves the finished video instead of paying for a new one', (select type from public.content_items where plan_post_id = p[3]) = 'video' and (select count(*) from public.jobs where org_id = v_g) = v_n);
+
+  -- ---- stop, and carry on --------------------------------------------------------------------------------------------------------
+  perform public.set_plan_run(v_g, v_s, v_owner, false);
+  update public.jobs j set status = 'done' from public.plan_run_posts q where q.job_id = j.id and q.plan_post_id = p[4];
+  update public.studio_jobs set status = 'draft_ready', image_prompt = 'A picture of a thing' where plan_post_id = p[4];
+  select count(*) into v_n from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'set_plan_run', 'postgres', 'after a stop no new step is paid for, and the post waits', v_n = 0 and (select state from public.plan_run_posts where plan_post_id = p[4]) = 'waiting', 'returned=' || v_n);
+  perform isolation_test.record('plan_run', 'set_plan_run', 'postgres', 'another workspace cannot carry it on', public.set_plan_run(isolation_test.id('org_b'), v_s, v_owner, true) is null);
+  perform public.set_plan_run(v_g, v_s, v_owner, true);
+  select string_agg(kind, '|') into v_t from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'set_plan_run', 'postgres', 'carrying on starts from where it was', v_t = 'studio.generate', coalesce(v_t, '-'));
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a post three weeks away is not made yet', (select state from public.plan_run_posts where plan_post_id = p[5]) = 'waiting' and (select make_on from public.plan_run_posts where plan_post_id = p[5]) = v_day + 13);
+
+  -- ---- a failure is told, with its reason, and only once --------------------------------------------------------------------------
+  update public.jobs j set status = 'failed', error_code = 'PROVIDER_ERROR' from public.plan_run_posts q where q.job_id = j.id and q.plan_post_id = p[4];
+  update public.studio_jobs set status = 'failed', error_message = 'The service was down.' where plan_post_id = p[4];
+  select string_agg(kind, '|') into v_t from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a hiccup is tried once more by itself, from the step that failed', v_t = 'studio.generate' and (select tries from public.plan_run_posts where plan_post_id = p[4]) = 1
+    and (select count(*) from public.studio_jobs where plan_post_id = p[4]) = 1, coalesce(v_t, '-'));
+  update public.jobs j set status = 'failed', error_code = 'PROVIDER_ERROR' from public.plan_run_posts q where q.job_id = j.id and q.plan_post_id = p[4];
+  update public.studio_jobs set status = 'failed', error_message = 'The picture was refused.' where plan_post_id = p[4];
+  perform public.plan_run_next(v_run); perform public.plan_run_next(v_run);
+  select count(*), string_agg(title || ': ' || body, ' / ' order by title) into v_n, v_t from public.notifications where org_id = v_g and type = 'plan_posts_made';
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'the person is told once at each halt: what is ready, then what failed and why', v_n = 2 and v_t like '3 posts are ready%approves it.%A post could not be made%The picture was refused.%', v_n || ' ' || coalesce(v_t, '-'));
+
+  -- ---- credits, the pause switch and a replaced plan ---------------------------------------------------------------------------------
+  update public.plan_run_posts set make_on = v_day where plan_post_id = p[5];
+  update public.organizations set ai_paused = true where id = v_g;
+  select count(*) into v_n from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'while AI spending is paused nothing starts, and the run waits', v_n = 0 and (select status from public.plan_runs where id = v_run) = 'running');
+  update public.organizations set ai_paused = false where id = v_g;
+  select sum(amount) into v_bal from public.credit_ledger where org_id = v_g;
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'expire', -(v_bal - 6), 'iso-run');
+  select count(*) into v_n from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'with too few credits it stops before starting, and says so', v_n = 0 and (select status || stop_reason from public.plan_runs where id = v_run) like 'stopped%credits%'
+    and (select count(*) from public.notifications where org_id = v_g and type = 'plan_posts_made' and title like '%stopped%') = 1);
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'grant', 100, 'iso-run-2');
+  perform public.set_plan_run(v_g, v_s, v_owner, true);
+  update public.strategies set status = 'completed' where id = v_s;
+  select count(*) into v_n from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a plan that is no longer approved is not made further', v_n = 0 and (select stop_reason from public.plan_runs where id = v_run) like '%no longer%');
+  update public.strategies set status = 'approved' where id = v_s;
+  perform public.set_plan_run(v_g, v_s, v_owner, true);
+
+  -- ---- a post made by hand stands; one whose day passed costs nothing; then it is done -------------------------------------------------
+  select row_id into v_row from public.start_studio_job('studio.brief', v_g, v_brand, v_owner, jsonb_build_object('topic', 'T', 'platform', 'x', 'aspect_ratio', '1:1', 'style_id', 'editorial-photo', 'model', 'm', 'plan_post_id', p[5]));
+  select count(*) into v_n from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a post someone began by hand is left to them', v_n = 0 and not exists (select 1 from public.plan_run_posts where plan_post_id = p[5]));
+  delete from public.studio_jobs where id = v_row;
+  update public.plan_posts set scheduled_date = v_day - 1 where id = p[5];
+  perform public.start_plan_run(v_g, v_s, v_owner, 'editorial-photo', 'gpt-image-2.6-flare', (select jsonb_agg(x || jsonb_build_object('make_on', v_day)) from jsonb_array_elements(v_posts) x where (x->>'id')::uuid = p[5]));
+  select count(*) into v_n from public.plan_run_next(v_run);
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'a post whose day has passed is not paid for', v_n = 0 and (select error_message from public.plan_run_posts where plan_post_id = p[5]) like '%day passed%');
+  perform isolation_test.record('plan_run', 'plan_run_next', 'postgres', 'with nothing left it is done', (select status from public.plan_runs where id = v_run) = 'done', (select status from public.plan_runs where id = v_run));
+
+  -- ---- the buttons for saving still check who is asking -------------------------------------------------------------------------------
+  select id into v_row from public.carousel_jobs where plan_post_id = p[2];
+  select * into res from isolation_test.try('b_owner', format('select public.save_carousel_to_content(%L)', v_row));
+  perform isolation_test.record('plan_run', 'save_carousel_to_content', 'b_owner', 'another workspace''s carousel is refused', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('pr_owner', format('select public.save_carousel_to_content(%L)', v_row));
+  perform isolation_test.record('plan_run', 'save_carousel_to_content', 'pr_owner', 'saving again updates the same post', res.state is null and (select count(*) from public.content_items where carousel_job_id = v_row) = 1, coalesce(res.msg, ''));
+  select id into v_row from public.video_jobs where org_id = v_g;
+  select * into res from isolation_test.try('b_owner', format('select public.save_video_to_content(%L)', v_row));
+  perform isolation_test.record('plan_run', 'save_video_to_content', 'b_owner', 'another workspace''s video is refused', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
 end;
 $$;
 

@@ -89,7 +89,7 @@ export interface PlanProgress {
   id: string;
   planned: number;
   made: number;
-  /** Still worth making: not made, and the day has not passed. */
+  /** Still for someone to make: not made, not being made by the app, and the day has not passed. */
   left: number;
   /** The next of those, and where it opens. */
   next: { title: string; href: string } | null;
@@ -97,11 +97,11 @@ export interface PlanProgress {
   over: boolean;
 }
 
-/** How far a plan is. `work` is keyed by planned post. */
-export function planProgress(plan: { id: string; posts: readonly PlannedPost[] }, work: ReadonlyMap<string, PlanWork>, today: string, canOpen?: (screen: string) => boolean): PlanProgress {
+/** How far a plan is. `work` is keyed by planned post. `beingMade`: posts the app is making by itself, so nobody is asked to. */
+export function planProgress(plan: { id: string; posts: readonly PlannedPost[] }, work: ReadonlyMap<string, PlanWork>, today: string, canOpen?: (screen: string) => boolean, beingMade?: ReadonlySet<string>): PlanProgress {
   const passed = (p: PlannedPost) => Boolean(p.scheduled_date && p.scheduled_date < today);
   const seen = plan.posts.map((post) => ({ post, view: planPostView(post, work.get(post.id), today, canOpen) }));
-  const open = seen.filter(({ post, view }) => view.itemId === null && !passed(post));
+  const open = seen.filter(({ post, view }) => view.itemId === null && !passed(post) && !beingMade?.has(post.id));
   // The earliest day first; posts for any day come last. Otherwise the order of the plan.
   const next = [...open].sort((a, b) => (a.post.scheduled_date ?? "9").localeCompare(b.post.scheduled_date ?? "9"))[0];
   return {

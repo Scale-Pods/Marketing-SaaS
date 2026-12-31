@@ -15,7 +15,9 @@ const walk: [Partial<JourneyFacts>, string, string][] = [
   [{ hasBusinessProfile: true, reports: 1 }, "trends", "/trends"],
   [{ hasBusinessProfile: true, reports: 1, trends: 4 }, "strategy", "/strategy"],
   [{ hasBusinessProfile: true, reports: 1, trends: 4, planToApprove: "p1" }, "strategy", "/strategy/p1"],
-  [planned, "create", "/studio?planned=a1"],
+  [planned, "create", "/strategy/p1"],
+  [{ ...planned, making: "posts" }, "create", "/strategy/p1"],
+  [{ ...planned, plan: { ...plan, left: 1 } }, "create", "/studio?planned=a1"],
   [{ ...planned, posts: 1, toDecide: 1 }, "review", "/review"],
   [{ ...planned, posts: 1, approved: 1, ready: 1 }, "publish", "/settings/channels"],
   [{ ...planned, posts: 1, approved: 1, ready: 1, channels: 1 }, "publish", "/publishing"],
@@ -44,6 +46,11 @@ assert.equal(step({ ...planned, plan: { ...plan, over: true }, planToApprove: "p
 assert.match(step({ ...planned, plan: null, planWaiting: "p1" })!.text, /another owner or admin/);
 assert.equal(step({ ...planned, plan: { ...plan, over: true }, planWaiting: "p2" })?.href, "/strategy/p2");
 assert.equal(step({ ...planned, planWaiting: "p2" })?.step, "create", "a running plan goes on");
+// one click makes them all, for someone who may spend credits; the others go post by post
+assert.equal(step(planned)?.label, "Make the posts");
+assert.equal(step(planned, "editor", [{ feature: "studio", level: "edit" }, { feature: "strategy", level: "full" }])?.href, "/studio?planned=a1");
+assert.match(step({ ...planned, making: "posts", plan: { ...plan, left: 0, next: null } })!.title, /being made/);
+assert.equal(step({ ...planned, making: "posts", toDecide: 1 })?.step, "review", "a finished post does not wait for the others");
 // work already running is not asked for twice
 assert.equal(step({ hasBusinessProfile: true, making: "intelligence" })?.label, "See how it is going");
 assert.equal(step({ hasBusinessProfile: true, reports: 1, making: "trends" })?.href, "/trends");

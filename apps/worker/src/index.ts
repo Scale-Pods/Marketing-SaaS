@@ -58,6 +58,7 @@ import { emailSenderFromEnv } from "./notify/email";
 import { supabaseEmailStore, sweepEmails } from "./notify/send";
 import { join } from "node:path";
 import { BrowserPool } from "./render/browser";
+import { planRunner } from "./plan-run";
 import { carouselRenderer } from "./render/carousel";
 import { supabaseCarouselStore } from "./render/store";
 import { carouselOutlineHandler, carouselRenderHandler } from "./render/handlers";
@@ -152,6 +153,18 @@ async function main() {
   const mediaTools = toolsFromEnv(process.env);
   const videoDeps = buildVideoDeps(db, process.env, mediaTools);
   const media = { store: videos, objects, pool: browsers, tools: mediaTools, fontsDir, video: videoDeps, log };
+  // Making a plan's posts by itself: after each finished step, and once a minute, the database says what comes next.
+  const planRuns = planRunner({
+    next: async (a) => {
+      const { data, error } = await db.rpc("plan_run_next", { p_run: null, p_job: a.jobId ?? null });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as { kind: string; job_id: string }[];
+    },
+    send: async (queue, jobId) => {
+      if (!(await boss.send(queue, { jobId }, { ...QUEUE_RETRY }))) throw new Error("not queued");
+    },
+    log,
+  });
   const studioChain = supabaseStudioChain(db, async (queue, jobId) => {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");
@@ -254,7 +267,7 @@ async function main() {
         }
         inFlight++;
         try {
-          await runJob(
+          const outcome = await runJob(
             {
               store,
               log,
@@ -266,6 +279,7 @@ async function main() {
             { jobId: parsed.data.jobId, gated: GATED_QUEUES.has(name), attempt: { isLast: j.retryCount >= QUEUE_RETRY.retryLimit } },
             handler,
           );
+          if (outcome === "done" || outcome === "failed") await planRuns.after(name, parsed.data.jobId);
         } finally {
           inFlight--;
         }
@@ -292,6 +306,7 @@ async function main() {
     const posts = await db.rpc("rescue_stuck_posts", { p_minutes: RESCUE_AFTER_MINUTES });
     if (posts.error) throw new Error(`post rescue failed: ${posts.error.message}`);
     if (typeof posts.data === "number" && posts.data > 0) log.warn("rescued stuck posts", { count: posts.data });
+    await planRuns.tick();
   });
   await boss.schedule(QUEUE_NAMES.SYSTEM_RESCUE, "* * * * *");
 

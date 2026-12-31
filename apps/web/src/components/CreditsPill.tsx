@@ -5,6 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Coins } from "lucide-react";
 
+/** Sent by a screen that saw credits being spent while it stayed open. */
+export const CREDITS_CHANGED = "credits-changed";
+
 /** Shows the workspace's credit balance, read from /api/credits (the server decides what the number is). */
 export function CreditsPill() {
   // the top bar stays while screens change, so the balance is read again on each one
@@ -13,16 +16,20 @@ export function CreditsPill() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/credits")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { data?: { balance?: number } } | null) => {
-        if (!cancelled && typeof j?.data?.balance === "number") setBalance(j.data.balance);
-      })
-      .catch(() => {
-        // The pill is informational. If it cannot load it stays blank rather than showing a wrong number.
-      });
+    const read = () =>
+      fetch("/api/credits")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { data?: { balance?: number } } | null) => {
+          if (!cancelled && typeof j?.data?.balance === "number") setBalance(j.data.balance);
+        })
+        .catch(() => {
+          // The pill is informational. If it cannot load it stays blank rather than showing a wrong number.
+        });
+    void read();
+    window.addEventListener(CREDITS_CHANGED, read);
     return () => {
       cancelled = true;
+      window.removeEventListener(CREDITS_CHANGED, read);
     };
   }, [pathname]);
 

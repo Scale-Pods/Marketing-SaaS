@@ -48,6 +48,8 @@ const outline: CarouselSlide[] = [
   const html = slideHtml(outline[2]!, t, { width: 1080, height: 1350, index: 2, total: 3 });
   assert.ok(!html.includes("<script>alert(1)"), "customer text cannot become markup");
   assert.ok(html.includes(esc("<script>alert(1)</script>")));
+  const cover = { width: 1080, height: 1350, index: 0, total: 3 };
+  assert.ok(slideHtml(outline[0]!, t, cover).includes(">Swipe ") && !slideHtml(outline[0]!, t, { ...cover, joined: true }).includes(">Swipe "), "a video does not ask to swipe");
   assert.ok(!/https?:\/\//.test(html.replace(/data:[^"')]+/g, "")), "no external address anywhere in a slide");
 }
 

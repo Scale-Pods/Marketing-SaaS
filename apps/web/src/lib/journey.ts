@@ -3,6 +3,7 @@ import { cache } from "react";
 import { approveBlocker, canOpenScreen, createLogger, planProgress, type JourneyFacts } from "@growth-os/shared";
 import type { CalendarItem } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
+import { beingMade, loadPlanRun } from "@/lib/plan-run";
 import { loadPlanWork } from "@/lib/plan-work";
 
 /**
@@ -72,12 +73,14 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
   const calendar = plan?.content_calendar ?? [];
   const waitingPlan = latest?.status === "completed" && (!plan || latest.created_at > plan.created_at) ? latest.id : null;
 
-  const [work, decide, mine] = await Promise.all([
+  const [work, decide, mine, planRun] = await Promise.all([
     loadPlanWork(calendar.map((p) => p.id).join()),
     sortWaiting(supabase, org.id, user.id, review, inReview),
     waitingPlan ? supabase.rpc("can_approve_strategy", { p_strategy: waitingPlan }).then(must) : null,
+    plan ? loadPlanRun(plan.id) : null,
   ]);
 
+  const made = beingMade(planRun);
   return {
     hasBusinessProfile: Boolean(profile?.count),
     reports: reports?.count ?? 0,
@@ -88,10 +91,12 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
         ? "trends"
         : latest?.status === "processing"
           ? "strategy"
-          : null,
+          : made.now
+            ? "posts"
+            : null,
     planToApprove: mine?.data === true ? waitingPlan : null,
     planWaiting: mine?.data === true ? null : waitingPlan,
-    plan: plan ? planProgress({ id: plan.id, posts: calendar }, work, new Date().toISOString().slice(0, 10), (screen) => canOpenScreen(screen, role, features)) : null,
+    plan: plan ? planProgress({ id: plan.id, posts: calendar }, work, new Date().toISOString().slice(0, 10), (screen) => canOpenScreen(screen, role, features), made.ids) : null,
     posts: all?.count ?? 0,
     toDecide: decide.length,
     toSend: inReview.filter((i) => i.status === "ready" && !decide.includes(i)).length,

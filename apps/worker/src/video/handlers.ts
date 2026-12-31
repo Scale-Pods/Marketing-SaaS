@@ -288,6 +288,7 @@ export function videoMotionHandler(d: MediaDeps & { renderer: CarouselRenderer }
         theme,
         size,
         exports: ["png", "mp4"],
+        joined: true,
         onProgress: async (done, total, stage) => {
           await d.store.progress(v.id, job.org_id, { done, total, stage });
           await heartbeat({ done, total, stage });

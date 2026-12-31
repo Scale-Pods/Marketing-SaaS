@@ -14,6 +14,8 @@ import { NextUp } from "@/components/journey/NextUp";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { approveStrategyAction, regenerateStrategySectionAction } from "@/app/research/actions";
+import type { PlanRunOffer } from "@/lib/plan-run";
+import { MakePosts, type PlanRunView } from "./MakePosts";
 import { PlanPosts, type PlanPostCard } from "./PlanPosts";
 import { PlatformCards, SectionContent } from "./SectionContent";
 import { StrategyDocument } from "./StrategyDocument";
@@ -34,6 +36,10 @@ interface Props {
   /** Whether this person may approve it; where two people are asked for, the maker may not. */
   canApprove: boolean;
   canSchedule: boolean;
+  /** What one click would make now. Null when this person may not, or the plan is not at that point. */
+  offer: PlanRunOffer | null;
+  /** The posts being made by themselves, once that was started. */
+  run: PlanRunView | null;
   /** The brand's content pillars and the share each should get. */
   pillars: { name: string; target: number }[];
   /** What the published posts of this plan have reached. Null when there is nothing to show yet. */
@@ -47,7 +53,7 @@ const VIEWS = [
   { key: "document", label: "Document" },
 ] as const;
 
-export function StrategyDetail({ strategy, posts, today, progress, credits, guided, canApprove, canSchedule, pillars, results, brandName }: Props) {
+export function StrategyDetail({ strategy, posts, today, progress, credits, guided, canApprove, canSchedule, offer, run, pillars, results, brandName }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -112,7 +118,7 @@ export function StrategyDetail({ strategy, posts, today, progress, credits, guid
         <div className="flex flex-wrap gap-2">
           {strategy.status === "completed" && !canApprove && <p className="text-xs text-muted-foreground">Waiting for another owner or admin to approve it.</p>}
           {strategy.status === "completed" && canApprove && (
-            <Button onClick={approve} loading={isPending} className="min-h-[40px]">
+            <Button variant={offer?.picks.length ? "ghost" : "primary"} onClick={approve} loading={isPending} className="min-h-[40px]">
               <CheckCircle2 className="mr-1.5 h-4 w-4" /> Approve
             </Button>
           )}
@@ -149,7 +155,9 @@ export function StrategyDetail({ strategy, posts, today, progress, credits, guid
         </div>
       )}
 
-      {strategy.status === "approved" && progress.planned > 0 && !guided && (
+      {(offer || run) && ready && <MakePosts strategyId={strategy.id} approved={strategy.status === "approved"} offer={offer} run={run} today={today} />}
+
+      {strategy.status === "approved" && progress.planned > 0 && !guided && !offer?.picks.length && !(run && (run.status !== "done" || run.posts.some((p) => p.state === "failed"))) && (
         progress.next ? (
           <NextUp
             title={progress.made ? `${progress.made} of ${progress.planned} posts made` : "Plan approved. Next: make the posts"}

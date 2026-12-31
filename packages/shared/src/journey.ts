@@ -25,7 +25,7 @@ export interface JourneyFacts {
   /** Trends found so far. */
   trends: number;
   /** What is being made right now, if anything. */
-  making: "intelligence" | "trends" | "strategy" | null;
+  making: "intelligence" | "trends" | "strategy" | "posts" | null;
   /** The newest finished plan nobody has approved, when it is newer than the approved one. */
   planToApprove: string | null;
   /** The same, when someone else has to approve it because this person made it. */
@@ -60,7 +60,8 @@ export interface NextStep {
 }
 
 const RANK: Record<string, number> = { none: 0, view: 1, edit: 2, full: 3 };
-const mayUse = (feature: string, level: "edit" | "full", role: string, features: ScreenFeatures): boolean =>
+/** Whether this person may use a part of the app at this level. The server checks again wherever it matters. */
+export const mayUse = (feature: string, level: "edit" | "full", role: string, features: ScreenFeatures): boolean =>
   role === "owner" || role === "admin" || (role !== "viewer" && (RANK[features.find((f) => f.feature === feature)?.level ?? "view"] ?? 0) >= RANK[level]!);
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -109,6 +110,10 @@ export function nextStep(f: JourneyFacts, role: string, features: ScreenFeatures
       : { step: "strategy", title: "Turn your trends into a plan", text: "Pick the trends you like and get posts with dates for every channel.", label: "Create a strategy", href: "/strategy" };
   }
 
+  if (f.making === "posts" && may("studio")) return { step: "create", title: "Your posts are being made", text: "You can leave the page. You are told when they are ready to check.", label: "See how it is going", href: `/strategy/${f.plan.id}` };
+  if (f.plan.next && f.plan.left > 1 && may("studio", "full") && may("strategy")) {
+    return { step: "create", title: `${f.plan.left} planned posts still to make`, text: "Make them all with one click, or one at a time.", label: "Make the posts", href: `/strategy/${f.plan.id}` };
+  }
   if (f.plan.next && may("studio")) {
     return { step: "create", title: `${count(f.plan.left, "planned post", "planned posts")} still to make`, text: `Next in your plan: ${f.plan.next.title}`, label: f.plan.made ? "Make the next post" : "Make the first post", href: f.plan.next.href };
   }

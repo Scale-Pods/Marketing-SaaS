@@ -48,6 +48,8 @@ assert.equal(at(today, [["today", saved("ready")]]).next?.title, "Later");
 assert.equal(at(today, [["today", saved("ready")]]).made, 1);
 assert.equal(at(today, [["today", begun]]).next?.href, "/video-studio?job=v1", "a post already begun is carried on, not made twice");
 assert.equal(at(today, [["today", begun]]).made, 0);
+const auto = planProgress({ id: "p", posts }, new Map([["today", begun]]), today, undefined, new Set(["today", "any"]));
+assert.deepEqual([auto.left, auto.next?.title], [1, "Later"], "what the app is making is not asked of anyone");
 assert.equal(at("2027-02-01").over, false, "a post for any day keeps a plan open");
 const dated = planProgress({ id: "p", posts: posts.filter((p) => p.scheduled_date) }, new Map(), "2027-02-01");
 assert.ok(dated.over && dated.left === 0 && dated.next === null);

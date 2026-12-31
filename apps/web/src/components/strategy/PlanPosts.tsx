@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Film, Image as ImageIcon, Layers, LayoutGrid, List } from "lucide-react";
 import { clsx } from "clsx";
-import { BUYER_STAGES, PLAN_FORMATS, PLAN_POST_LABEL, planFormat, studioFor, type PlanPostState, type PlanPostView } from "@growth-os/shared";
+import { BUYER_STAGES, PLAN_FORMATS, PLAN_POST_LABEL, planFormat, planRunLabel, studioFor, type PlanPostState, type PlanPostView } from "@growth-os/shared";
 import type { CalendarItem } from "@growth-os/db";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
@@ -14,6 +14,8 @@ import { planDay } from "@/lib/plan-day";
 export interface PlanPostCard extends CalendarItem {
   view: PlanPostView;
   thumb: string | null;
+  /** How it stands while the app makes it by itself, or why it could not. */
+  auto: ReturnType<typeof planRunLabel>;
 }
 
 const TONE: Record<PlanPostState, BadgeTone> = { to_make: "grey", missed: "grey", started: "blue", ready: "blue", sent_back: "orange", in_review: "orange", approved: "green", scheduled: "green", published: "green" };
@@ -52,13 +54,18 @@ function PostCard({ post, today, canSchedule }: { post: PlanPostCard; today: str
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="whitespace-nowrap">{post.scheduled_date ? planDay(post.scheduled_date) : "Any day"}</span>
-          <Badge tone={TONE[state]}>{PLAN_POST_LABEL[state]}</Badge>
+          <Badge tone={post.auto ? (post.auto.busy ? "blue" : "orange") : TONE[state]}>{post.auto?.label ?? PLAN_POST_LABEL[state]}</Badge>
         </div>
         {/* The link covers the whole card; the schedule link sits above it. */}
-        <Link href={href} className="text-sm font-semibold text-foreground after:absolute after:inset-0 focus-visible:outline-none">
-          {post.title}
-        </Link>
-        {post.hook && <p className="line-clamp-2 text-xs text-muted-foreground">{post.hook}</p>}
+        {post.auto?.busy ? (
+          // The app is on it: opening a studio now would make it twice.
+          <span className="text-sm font-semibold text-foreground">{post.title}</span>
+        ) : (
+          <Link href={href} className="text-sm font-semibold text-foreground after:absolute after:inset-0 focus-visible:outline-none">
+            {post.title}
+          </Link>
+        )}
+        {post.auto?.note ? <p className="text-xs text-muted-foreground">{post.auto.note}</p> : post.hook && <p className="line-clamp-2 text-xs text-muted-foreground">{post.hook}</p>}
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <PlatformBadge platform={post.platform.toLowerCase()} />
           <span className="text-muted-foreground">
@@ -68,6 +75,8 @@ function PostCard({ post, today, canSchedule }: { post: PlanPostCard; today: str
             <Link href={`/publishing/new?item=${itemId}`} className="relative z-[1] ml-auto font-semibold text-primary hover:underline">
               {dayLeft ? `Schedule for ${planDay(post.scheduled_date!)}` : "Schedule or post"}
             </Link>
+          ) : post.auto?.busy ? (
+            post.auto.day && <span className="ml-auto text-muted-foreground">Made on {planDay(post.auto.day)}</span>
           ) : (
             <span aria-hidden className="ml-auto font-semibold text-primary">{ACTION[state]}</span>
           )}
@@ -132,7 +141,7 @@ export function PlanPosts({ posts, today, canSchedule }: { posts: PlanPostCard[]
                         className={clsx("mb-1 block rounded-md px-1.5 py-1 text-[11px] text-foreground", p.view.itemId ? "bg-primary/25 hover:bg-primary/40" : "border border-dashed border-border hover:bg-fill-secondary")}
                       >
                         <span className="block truncate">{p.title}</span>
-                        <span className="block truncate text-[10px] text-muted-foreground">{PLAN_POST_LABEL[p.view.state]}</span>
+                        <span className="block truncate text-[10px] text-muted-foreground">{p.auto?.label ?? PLAN_POST_LABEL[p.view.state]}</span>
                       </Link>
                     ))}
                   </div>

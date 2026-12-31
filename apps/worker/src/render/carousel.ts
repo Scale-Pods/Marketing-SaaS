@@ -18,6 +18,8 @@ export interface CarouselRenderer {
     theme: CarouselTheme;
     size: { width: number; height: number };
     exports: CarouselExport[];
+    /** The slides become one video, so nothing on them asks to swipe. */
+    joined?: boolean;
     onProgress?: (done: number, total: number, stage: string) => Promise<void>;
   }): Promise<RenderedCarousel>;
 }
@@ -41,7 +43,7 @@ function ffmpeg(bin: string, args: string[]): Promise<void> {
 export function carouselRenderer(pool: BrowserPool, opts: { ffmpegBin?: string } = {}): CarouselRenderer {
   const ffmpegBin = opts.ffmpegBin ?? "ffmpeg";
   return {
-    async render({ outline, theme, size, exports, onProgress }) {
+    async render({ outline, theme, size, exports, joined, onProgress }) {
       const wantMp4 = exports.includes("mp4");
       const out: RenderedCarousel = { slides: [] };
       const work = wantMp4 ? await mkdtemp(join(tmpdir(), "carousel-")) : null;
@@ -49,7 +51,7 @@ export function carouselRenderer(pool: BrowserPool, opts: { ffmpegBin?: string }
         for (const [index, slide] of outline.entries()) {
           const page = await pool.page(size.width, size.height);
           try {
-            await page.setContent(slideHtml(slide, theme, { ...size, index, total: outline.length }), { waitUntil: "load", timeout: 30_000 });
+            await page.setContent(slideHtml(slide, theme, { ...size, index, total: outline.length, joined }), { waitUntil: "load", timeout: 30_000 });
             await page.evaluate(() => document.fonts.ready.then(() => true));
 
             const seek = (s: number) => page.evaluate((t) => (window as unknown as { __seek: (x: number) => void }).__seek(t), s);

@@ -44,6 +44,11 @@ const NOTIFICATION_TYPES: {
     description: "When someone comments on a post you sent for review, or a task you are on.",
   },
   {
+    type: "plan_posts_made",
+    label: "Planned posts ready",
+    description: "When the posts you had made from a plan are ready to check, or making them stopped.",
+  },
+  {
     type: "ticket_assigned",
     label: "Task for you",
     description: "When someone gives you a task on the team board.",

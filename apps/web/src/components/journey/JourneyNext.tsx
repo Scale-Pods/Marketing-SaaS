@@ -5,13 +5,17 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import type { NextStep } from "@growth-os/shared";
 
+/** A studio that is open on a post: making it is the step, so a button would only lead away. */
+const making = (path: string, query: URLSearchParams) => ["/studio", "/carousel-studio", "/video-studio"].includes(path) && (query.has("planned") || query.has("job"));
+
 /** The words and the button of the next step. On the page the step leads to, only the words: a button there would do nothing. */
 export function JourneyNext({ next }: { next: NextStep | null }) {
   const path = usePathname();
-  const query = useSearchParams().toString();
+  const search = useSearchParams();
+  const query = search.toString();
   // Writing or scheduling a post is part of Publishing: a button there would lead away from it.
   const at = path === "/publishing/new" ? "/publishing" : path;
-  const here = next !== null && next.href === (next.href.includes("?") ? `${path}?${query}` : at);
+  const here = next !== null && ((next.step === "create" && making(path, search)) || next.href === (next.href.includes("?") ? `${path}?${query}` : at));
   return (
     <div className="mt-3 flex min-h-[36px] flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <p className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">

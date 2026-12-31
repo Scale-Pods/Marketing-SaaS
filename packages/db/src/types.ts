@@ -589,6 +589,43 @@ export type Strategy = {
 };
 
 /** One planned post. How far it is comes from the posts made for it (packages/shared/src/plan.ts). */
+/** Making a plan's posts with one click: one row per plan. Written by the server only. */
+export type PlanRun = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  strategy_id: string;
+  status: "running" | "stopped" | "done";
+  style_id: string;
+  model: string;
+  /** Why it stopped by itself. Null when a person stopped it. */
+  stop_reason: string | null;
+  told_at: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type PlanRunPostRow = {
+  id: string;
+  org_id: string;
+  run_id: string;
+  plan_post_id: string;
+  kind: "picture" | "carousel" | "video";
+  platform: StudioPlatform;
+  aspect_ratio: StudioAspectRatio;
+  make_on: string;
+  credits: number;
+  state: "waiting" | "making" | "done" | "failed";
+  error_message: string | null;
+  studio_job_id: string | null;
+  carousel_job_id: string | null;
+  video_job_id: string | null;
+  job_id: string | null;
+  sent_at: string | null;
+  tries: number;
+  finished_at: string | null;
+  created_at: string;
+};
 export type PlanPost = {
   id: string;
   org_id: string;
@@ -1922,6 +1959,9 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      /** Written by the server only. */
+      plan_runs: { Row: PlanRun; Insert: never; Update: never; Relationships: [] };
+      plan_run_posts: { Row: PlanRunPostRow; Insert: never; Update: never; Relationships: [] };
       strategy_signals: {
         Row: { id: string; org_id: string; strategy_id: string; signal_id: string; created_at: string };
         Insert: { org_id: string; strategy_id: string; signal_id: string };
@@ -2120,6 +2160,9 @@ export type Database = {
         Returns: { job_id: string; row_id: string }[];
       };
       approve_strategy: { Args: { p_strategy: string }; Returns: undefined };
+      start_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_style: string; p_model: string; p_posts: Json }; Returns: string };
+      set_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_running: boolean }; Returns: string | null };
+      plan_run_next: { Args: { p_run?: string; p_job?: string }; Returns: { kind: string; job_id: string }[] };
       can_approve_strategy: { Args: { p_strategy: string }; Returns: boolean };
       start_studio_job: {
         Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };

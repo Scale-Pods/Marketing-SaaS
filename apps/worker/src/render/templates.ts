@@ -32,6 +32,8 @@ interface Frame {
   height: number;
   index: number;
   total: number;
+  /** Part of one video: nobody can swipe it. */
+  joined?: boolean;
 }
 
 function css(t: CarouselTheme, f: Frame): string {
@@ -73,7 +75,7 @@ function top(t: CarouselTheme, f: Frame): string {
 }
 
 function foot(t: CarouselTheme, f: Frame, swipe: boolean): string {
-  const right = swipe && f.index < f.total - 1 ? `<div class="swipe">Swipe <i></i></div>` : "";
+  const right = swipe && !f.joined && f.index < f.total - 1 ? `<div class="swipe">Swipe <i></i></div>` : "";
   return `<div class="foot a-fade"><div>${esc(t.handle ?? "")}</div>${right}</div>`;
 }
 
