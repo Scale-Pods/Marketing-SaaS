@@ -2,6 +2,7 @@ import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
+import { loadPlanPlaces } from "@/lib/plan-places";
 import { ReviewView } from "@/components/review/ReviewView";
 import type { ReviewAttachment, ReviewCommentItem, ReviewContentItem } from "@/components/review/types";
 import type { ContentActivity, ContentAttachment, ContentComment, ContentItem, ContentItemMedia, ContentMediaHistory } from "@growth-os/db";
@@ -145,6 +146,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   // Activity is oldest first, so the last note wins.
   const sentBackNotes = new Map<string, string>();
   for (const a of activity) if (a.kind === "sent_back" && a.note) sentBackNotes.set(a.content_item_id, a.note);
+  const places = await loadPlanPlaces(rawItems.map((i) => i.plan_post_id));
   const items: ReviewContentItem[] = rawItems.map((item) => ({
     ...item,
     media: mediaByItem.get(item.id) ?? [],
@@ -153,6 +155,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     reviewerName: (item.reviewer_id && names.get(item.reviewer_id)) || null,
     sentByName: (item.submitted_by && names.get(item.submitted_by)) || null,
     approvalStep: steps.get(item.id) ?? null,
+    plan: (item.plan_post_id && places.get(item.plan_post_id)) || null,
   }));
 
   const attachmentsByItem: Record<string, ReviewAttachment[]> = {};

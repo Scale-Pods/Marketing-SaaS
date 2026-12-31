@@ -3,30 +3,33 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowLeft, CheckCircle2, RefreshCw, Sparkles, Wand2 } from "lucide-react";
-import { ESTIMATED_CREDITS, plannedPostHref, studioFor, type PlanProgress } from "@growth-os/shared";
+import { AlertCircle, ArrowLeft, CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
+import { ESTIMATED_CREDITS, type PlanProgress } from "@growth-os/shared";
 import type { Strategy, StrategySectionKey } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Modal } from "@/components/ui/Modal";
-import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
 import { NextUp } from "@/components/journey/NextUp";
-import { useCan } from "@/components/Permissions";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { approveStrategyAction, regenerateStrategySectionAction } from "@/app/research/actions";
-import { CalendarPanel } from "./CalendarPanel";
+import { PlanPosts, type PlanPostCard } from "./PlanPosts";
 import { PlatformCards, SectionContent } from "./SectionContent";
 import { STATUS_META, TABS, localCalendarDate, type TabKey } from "./strategy-meta";
 
 interface Props {
   strategy: Strategy;
-  /** How many of its posts are made, for the plan in use. */
-  progress: PlanProgress | null;
+  /** Its posts, each with where it stands. */
+  posts: PlanPostCard[];
+  /** YYYY-MM-DD. */
+  today: string;
+  progress: PlanProgress;
   /** The bar at the top already leads to the next post of this plan, so it is not offered twice. */
   guided: boolean;
+  /** Whether this person may approve it; where two people are asked for, the maker may not. */
+  canApprove: boolean;
+  canSchedule: boolean;
   /** The brand's content pillars and the share each should get. */
   pillars: { name: string; target: number }[];
 }
@@ -66,13 +69,11 @@ function PillarBalance({ strategy, pillars }: Pick<Props, "strategy" | "pillars"
   );
 }
 
-export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
+export function StrategyDetail({ strategy, posts, today, progress, guided, canApprove, canSchedule, pillars }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [tab, setTab] = useState<TabKey>("campaign_planning");
-  const [openItem, setOpenItem] = useState<number | null>(null);
-  const [picking, setPicking] = useState(false);
   const [regen, setRegen] = useState<{ jobId: string; label: string } | null>(null);
 
   const jobId = regen?.jobId ?? (strategy.status === "processing" ? strategy.job_id : null);
@@ -86,9 +87,7 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
   }, [jobId, finished, router]);
 
   const ready = strategy.status === "completed" || strategy.status === "approved";
-  const items = strategy.content_calendar ?? [];
   const busy = isPending || Boolean(regen && !finished);
-  const current = openItem === null ? null : (items[openItem] ?? null);
 
   function regenerate(section: StrategySectionKey | "content_calendar", label: string) {
     startTransition(async () => {
@@ -113,10 +112,6 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
     });
   }
 
-  const carousel = useCan("carousel_studio");
-  const video = useCan("video_studio");
-  const canOpen = (screen: string) => (screen === "carousel_studio" ? carousel : screen === "video_studio" ? video : { allowed: true }).allowed;
-  const createPost = (index: number) => router.push(plannedPostHref(strategy.id, index, items[index]?.content_type, canOpen));
   const regenButton = (section: StrategySectionKey | "content_calendar", label: string) => (
     <Button variant="ghost" onClick={() => regenerate(section, label)} disabled={busy} className="min-h-[36px]">
       <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Regenerate ({ESTIMATED_CREDITS["strategy.regenerate_section"]} credits)
@@ -131,12 +126,8 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
           <ArrowLeft className="h-3.5 w-3.5" /> All strategies
         </Link>
         <div className="flex flex-wrap gap-2">
-          {ready && items.length > 0 && (
-            <Button variant="ghost" onClick={() => (items.length === 1 ? createPost(0) : setPicking(true))} className="min-h-[40px]">
-              <Wand2 className="mr-1.5 h-4 w-4" /> Create post
-            </Button>
-          )}
-          {strategy.status === "completed" && (
+          {strategy.status === "completed" && !canApprove && <p className="text-xs text-muted-foreground">Waiting for another owner or admin to approve it.</p>}
+          {strategy.status === "completed" && canApprove && (
             <Button onClick={approve} loading={isPending} className="min-h-[40px]">
               <CheckCircle2 className="mr-1.5 h-4 w-4" /> Approve
             </Button>
@@ -148,7 +139,7 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={STATUS_META[strategy.status].tone}>{STATUS_META[strategy.status].label}</Badge>
           <Badge tone="blue">{strategy.scope}</Badge>
-          {progress && progress.planned > 0 && (
+          {progress.planned > 0 && (
             <Badge tone="grey">
               {progress.made} of {progress.planned} posts made
             </Badge>
@@ -173,7 +164,7 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
         </div>
       )}
 
-      {strategy.status === "approved" && progress && progress.planned > 0 && !guided && (
+      {strategy.status === "approved" && progress.planned > 0 && !guided && (
         progress.next ? (
           <NextUp
             title={progress.made ? `${progress.made} of ${progress.planned} posts made` : "Plan approved. Next: make the posts"}
@@ -190,6 +181,17 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
 
       {ready && (
         <>
+          <Card className="space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-foreground">Posts in this plan</h3>
+                <p className="text-xs text-muted-foreground">Regenerating replaces only the posts nobody has started.</p>
+              </div>
+              {regenButton("content_calendar", "the planned posts")}
+            </div>
+            <PlanPosts posts={posts} today={today} canSchedule={canSchedule} />
+          </Card>
+
           <PillarBalance strategy={strategy} pillars={pillars} />
 
           <Card className="space-y-3 p-5">
@@ -224,48 +226,10 @@ export function StrategyDetail({ strategy, progress, guided, pillars }: Props) {
               <h3 className="font-semibold text-foreground">{activeTab.label}</h3>
               {regenButton(tab, activeTab.label.toLowerCase())}
             </div>
-            {tab === "content_calendar" ? <CalendarPanel items={items} onSelect={setOpenItem} /> : <SectionContent section={tab} value={strategy.sections?.[tab]} />}
+            <SectionContent section={tab} value={strategy.sections?.[tab]} />
           </Card>
         </>
       )}
-
-      <Modal open={current !== null} onClose={() => setOpenItem(null)} title={current?.title ?? ""} size="md">
-        {current && openItem !== null && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <PlatformBadge platform={current.platform.toLowerCase()} />
-              <Badge tone="grey">{current.content_type}</Badge>
-              {current.scheduled_date && <span className="text-xs text-muted-foreground">{current.scheduled_date}</span>}
-            </div>
-            {current.pillar && <p className="text-sm text-muted-foreground">Pillar: {current.pillar}</p>}
-            {current.hook && <p className="text-sm text-foreground">{current.hook}</p>}
-            <div className="flex justify-end">
-              <Button onClick={() => createPost(openItem)}>
-                <Wand2 className="mr-1.5 h-4 w-4" /> Create post
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      <Modal open={picking} onClose={() => setPicking(false)} title="Create post" size="lg">
-        <p className="mb-3 text-xs text-muted-foreground">Pick a planned post. It opens, filled in, in the studio that makes it.</p>
-        <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
-          {items.map((it, i) => (
-            <button key={i} type="button" onClick={() => createPost(i)} className="panel flex w-full items-center gap-3 !p-3 text-left hover:opacity-90">
-              <PlatformBadge platform={it.platform.toLowerCase()} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-foreground">{it.title}</span>
-                {it.hook && <span className="block truncate text-xs text-muted-foreground">{it.hook}</span>}
-              </span>
-              <span className="shrink-0 text-right text-xs text-muted-foreground">
-                <span className="block capitalize">{studioFor(it.content_type)}</span>
-                {it.scheduled_date}
-              </span>
-            </button>
-          ))}
-        </div>
-      </Modal>
     </div>
   );
 }

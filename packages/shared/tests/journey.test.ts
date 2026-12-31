@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { hasScreen } from "./screens";
-import { journeySteps, nextStep, planProgress, plannedPostHref, startedPostHref, studioFor, type JourneyFacts } from "../src/journey";
+import { journeySteps, nextStep, type JourneyFacts } from "../src/journey";
 
 const path = (href: string) => href.split("?")[0]!;
-const nothing: JourneyFacts = { hasBusinessProfile: false, reports: 0, trends: 0, making: null, planToApprove: null, plan: null, posts: 0, toDecide: 0, toSend: 0, ready: 0, approved: 0, sent: 0, results: 0, channels: 0 };
-const plan = { id: "p1", planned: 3, made: 0, left: 3, next: { title: "First", href: "/studio?strategy=p1&item=0" }, over: false };
+const nothing: JourneyFacts = { hasBusinessProfile: false, reports: 0, trends: 0, making: null, planToApprove: null, planWaiting: null, plan: null, posts: 0, toDecide: 0, toSend: 0, ready: 0, approved: 0, sent: 0, results: 0, channels: 0 };
+const plan = { id: "p1", planned: 3, made: 0, left: 3, next: { title: "First", href: "/studio?planned=a1" }, over: false };
 const planned: JourneyFacts = { ...nothing, hasBusinessProfile: true, reports: 1, trends: 4, plan };
 const step = (f: Partial<JourneyFacts>, role = "owner", features: { feature: string; level: string }[] = []) => nextStep({ ...nothing, ...f }, role, features);
 
@@ -15,7 +15,7 @@ const walk: [Partial<JourneyFacts>, string, string][] = [
   [{ hasBusinessProfile: true, reports: 1 }, "trends", "/trends"],
   [{ hasBusinessProfile: true, reports: 1, trends: 4 }, "strategy", "/strategy"],
   [{ hasBusinessProfile: true, reports: 1, trends: 4, planToApprove: "p1" }, "strategy", "/strategy/p1"],
-  [planned, "create", "/studio?strategy=p1&item=0"],
+  [planned, "create", "/studio?planned=a1"],
   [{ ...planned, posts: 1, toDecide: 1 }, "review", "/review"],
   [{ ...planned, posts: 1, approved: 1, ready: 1 }, "publish", "/settings/channels"],
   [{ ...planned, posts: 1, approved: 1, ready: 1, channels: 1 }, "publish", "/publishing"],
@@ -40,6 +40,10 @@ assert.equal(step({ ...planned, toSend: 1, toDecide: 1 })?.label, "Open Creative
 // a second plan waiting does not interrupt one that is running, but takes over when it has finished
 assert.equal(step({ ...planned, planToApprove: "p2" })?.step, "create");
 assert.equal(step({ ...planned, plan: { ...plan, over: true }, planToApprove: "p2" })?.href, "/strategy/p2");
+// someone who may not approve their own plan is told who does, and is not sent to make another
+assert.match(step({ ...planned, plan: null, planWaiting: "p1" })!.text, /another owner or admin/);
+assert.equal(step({ ...planned, plan: { ...plan, over: true }, planWaiting: "p2" })?.href, "/strategy/p2");
+assert.equal(step({ ...planned, planWaiting: "p2" })?.step, "create", "a running plan goes on");
 // work already running is not asked for twice
 assert.equal(step({ hasBusinessProfile: true, making: "intelligence" })?.label, "See how it is going");
 assert.equal(step({ hasBusinessProfile: true, reports: 1, making: "trends" })?.href, "/trends");
@@ -64,31 +68,5 @@ assert.ok(journeySteps(null, "owner", []).every((s) => !s.done && hasScreen(s.hr
 assert.deepEqual(journeySteps(planned, "owner", []).filter((s) => s.done).map((s) => s.id), ["business", "intelligence", "trends", "strategy"]);
 assert.ok(!journeySteps(null, "editor", [{ feature: "review", level: "none" }]).some((s) => s.id === "review"));
 assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }]).find((s) => s.id === "create")?.href, "/carousel-studio");
-
-// ---- a planned post opens in the studio that makes it ----
-assert.equal(studioFor("Carousel"), "carousel");
-assert.equal(studioFor("Short video"), "video");
-assert.equal(studioFor("Instagram Reel"), "video");
-assert.equal(studioFor("Video carousel"), "carousel");
-for (const t of ["Single image", "Text post", "", null, undefined]) assert.equal(studioFor(t), "picture");
-assert.equal(plannedPostHref("p1", 2, "Carousel"), "/carousel-studio?strategy=p1&item=2");
-assert.equal(plannedPostHref("p1", 0, "Short video", (s) => s !== "video_studio"), "/studio?strategy=p1&item=0");
-for (const s of ["picture", "carousel", "video"] as const) assert.ok(hasScreen(path(startedPostHref(s, "j"))));
-
-// ---- how far a plan is ----
-const posts = [
-  { title: "Past", content_type: "Single image", scheduled_date: "2027-01-01" },
-  { title: "Later", content_type: "Carousel", scheduled_date: "2027-01-09" },
-  { title: "Any day", content_type: "Text post", scheduled_date: null },
-  { title: "Today", content_type: "Short video", scheduled_date: "2027-01-05" },
-];
-const at = (today: string, started: [number, { saved: boolean; href: string }][] = []) => planProgress({ id: "p", posts }, new Map(started), today);
-assert.deepEqual(at("2027-01-05"), { id: "p", planned: 4, made: 0, left: 3, next: { title: "Today", href: "/video-studio?strategy=p&item=3" }, over: false });
-assert.equal(at("2027-01-05", [[3, { saved: true, href: "" }]]).next?.title, "Later");
-assert.equal(at("2027-01-05", [[3, { saved: false, href: "/video-studio?job=v" }]]).next?.href, "/video-studio?job=v", "a post already begun is carried on, not made twice");
-assert.equal(at("2027-02-01").over, false, "a post for any day keeps a plan open");
-const dated = planProgress({ id: "p", posts: posts.filter((p) => p.scheduled_date) }, new Map(), "2027-02-01");
-assert.ok(dated.over && dated.left === 0 && dated.next === null);
-assert.equal(planProgress({ id: "p", posts: [] }, new Map(), "2027-02-01").over, false);
 
 console.log("journey rules OK");

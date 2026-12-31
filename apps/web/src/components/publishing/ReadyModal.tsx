@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { Clock, Send, Trash2 } from "lucide-react";
-import { preselectedChannels, validatePostContent, type PlatformKey } from "@growth-os/shared";
+import { preselectedChannels, suggestedTime, validatePostContent, type PlatformKey } from "@growth-os/shared";
 import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
@@ -13,6 +13,8 @@ import { useToast } from "@/components/ui/Toast";
 import { deleteContentAction, postNowAction, savePostsAction } from "@/app/(app)/publishing/actions";
 import { MediaStage } from "@/components/posts/MediaStage";
 import { PanelNav } from "@/components/posts/PanelNav";
+import { PlanLine } from "@/components/journey/PlanLine";
+import type { PlanPlace } from "@/lib/plan-places";
 import type { PostFile } from "@/components/posts/types";
 
 export interface ReadyPost {
@@ -24,6 +26,8 @@ export interface ReadyPost {
   platform: string | null;
   caption: string;
   createdAt: string;
+  /** Its place in the plan it was made for. */
+  plan: PlanPlace | null;
   files: PostFile[];
 }
 
@@ -60,7 +64,9 @@ export function ReadyModal({ item, channels, canManage, canDelete, onPrev, onNex
   const [mode, setMode] = useState<"now" | "schedule" | null>(null);
   const [confirm, setConfirm] = useState<"now" | "delete" | null>(null);
   const [when, setWhen] = useState("");
-  useEffect(() => setWhen(toLocalInput(new Date(Date.now() + 60 * 60 * 1000))), []);
+  // The day the plan gave it, when that is still to come; otherwise an hour from now.
+  const day = item.plan?.day ?? null;
+  useEffect(() => setWhen(toLocalInput((day ? suggestedTime(day, new Date()) : null) ?? new Date(Date.now() + 60 * 60 * 1000))), [day]);
 
   const kinds = item.files.map((f) => f.kind);
   const chosen = mine.filter((c) => selected.includes(c.id));
@@ -128,6 +134,7 @@ export function ReadyModal({ item, channels, canManage, canDelete, onPrev, onNex
 
             <div className="min-h-[96px] flex-1 space-y-3 overflow-y-auto px-4 py-3 md:min-h-0">
               <p className="whitespace-pre-line break-words text-sm leading-relaxed text-foreground">{item.caption || "No caption."}</p>
+              <PlanLine place={item.plan} />
               <Link href={`/review?item=${item.id}`} className="inline-block text-xs font-semibold text-primary hover:underline">
                 Open the content
               </Link>

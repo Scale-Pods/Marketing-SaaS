@@ -294,7 +294,7 @@ const strategy: Lookup = {
     const s = need(found, "the strategy")[0];
     if (!s) return { data: { note: "No strategy has been made for this brand yet." }, sources: [] };
     return {
-      data: { made: local(c, s.created_at), approved: local(c, s.approved_at), summary: s.ai_summary, calendar: (s.content_calendar ?? []).slice(0, 40), sections: short(JSON.stringify(s.sections), 5000) },
+      data: { made: local(c, s.created_at), approved: local(c, s.approved_at), summary: s.ai_summary, calendar: (s.content_calendar ?? []).slice(0, 40).map(({ id: _id, ...post }) => post), sections: short(JSON.stringify(s.sections), 5000) },
       sources: source("Strategy", "/strategy"),
     };
   },

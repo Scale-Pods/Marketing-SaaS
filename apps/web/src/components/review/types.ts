@@ -1,6 +1,7 @@
 import type { ContentItem, ContentItemMedia, ContentMediaHistory } from "@growth-os/db";
 import type { ReviewItemState, ReviewViewer } from "@growth-os/shared";
 import type { BadgeTone } from "@/components/ui/Badge";
+import type { PlanPlace } from "@/lib/plan-places";
 
 export interface ReviewCommentItem {
   id: string;
@@ -66,6 +67,8 @@ export interface ReviewContentItem extends ContentItem {
   reviewerName: string | null;
   sentByName: string | null;
   approvalStep: ReviewStep | null;
+  /** Its place in the plan it was made for. */
+  plan: PlanPlace | null;
 }
 
 export const STATUS_META: Record<ContentItem["status"], { label: string; tone: BadgeTone }> = {

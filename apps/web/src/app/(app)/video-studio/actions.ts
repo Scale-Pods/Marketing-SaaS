@@ -23,6 +23,7 @@ import {
   type VideoEstimate,
 } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
+import { plannedSource } from "@/lib/api/planned-source";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { assertBalance } from "@/lib/api/studio-jobs";
@@ -100,6 +101,7 @@ export const startVideoStoryboardAction = withOrgAction(
         voiceover: z.boolean().default(false),
         voiceId: voiceId.optional(),
         music: z.boolean().default(false),
+        planPostId: uuid.optional(),
       })
       .strict(),
   },
@@ -117,7 +119,10 @@ export const startVideoStoryboardAction = withOrgAction(
     if (estimate.overCeiling) throw overLimit(estimate, 0);
     await assertBalance(ctx, ESTIMATED_CREDITS["video.storyboard"] ?? 1);
 
+    const planned = i.planPostId ? await plannedSource(ctx, i.brandId, i.planPostId) : null;
+
     const r = await startVideoJob(ctx, "video.storyboard", i.brandId, {
+      plan_post_id: planned?.plan_post_id,
       topic: i.topic,
       platform: i.platform,
       video_type: i.videoType,

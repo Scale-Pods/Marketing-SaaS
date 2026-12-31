@@ -543,7 +543,9 @@ export type StrategySectionKey =
   | "platform_strategy"
   | "lead_generation_strategy"
   | "cta_strategy";
+/** One post of a plan, as the plan lists it. The same post is a row of plan_posts, with the same id. */
 export type CalendarItem = {
+  id: string;
   scheduled_date: string | null;
   platform: string;
   content_type: string;
@@ -570,6 +572,23 @@ export type Strategy = {
   error_detail: string | null;
   created_by: string | null;
   approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** One planned post. How far it is comes from the posts made for it (packages/shared/src/plan.ts). */
+export type PlanPost = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  strategy_id: string;
+  position: number;
+  title: string;
+  platform: string;
+  content_type: string;
+  scheduled_date: string | null;
+  hook: string | null;
+  pillar: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -639,6 +658,8 @@ export type StudioJob = {
   image_prompt: string | null;
   slides: StudioSlide[];
   outputs: StudioOutput[];
+  /** The planned post it is made for, if any. */
+  plan_post_id: string | null;
   content_item_id: string | null;
   error_message: string | null;
   cost_credits: number;
@@ -669,6 +690,8 @@ export type CarouselJob = {
   exports: ("png" | "pdf" | "mp4")[];
   outputs: { slides?: { idx: number; png_path: string; thumb_path: string; mp4_path?: string }[]; pdf_path?: string };
   progress: { done?: number; total?: number; stage?: string };
+  /** The planned post it is made for, if any. */
+  plan_post_id: string | null;
   content_item_id: string | null;
   error_message: string | null;
   cost_credits: number;
@@ -720,6 +743,8 @@ export type VideoJob = {
   estimated_usd: number;
   cost_usd: number;
   cost_credits: number;
+  /** The planned post it is made for, if any. */
+  plan_post_id: string | null;
   content_item_id: string | null;
   error_message: string | null;
   created_by: string | null;
@@ -952,6 +977,8 @@ export type ContentItem = {
   studio_job_id: string | null;
   carousel_job_id: string | null;
   video_job_id: string | null;
+  /** The planned post it was made for, if any. */
+  plan_post_id: string | null;
   submitted_by: string | null;
   reviewer_id: string | null;
   revision_count: number;
@@ -1876,6 +1903,12 @@ export type Database = {
         Update: Partial<Strategy>;
         Relationships: [];
       };
+      plan_posts: {
+        Row: PlanPost;
+        Insert: { org_id: string; brand_id: string; strategy_id: string; position: number; title: string };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       strategy_signals: {
         Row: { id: string; org_id: string; strategy_id: string; signal_id: string; created_at: string };
         Insert: { org_id: string; strategy_id: string; signal_id: string };
@@ -2074,6 +2107,7 @@ export type Database = {
         Returns: { job_id: string; row_id: string }[];
       };
       approve_strategy: { Args: { p_strategy: string }; Returns: undefined };
+      can_approve_strategy: { Args: { p_strategy: string }; Returns: boolean };
       start_studio_job: {
         Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };
         Returns: { job_id: string; row_id: string }[];

@@ -13,7 +13,7 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export default async function CarouselStudioPage({ searchParams }: { searchParams: Promise<{ job?: string; strategy?: string; item?: string }> }) {
+export default async function CarouselStudioPage({ searchParams }: { searchParams: Promise<{ job?: string; planned?: string }> }) {
   const params = await searchParams;
   const ctx = await getAppContext();
   void loadJourney(); // for the bar at the top, read alongside the rest
@@ -72,9 +72,9 @@ export default async function CarouselStudioPage({ searchParams }: { searchParam
         subtitle="Topic in, branded carousel out. Draft the slides, review them, then render them as images, a PDF or videos."
       />
       <CarouselView
-        key={[params.job, params.strategy, params.item].join()}
+        key={[params.job, params.planned].join()}
         initialJobId={params.job ?? null}
-        initialPlanned={pickPlanned(strategies, params.strategy, params.item)}
+        initialPlanned={pickPlanned(strategies, params.planned)}
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         carousels={carousels}

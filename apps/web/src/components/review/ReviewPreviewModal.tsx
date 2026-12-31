@@ -17,12 +17,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { approveBlocker, mediaPickProblem, reviewActions } from "@growth-os/shared";
+import { approveBlocker, localDayKey, mediaPickProblem, reviewActions } from "@growth-os/shared";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
+import { PlanLine } from "@/components/journey/PlanLine";
+import { planDay } from "@/lib/plan-day";
 import { useJob } from "@/lib/use-job";
 import { uploadPostFile } from "@/lib/client/upload";
 import { canOfferPublishing } from "@/lib/publish-rules";
@@ -362,6 +364,7 @@ export function ReviewPreviewModal({
               {item.type === "carousel" ? `Carousel, ${media.length} slides` : item.type.charAt(0).toUpperCase() + item.type.slice(1)} ·{" "}
               {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
             </p>
+            <PlanLine place={item.plan} />
 
             {status === "rejected" && item.sentBackNote && (
               <div role="note" className="panel !p-3 text-xs">
@@ -546,7 +549,7 @@ export function ReviewPreviewModal({
                 {canPublish && (
                   <Link href={`/publishing/new?item=${item.id}`} className="btn-primary inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 text-sm">
                     <Send className="h-4 w-4" />
-                    Schedule or post
+                    {item.plan?.day && item.plan.day >= localDayKey(new Date()) ? `Schedule for ${planDay(item.plan.day)}` : "Schedule or post"}
                   </Link>
                 )}
                 {can.send && (

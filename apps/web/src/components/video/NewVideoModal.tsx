@@ -70,7 +70,8 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
   const [brandId, setBrandId] = useState(defaultBrandId);
   const [mode, setMode] = useState<"clips" | "motion">("clips");
   const [videoType, setVideoType] = useState<string>(VIDEO_TYPES[0]!.id);
-  const plannedItem = strategies.find((s) => s.id === initialPlanned?.strategyId)?.content_calendar?.[initialPlanned!.index];
+  const plannedItem = initialPlanned?.post;
+  const [planPostId, setPlanPostId] = useState(plannedItem?.id ?? "");
   const [source, setSource] = useState<Source>(plannedItem ? "strategy" : "topic");
   const [topic, setTopic] = useState(plannedItem?.title ?? "");
   const [platform, setPlatform] = useState<Platform>(STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase()) ?? "instagram");
@@ -85,7 +86,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
 
   const type = getVideoType(videoType);
   const brandSignals = signals.filter((s) => s.brand_id === brandId);
-  const planned = strategies.filter((s) => s.brand_id === brandId).flatMap((s) => (s.content_calendar ?? []).map((item, i) => ({ key: `${s.id}:${i}`, item })));
+  const planned = strategies.filter((s) => s.brand_id === brandId).flatMap((s) => s.content_calendar ?? []);
   const brandCarousels = carousels.filter((c) => c.brand_id === brandId);
   const preview = estimateVideo({ engine: DEFAULT_ENGINE, resolution, shots: Array.from({ length: shotCount }, () => ({ seconds })), voiceover, music });
   const motionNeedsSpend = mode === "motion" && (voiceover || music);
@@ -110,7 +111,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
     startTransition(async () => {
       const res =
         mode === "clips"
-          ? await startVideoStoryboardAction({ brandId, topic: topic.trim(), platform, videoType, aspectRatio: aspect, resolution, shotCount, seconds, voiceover, voiceId: voiceover ? voiceId : undefined, music })
+          ? await startVideoStoryboardAction({ brandId, topic: topic.trim(), platform, videoType, aspectRatio: aspect, resolution, shotCount, seconds, voiceover, voiceId: voiceover ? voiceId : undefined, music, planPostId: source === "strategy" && planPostId ? planPostId : undefined })
           : await startMotionVideoAction({ carouselJobId: carouselId, voiceover, voiceId: voiceover ? voiceId : undefined, music });
       if (!res.ok) {
         notify(res.error.message, "error");
@@ -127,7 +128,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
     <Modal open onClose={onClose} title="New video" size="xl">
       <div className="space-y-4">
         {brands.length > 1 && (
-          <select aria-label="Brand" value={brandId} onChange={(e) => { setBrandId(e.target.value); setCarouselId(""); }} className="input w-full max-w-xs">
+          <select aria-label="Brand" value={brandId} onChange={(e) => { setBrandId(e.target.value); setCarouselId(""); setPlanPostId(""); }} className="input w-full max-w-xs">
             {brands.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -198,9 +199,10 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
                 ) : (
                   <select
                     aria-label="Planned post"
-                    defaultValue={plannedItem ? `${initialPlanned!.strategyId}:${initialPlanned!.index}` : ""}
+                    value={planPostId}
                     onChange={(e) => {
-                      const item = planned.find((p) => p.key === e.target.value)?.item;
+                      const item = planned.find((p) => p.id === e.target.value);
+                      setPlanPostId(item?.id ?? "");
                       setTopic(item?.title ?? "");
                       const p = STUDIO_PLATFORMS.find((x) => x === item?.platform.toLowerCase());
                       if (p) setPlatform(p);
@@ -209,8 +211,8 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
                   >
                     <option value="">Pick a planned post…</option>
                     {planned.map((p) => (
-                      <option key={p.key} value={p.key}>
-                        {p.item.scheduled_date ?? "Any day"} · {p.item.platform}: {p.item.title}
+                      <option key={p.id} value={p.id}>
+                        {p.scheduled_date ?? "Any day"} · {p.platform}: {p.title}
                       </option>
                     ))}
                   </select>

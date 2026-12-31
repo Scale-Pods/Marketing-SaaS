@@ -49,3 +49,5 @@ export * from "./manual";
 export * from "./help";
 export * from "./setup";
 export * from "./journey";
+export * from "./plan";
+export * from "./plan-schedule";

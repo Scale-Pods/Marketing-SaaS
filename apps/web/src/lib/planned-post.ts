@@ -1,15 +1,18 @@
-import type { Strategy } from "@growth-os/db";
+import type { CalendarItem, Strategy } from "@growth-os/db";
 
 /** A planned post a studio was opened for. */
 export interface PlannedPick {
+  post: CalendarItem;
   strategyId: string;
-  index: number;
   brandId: string;
 }
 
-/** Reads ?strategy=&item= against the plans already loaded for this workspace. Anything else is ignored. */
-export function pickPlanned(strategies: readonly Strategy[], strategyId: string | undefined, item: string | undefined): PlannedPick | null {
-  const strategy = strategies.find((s) => s.id === strategyId);
-  const index = Number(item ?? 0);
-  return strategy && Number.isInteger(index) && strategy.content_calendar?.[index] ? { strategyId: strategy.id, index, brandId: strategy.brand_id } : null;
+/** Finds a planned post (?planned=, or the one a job was made for) in the plans already loaded for this workspace. */
+export function pickPlanned(strategies: readonly Strategy[], postId: string | null | undefined): PlannedPick | null {
+  if (!postId) return null;
+  for (const s of strategies) {
+    const post = s.content_calendar?.find((p) => p.id === postId);
+    if (post) return { post, strategyId: s.id, brandId: s.brand_id };
+  }
+  return null;
 }

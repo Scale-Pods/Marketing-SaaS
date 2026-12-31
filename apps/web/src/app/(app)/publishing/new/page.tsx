@@ -5,6 +5,8 @@ import { isDayKey } from "@growth-os/shared";
 import { blockedReason } from "@/lib/publish-rules";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
+import { loadPlanPlaces, type PlanPlace } from "@/lib/plan-places";
+import { PlanLine } from "@/components/journey/PlanLine";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PostComposer, type ComposerItem } from "@/components/composer/PostComposer";
@@ -32,6 +34,7 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
   let brandId = brand?.id ?? "";
   let brandName = brand?.name ?? org.name;
   let missing = false;
+  let place: PlanPlace | null = null;
 
   if (itemParam !== undefined) {
     const { data: row } = itemId
@@ -55,6 +58,7 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
         blockedReason: blockedReason(row.status, row.approved_at, approvalRequired),
         media: files.map((m) => ({ kind: m.kind === "pdf" ? "pdf" : m.kind === "video" ? "video" : "image", url: urls[m.path] ?? null })),
       };
+      place = (await loadPlanPlaces([row.plan_post_id])).get(row.plan_post_id ?? "") ?? null;
       brandId = row.brand_id;
       brandName = ctx.brands.find((b) => b.id === row.brand_id)?.name ?? org.name;
     }
@@ -74,6 +78,7 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
         serifWord="schedule"
         subtitle={item ? `Publish “${item.title ?? "this post"}” to your channels.` : "Write a post, check it against each channel, and send it on its way."}
       />
+      <PlanLine place={place} />
       {missing || !brandId ? (
         <EmptyState
           title={missing ? "That content was not found" : "Add a brand first"}
@@ -88,6 +93,7 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
         <PostComposer
           key={`${item?.id ?? brandId}:${day ?? ""}`}
           day={day}
+          plannedDay={place?.day ?? null}
           accounts={accounts}
           brandId={brandId}
           brandName={brandName}

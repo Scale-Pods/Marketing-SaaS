@@ -67,6 +67,7 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "intelligence_reports" },
   { table: "competitor_candidates" },
   { table: "strategies" },
+  { table: "plan_posts" },
   { table: "strategy_signals" },
   { table: "trend_runs" },
   { table: "trend_signals" },

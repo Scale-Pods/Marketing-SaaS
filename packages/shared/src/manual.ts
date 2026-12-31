@@ -158,9 +158,9 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         what: "The plan: what to post, where and when, built from your profile, your report and the trends you pick.",
         steps: [
           "Press “Generate strategy”, pick trends if you want them, choose the scope, platform and content type, then “Generate”.",
-          "Open a strategy to read its sections and its calendar. “Regenerate” redoes one section without touching the rest.",
+          "Open a strategy to see its posts first, then the thinking behind them. “Regenerate” redoes one section without touching the rest, and posts someone has started are always kept.",
           "Press “Approve” on the strategy you want to work from.",
-          "Once it is approved, “Make the first post” opens the next planned post, filled in, in the studio that makes it: picture, carousel or video. “Create post” lets you pick another one. “Back to the plan” brings you back.",
+          "Once it is approved, “Make the first post” opens the next planned post, filled in, in the studio that makes it: picture, carousel or video. Click any planned post to make it or open it. Each one shows where it stands: to make, in review, approved, scheduled or published. “Back to the plan” brings you back.",
         ],
         tip: "Every strategy is kept. A new one never replaces the approved one until you approve it.",
       },

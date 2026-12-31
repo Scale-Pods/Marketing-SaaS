@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AppError, CAROUSEL_EXPORTS, CAROUSEL_RATIOS, CAROUSEL_SLIDE_LIMITS, ESTIMATED_CREDITS, STUDIO_PLATFORMS, carouselOutlineSchema, outlineProblem } from "@growth-os/shared";
 import type { CarouselJob, Json } from "@growth-os/db";
+import { plannedSource } from "@/lib/api/planned-source";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
@@ -62,14 +63,14 @@ export const startCarouselOutlineAction = withOrgAction(
         slideCount: z.number().int().min(CAROUSEL_SLIDE_LIMITS.min).max(CAROUSEL_SLIDE_LIMITS.max).default(CAROUSEL_SLIDE_LIMITS.default),
         sourceKind: z.enum(["topic", "trend", "strategy"]).default("topic"),
         signalId: uuid.optional(),
-        strategyId: uuid.optional(),
-        calendarIndex: z.number().int().min(0).max(199).optional(),
+        planPostId: uuid.optional(),
       })
       .strict(),
   },
   async (ctx, i) => {
     if (i.sourceKind === "trend" && !i.signalId) throw new AppError("VALIDATION_ERROR", "Choose the trend to write about.", 400);
-    if (i.sourceKind === "strategy" && !i.strategyId) throw new AppError("VALIDATION_ERROR", "Choose the strategy item to write about.", 400);
+    if (i.sourceKind === "strategy" && !i.planPostId) throw new AppError("VALIDATION_ERROR", "Choose the planned post to make.", 400);
+    const planned = i.sourceKind === "strategy" ? await plannedSource(ctx, i.brandId, i.planPostId!) : {};
     const estimated = ESTIMATED_CREDITS["carousel.outline"] ?? 1;
     await assertBalance(ctx, estimated);
     const r = await startCarouselJob(ctx, "carousel.outline", i.brandId, {
@@ -79,8 +80,7 @@ export const startCarouselOutlineAction = withOrgAction(
       slide_count: i.slideCount,
       source_kind: i.sourceKind,
       signal_id: i.signalId,
-      strategy_id: i.strategyId,
-      calendar_index: i.calendarIndex,
+      ...planned,
     });
     revalidatePath("/carousel-studio");
     return { ...r, estimatedCredits: estimated };

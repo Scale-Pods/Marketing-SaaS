@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { BackToPlan } from "@/components/journey/BackToPlan";
+import type { PlannedPick } from "@/lib/planned-post";
 import { StudioHistory } from "./StudioHistory";
 import { StudioJobPanel } from "./StudioJobPanel";
 import { StudioSetupForm } from "./StudioSetupForm";
@@ -21,7 +22,7 @@ interface StudioViewProps {
   initialSignalId?: string | null;
   initialSignalBrandId?: string | null;
   /** A planned post picked on the Strategy screen. */
-  initialPlanned?: { strategyId: string; index: number; brandId: string } | null;
+  initialPlanned?: PlannedPick | null;
   studioJobs: StudioJob[];
   signalsByBrand: Record<string, TrendSignal[]>;
   strategiesByBrand: Record<string, Strategy[]>;

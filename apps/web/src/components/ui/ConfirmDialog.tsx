@@ -7,6 +7,8 @@ interface ConfirmDialogProps {
   open: boolean;
   title: string;
   message: string;
+  /** More to read before deciding, such as a list. */
+  children?: React.ReactNode;
   /** Spend confirmations show an estimate first, e.g. "About 40 credits". */
   costLine?: string;
   confirmLabel?: string;
@@ -20,6 +22,7 @@ export function ConfirmDialog({
   open,
   title,
   message,
+  children,
   costLine,
   confirmLabel = "Confirm",
   destructive,
@@ -30,6 +33,7 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onCancel} title={title} size="md">
       <p className="text-sm text-muted-foreground">{message}</p>
+      {children}
       {costLine && (
         <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
           <Coins className="h-3.5 w-3.5" />

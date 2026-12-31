@@ -9,7 +9,7 @@ import type { CarouselJob, Strategy, TrendSignal, VideoJob } from "@growth-os/db
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoStudioPage({ searchParams }: { searchParams: Promise<{ job?: string; strategy?: string; item?: string }> }) {
+export default async function VideoStudioPage({ searchParams }: { searchParams: Promise<{ job?: string; planned?: string }> }) {
   const params = await searchParams;
   const ctx = await getAppContext();
   void loadJourney(); // for the bar at the top, read alongside the rest
@@ -59,9 +59,9 @@ export default async function VideoStudioPage({ searchParams }: { searchParams: 
         subtitle="Write a storyboard, add a voiceover and music, then make a video from AI clips or from your carousel slides."
       />
       <VideoStudioView
-        key={[params.job, params.strategy, params.item].join()}
+        key={[params.job, params.planned].join()}
         initialJobId={params.job ?? null}
-        initialPlanned={pickPlanned((strategiesRes.data ?? []) as Strategy[], params.strategy, params.item)}
+        initialPlanned={pickPlanned((strategiesRes.data ?? []) as Strategy[], params.planned)}
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         videos={videos}

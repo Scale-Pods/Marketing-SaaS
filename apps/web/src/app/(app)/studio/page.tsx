@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function StudioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ job?: string; signal?: string; strategy?: string; item?: string }>;
+  searchParams: Promise<{ job?: string; signal?: string; planned?: string }>;
 }) {
   const ctx = await getAppContext();
   void loadJourney(); // for the bar at the top, read alongside the rest
@@ -75,7 +75,7 @@ export default async function StudioPage({
 
   // "Create post" on the Strategy screen: open the form on that planned post. Only a strategy of this workspace that is
   // already in the list above can be picked.
-  const initialPlanned = pickPlanned(strategies, resolvedParams.strategy, resolvedParams.item);
+  const initialPlanned = pickPlanned(strategies, resolvedParams.planned);
 
   const mediaPaths: (string | null | undefined)[] = [];
   for (const job of studioJobs) {
@@ -112,7 +112,7 @@ export default async function StudioPage({
       />
       <StudioView
         // another planned post or trend, opened from this same screen, starts the form again
-        key={[resolvedParams.job, resolvedParams.signal, resolvedParams.strategy, resolvedParams.item].join()}
+        key={[resolvedParams.job, resolvedParams.signal, resolvedParams.planned].join()}
         brands={brands}
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         initialJobId={resolvedParams.job ?? null}

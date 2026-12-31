@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AppError, ESTIMATED_CREDITS, PLATFORM_DEFAULT_RATIO, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { StudioCopy, StudioJob, StudioSlide } from "@growth-os/db";
+import { plannedSource } from "@/lib/api/planned-source";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { assertImageModel as imageModel, assertLook as lookExists, estimateStudioImages, startStudioJob } from "@/lib/api/studio-jobs";
@@ -49,8 +50,7 @@ export const startStudioBriefAction = withOrgAction(
         slideCount: z.number().int().min(CAROUSEL_SLIDES.min).max(CAROUSEL_SLIDES.max).optional(),
         sourceKind: z.enum(["topic", "trend", "strategy"]).default("topic"),
         signalId: uuid.optional(),
-        strategyId: uuid.optional(),
-        calendarIndex: z.number().int().min(0).max(199).optional(),
+        planPostId: uuid.optional(),
         referenceMediaPath: z.string().max(500).optional(),
       })
       .strict(),
@@ -61,9 +61,10 @@ export const startStudioBriefAction = withOrgAction(
     const model = i.model ?? DEFAULT_IMAGE_MODEL;
     imageModel(model, aspectRatio, Boolean(i.referenceMediaPath));
     if (i.sourceKind === "trend" && !i.signalId) throw new AppError("VALIDATION_ERROR", "Choose the trend to write about.", 400);
-    if (i.sourceKind === "strategy" && !i.strategyId) throw new AppError("VALIDATION_ERROR", "Choose the strategy item to write about.", 400);
+    if (i.sourceKind === "strategy" && !i.planPostId) throw new AppError("VALIDATION_ERROR", "Choose the planned post to make.", 400);
     if (i.referenceMediaPath && !i.referenceMediaPath.startsWith(`org/${ctx.orgId}/`)) throw new AppError("VALIDATION_ERROR", "That reference image was not found in this workspace.", 400);
 
+    const planned = i.sourceKind === "strategy" ? await plannedSource(ctx, i.brandId, i.planPostId!) : {};
     const carousel = i.postType === "carousel";
     const r = await startStudioJob(
       ctx,
@@ -80,8 +81,7 @@ export const startStudioBriefAction = withOrgAction(
         slide_count: carousel ? (i.slideCount ?? CAROUSEL_SLIDES.default) : undefined,
         source_kind: i.sourceKind,
         signal_id: i.signalId,
-        strategy_id: i.strategyId,
-        calendar_index: i.calendarIndex,
+        ...planned,
         reference_media_path: i.referenceMediaPath,
       },
       ESTIMATED_CREDITS["studio.brief"] ?? 1,

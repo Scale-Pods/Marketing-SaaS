@@ -5,6 +5,7 @@ import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { toPostViews } from "@/lib/server-only/post-views";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
+import { loadPlanPlaces } from "@/lib/plan-places";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PublishingView } from "@/components/publishing/PublishingView";
 import type { ContentItemMedia, ScheduledPost, SocialAccount } from "@growth-os/db";
@@ -31,7 +32,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   // Content that may be published and is not on the schedule yet.
   let readyQuery = supabase
     .from("content_items")
-    .select("id, brand_id, title, type, status, platform, post_caption, created_at")
+    .select("id, brand_id, title, type, status, platform, post_caption, created_at, plan_post_id")
     .eq("org_id", org.id)
     .in("status", approvalRequired ? ["approved"] : ["ready", "approved"]);
   if (brand) {
@@ -53,6 +54,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
   const posts = await toPostViews(supabase, org.id, rows, accounts);
 
   const readyRows = readyRes.data ?? [];
+  const places = await loadPlanPlaces(readyRows.map((r) => r.plan_post_id));
   const mediaRes = readyRows.length
     ? await supabase
         .from("content_item_media")
@@ -72,6 +74,7 @@ export default async function PublishingPage({ searchParams }: { searchParams: P
     platform: r.platform,
     caption: r.post_caption ?? "",
     createdAt: r.created_at,
+    plan: (r.plan_post_id && places.get(r.plan_post_id)) || null,
     files: media
       .filter((m) => m.content_item_id === r.id)
       .map((m) => ({ kind: m.kind === "pdf" ? ("pdf" as const) : m.kind === "video" ? ("video" as const) : ("image" as const), url: urls[m.path] ?? null, thumb: (m.thumb_path && urls[m.thumb_path]) || null })),

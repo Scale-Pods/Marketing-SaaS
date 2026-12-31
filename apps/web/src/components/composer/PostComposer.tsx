@@ -29,6 +29,8 @@ interface PostComposerProps {
   item: ComposerItem | null;
   /** A calendar day (YYYY-MM-DD) this post was started from. */
   day?: string | null;
+  /** The day its plan gave it: offered as the time to schedule for. */
+  plannedDay?: string | null;
   /** True on plans where a post must be approved before it can be published. */
   approvalRequired: boolean;
   canSubmitForReview: boolean;
@@ -81,7 +83,7 @@ async function uploadFile(file: File, kind: (typeof PICKERS)[number]["upload"], 
   return confJson.data.assetId;
 }
 
-export function PostComposer({ accounts, brandId, brandName, item, day = null, approvalRequired, canSubmitForReview, canSelfApprove }: PostComposerProps) {
+export function PostComposer({ accounts, brandId, brandName, item, day = null, plannedDay = null, approvalRequired, canSubmitForReview, canSelfApprove }: PostComposerProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [selectedIds, setSelectedIds] = useState<string[]>(() => accounts.filter((a) => a.status === "active").slice(0, 1).map((a) => a.id));
@@ -102,8 +104,9 @@ export function PostComposer({ accounts, brandId, brandName, item, day = null, a
   useEffect(() => {
     setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "your local time");
     setMinTime(toLocalInput(new Date(Date.now() + 5 * 60 * 1000)));
-    setWhen(toLocalInput((day ? suggestedTime(day, new Date()) : null) ?? new Date(Date.now() + 60 * 60 * 1000)));
-  }, [day]);
+    const start = day ?? plannedDay;
+    setWhen(toLocalInput((start ? suggestedTime(start, new Date()) : null) ?? new Date(Date.now() + 60 * 60 * 1000)));
+  }, [day, plannedDay]);
 
   /** A typed post on an approval plan is reviewed first; it is published from the approved content afterwards. */
   const reviewFirst = !item && approvalRequired;

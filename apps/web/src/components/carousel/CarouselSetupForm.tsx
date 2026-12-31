@@ -10,7 +10,7 @@ import {
   type CarouselRatio,
   type StudioPlatformId,
 } from "@growth-os/shared";
-import type { Brand, Strategy, TrendSignal } from "@growth-os/db";
+import type { Brand, CalendarItem, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
@@ -45,15 +45,14 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const planned = strategies.find((s) => s.id === initialPlanned?.strategyId);
-  const plannedItem = planned?.content_calendar?.[initialPlanned!.index];
+  const plannedItem = initialPlanned?.post;
   const plannedPlatform = STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase());
 
   const [sourceKind, setSourceKind] = useState<SourceKind>(plannedItem ? "strategy" : "topic");
   const [topic, setTopic] = useState(plannedItem?.title ?? "");
   const [signalId, setSignalId] = useState("");
-  const [strategyId, setStrategyId] = useState(plannedItem ? planned!.id : "");
-  const [calendarIndex, setCalendarIndex] = useState(plannedItem ? initialPlanned!.index : 0);
+  const [strategyId, setStrategyId] = useState(initialPlanned?.strategyId ?? "");
+  const [planPostId, setPlanPostId] = useState(plannedItem?.id ?? "");
   const [platform, setPlatform] = useState<StudioPlatformId>(plannedPlatform ?? "instagram");
   const [aspectRatio, setAspectRatio] = useState<CarouselRatio>("4:5");
   const [slideCount, setSlideCount] = useState<number>(CAROUSEL_SLIDE_LIMITS.default);
@@ -66,16 +65,15 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
     if (sig) setTopic(sig.topic);
   }
 
-  function pickPlanned(idx: number, from: Strategy | null = strategy) {
-    setCalendarIndex(idx);
-    const row = from?.content_calendar?.[idx];
+  function pickPlanned(row: CalendarItem | undefined) {
+    setPlanPostId(row?.id ?? "");
     if (!row) return;
     setTopic(row.title);
     const p = STUDIO_PLATFORMS.find((x) => x === row.platform.toLowerCase());
     if (p) setPlatform(p);
   }
 
-  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(strategyId));
+  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(planPostId));
 
   function draft() {
     startTransition(async () => {
@@ -87,8 +85,7 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
         slideCount,
         sourceKind,
         signalId: sourceKind === "trend" ? signalId : undefined,
-        strategyId: sourceKind === "strategy" ? strategyId : undefined,
-        calendarIndex: sourceKind === "strategy" ? calendarIndex : undefined,
+        planPostId: sourceKind === "strategy" ? planPostId : undefined,
       });
       if (!res.ok) {
         notify(res.error.message, "error");
@@ -152,7 +149,7 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
               value={strategyId}
               onChange={(e) => {
                 setStrategyId(e.target.value);
-                pickPlanned(0, strategies.find((s) => s.id === e.target.value) ?? null);
+                pickPlanned(strategies.find((s) => s.id === e.target.value)?.content_calendar?.[0]);
               }}
               className="input w-full"
             >
@@ -164,10 +161,10 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
               ))}
             </select>
             {strategy && (
-              <select aria-label="Planned post" value={calendarIndex} onChange={(e) => pickPlanned(Number(e.target.value))} className="input w-full">
-                {(strategy.content_calendar ?? []).map((item, idx) => (
-                  <option key={idx} value={idx}>
-                    {item.scheduled_date ?? `Post ${idx + 1}`} · {item.platform}: {item.title}
+              <select aria-label="Planned post" value={planPostId} onChange={(e) => pickPlanned(strategy.content_calendar?.find((p) => p.id === e.target.value))} className="input w-full">
+                {(strategy.content_calendar ?? []).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.scheduled_date ?? "Any day"} · {item.platform}: {item.title}
                   </option>
                 ))}
               </select>

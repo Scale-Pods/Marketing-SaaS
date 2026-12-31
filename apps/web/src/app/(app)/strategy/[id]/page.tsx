@@ -1,10 +1,12 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { canOpenScreen, nextStep, planPostView, planProgress } from "@growth-os/shared";
 import type { Strategy } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
 import { JourneyBar } from "@/components/journey/JourneyBar";
-import { nextStep } from "@growth-os/shared";
 import { loadJourney } from "@/lib/journey";
+import { loadPlanWork } from "@/lib/plan-work";
+import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StrategyDetail } from "@/components/strategy/StrategyDetail";
 
@@ -15,22 +17,53 @@ export default async function StrategyDetailPage({ params }: { params: Promise<{
   if (!z.string().uuid().safeParse(id).success) notFound();
   const ctx = await getAppContext();
   void loadJourney(); // for the bar at the top, read alongside the rest
-  const { supabase, org } = ctx;
+  const { supabase, org, role, features } = ctx;
 
-  const { data: strategy } = await supabase.from("strategies").select("*").eq("org_id", org.id).eq("id", id).maybeSingle();
-  if (!strategy) notFound();
-  const { data: pillars } = await supabase.from("brand_pillars").select("name, target_share_pct").eq("org_id", org.id).eq("brand_id", (strategy as Strategy).brand_id);
+  const { data } = await supabase.from("strategies").select("*").eq("org_id", org.id).eq("id", id).maybeSingle();
+  if (!data) notFound();
+  const strategy = data as Strategy;
+  const calendar = strategy.content_calendar ?? [];
 
-  // Only the approved plan of the brand that is open has its posts counted.
+  const [pillarsRes, mayApprove, work] = await Promise.all([
+    supabase.from("brand_pillars").select("name, target_share_pct").eq("org_id", org.id).eq("brand_id", strategy.brand_id),
+    supabase.rpc("can_approve_strategy", { p_strategy: id }),
+    loadPlanWork(calendar.map((p) => p.id).join()),
+  ]);
+
+  // Where each planned post stands, from the post itself, with its first picture.
+  const today = new Date().toISOString().slice(0, 10);
+  const canOpen = (screen: string) => canOpenScreen(screen, role, features);
+  const views = calendar.map((post) => ({ post, view: planPostView(post, work.get(post.id), today, canOpen) }));
+  const itemIds = views.flatMap(({ view }) => view.itemId ?? []);
+  const { data: media } = itemIds.length
+    ? await supabase.from("content_item_media").select("content_item_id, kind, path, thumb_path").eq("org_id", org.id).in("content_item_id", itemIds).eq("position", 0)
+    : { data: [] };
+  const pictureOf = new Map((media ?? []).map((m) => [m.content_item_id, m.thumb_path ?? (m.kind === "image" ? m.path : null)]));
+  const urls = await signMediaPaths(org.id, [...pictureOf.values()]);
+  const posts = views.map(({ post, view }) => {
+    const path = view.itemId ? pictureOf.get(view.itemId) : null;
+    return { ...post, view, thumb: (path && urls[path]) || null };
+  });
+
   const journey = await loadJourney();
-  const progress = journey?.plan?.id === id ? journey.plan : null;
-  const next = journey ? nextStep(journey, ctx.role, ctx.features) : null;
+  const progress = planProgress({ id, posts: calendar }, work, today, canOpen);
+  const next = journey ? nextStep(journey, role, features) : null;
+  const publishing = features.find((f) => f.feature === "publishing")?.level;
 
   return (
     <>
       <JourneyBar step="strategy" />
       <PageHeader title="Marketing" serifWord="strategy" />
-      <StrategyDetail strategy={strategy as Strategy} progress={progress} guided={next !== null && next.href === progress?.next?.href} pillars={((pillars ?? []) as { name: string; target_share_pct: number }[]).map((p) => ({ name: p.name, target: p.target_share_pct }))} />
+      <StrategyDetail
+        strategy={strategy}
+        posts={posts}
+        today={today}
+        progress={progress}
+        guided={next !== null && next.href === progress.next?.href}
+        canApprove={mayApprove.data === true}
+        canSchedule={role === "owner" || role === "admin" || publishing === "edit" || publishing === "full"}
+        pillars={((pillarsRes.data ?? []) as { name: string; target_share_pct: number }[]).map((p) => ({ name: p.name, target: p.target_share_pct }))}
+      />
     </>
   );
 }

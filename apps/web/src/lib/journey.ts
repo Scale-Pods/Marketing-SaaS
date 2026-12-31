@@ -1,8 +1,9 @@
 import "server-only";
 import { cache } from "react";
-import { approveBlocker, canOpenScreen, createLogger, planProgress, startedPostHref, type JourneyFacts, type PlanProgress, type StudioName } from "@growth-os/shared";
+import { approveBlocker, canOpenScreen, createLogger, planProgress, type JourneyFacts } from "@growth-os/shared";
 import type { CalendarItem } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
+import { loadPlanWork } from "@/lib/plan-work";
 
 /**
  * Where the active brand is on its journey. Read once per page, with the person's own session. Null when it could not be
@@ -68,9 +69,13 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
   const free = review !== undefined && !review.maker_checker;
   const inReview = rows<Waiting>(waiting).filter((i) => i.status === "in_review" || (!free && i.created_by === user.id));
 
-  const [progress, decide] = await Promise.all([
-    plan ? readProgress(supabase, org.id, brandId, plan.id, plan.content_calendar ?? [], (screen) => canOpenScreen(screen, role, features)) : null,
+  const calendar = plan?.content_calendar ?? [];
+  const waitingPlan = latest?.status === "completed" && (!plan || latest.created_at > plan.created_at) ? latest.id : null;
+
+  const [work, decide, mine] = await Promise.all([
+    loadPlanWork(calendar.map((p) => p.id).join()),
     sortWaiting(supabase, org.id, user.id, review, inReview),
+    waitingPlan ? supabase.rpc("can_approve_strategy", { p_strategy: waitingPlan }).then(must) : null,
   ]);
 
   return {
@@ -84,8 +89,9 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
         : latest?.status === "processing"
           ? "strategy"
           : null,
-    planToApprove: latest?.status === "completed" && (!plan || latest.created_at > plan.created_at) ? latest.id : null,
-    plan: progress,
+    planToApprove: mine?.data === true ? waitingPlan : null,
+    planWaiting: mine?.data === true ? null : waitingPlan,
+    plan: plan ? planProgress({ id: plan.id, posts: calendar }, work, new Date().toISOString().slice(0, 10), (screen) => canOpenScreen(screen, role, features)) : null,
     posts: all?.count ?? 0,
     toDecide: decide.length,
     toSend: inReview.filter((i) => i.status === "ready" && !decide.includes(i)).length,
@@ -95,31 +101,6 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
     results: results?.count ?? 0,
     channels: channels?.count ?? 0,
   };
-}
-
-/** Which posts of the plan were begun, and which of those were kept. */
-async function readProgress(supabase: Ctx["supabase"], orgId: string, brandId: string, planId: string, calendar: CalendarItem[], canOpen: (screen: string) => boolean): Promise<PlanProgress> {
-  const from = (table: "studio_jobs" | "carousel_jobs") =>
-    supabase.from(table).select("id, content_item_id, source_ref").eq("org_id", orgId).eq("source_ref->>strategy_id", planId).neq("status", "failed").order("created_at", { ascending: true }).limit(200);
-  const [pictures, carousels, videos] = await Promise.all([
-    from("studio_jobs"),
-    from("carousel_jobs"),
-    // A video keeps no link to the plan, only its title.
-    supabase.from("video_jobs").select("id, content_item_id, topic").eq("org_id", orgId).eq("brand_id", brandId).neq("status", "failed").in("topic", calendar.map((p) => p.title)).order("created_at", { ascending: true }).limit(200),
-  ]);
-
-  const started = new Map<number, { saved: boolean; href: string }>();
-  const add = (index: number | undefined, studio: StudioName, job: { id: string; content_item_id: string | null }) => {
-    // One that was kept counts, whatever was tried after it.
-    if (index === undefined || index < 0 || started.get(index)?.saved) return;
-    started.set(index, { saved: job.content_item_id !== null, href: startedPostHref(studio, job.id) });
-  };
-  type FromPlan = { id: string; content_item_id: string | null; source_ref: { calendar_index?: number } };
-  for (const j of (must(pictures).data ?? []) as FromPlan[]) add(j.source_ref.calendar_index, "picture", j);
-  for (const j of (must(carousels).data ?? []) as FromPlan[]) add(j.source_ref.calendar_index, "carousel", j);
-  for (const j of must(videos).data ?? []) add(calendar.findIndex((p) => p.title === j.topic), "video", j);
-
-  return planProgress({ id: planId, posts: calendar }, started, new Date().toISOString().slice(0, 10), canOpen);
 }
 
 interface Waiting {

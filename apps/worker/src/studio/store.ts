@@ -68,16 +68,24 @@ function must(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}: ${error.message}`);
 }
 
+const plannedText = (p: { title?: string | null; hook?: string | null; pillar?: string | null }) =>
+  `Planned post: ${p.title ?? ""}${p.hook ? `\nHook idea: ${p.hook}` : ""}${p.pillar ? `\nContent pillar: ${p.pillar}` : ""}`;
+
 /** A trend or a planned post in words, read inside one workspace and brand. Null when it is gone. */
-export async function describeSource(db: SupabaseClient, orgId: string, brandId: string, ref: { signal_id?: string; strategy_id?: string; calendar_index?: number }): Promise<string | null> {
+export async function describeSource(db: SupabaseClient, orgId: string, brandId: string, ref: { signal_id?: string; strategy_id?: string; calendar_index?: number; plan_post_id?: string | null }): Promise<string | null> {
   if (ref.signal_id) {
     const { data } = await db.from("trend_signals").select("source, topic, relevance_reason").eq("id", ref.signal_id).eq("org_id", orgId).eq("brand_id", brandId).maybeSingle();
     return data ? `Trend from ${data.source}: ${data.topic}${data.relevance_reason ? `\nWhy it matters: ${data.relevance_reason}` : ""}` : null;
   }
+  if (ref.plan_post_id) {
+    const { data, error } = await db.from("plan_posts").select("title, hook, pillar").eq("id", ref.plan_post_id).eq("org_id", orgId).eq("brand_id", brandId).maybeSingle();
+    must(error, "load planned post");
+    return data ? plannedText(data) : null;
+  }
   if (ref.strategy_id) {
     const { data } = await db.from("strategies").select("content_calendar").eq("id", ref.strategy_id).eq("org_id", orgId).eq("brand_id", brandId).maybeSingle();
     const item = (data?.content_calendar as { title?: string; hook?: string; pillar?: string }[] | undefined)?.[ref.calendar_index ?? 0];
-    return item ? `Planned post: ${item.title ?? ""}${item.hook ? `\nHook idea: ${item.hook}` : ""}${item.pillar ? `\nContent pillar: ${item.pillar}` : ""}` : null;
+    return item ? plannedText(item) : null;
   }
   return null;
 }
@@ -101,7 +109,7 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
       must(error, "load workspace look");
       return data ? { id: data.style_key, label: data.label, direction: data.direction, avoid: data.avoid, renders_text: data.renders_text } : null;
     },
-    sourceText: (s) => describeSource(db, s.org_id, s.brand_id, s.source_ref),
+    sourceText: (s) => describeSource(db, s.org_id, s.brand_id, { ...s.source_ref, plan_post_id: s.plan_post_id }),
     async saveBrief(id, orgId, b) {
       const { error } = await db
         .from("studio_jobs")

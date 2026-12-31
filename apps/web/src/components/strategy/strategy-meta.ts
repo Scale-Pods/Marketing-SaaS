@@ -31,8 +31,8 @@ export const CONTENT_TYPES = [
   { value: "Text post", label: "Text post" },
 ] as const;
 
-/** The tabs of one strategy. Platform strategy shows as cards above them. */
-export type TabKey = Exclude<StrategySectionKey, "platform_strategy"> | "content_calendar";
+/** The tabs of one strategy. Its posts and the platform strategy show above them. */
+export type TabKey = Exclude<StrategySectionKey, "platform_strategy">;
 
 export const TABS: { key: TabKey; label: string; color: string }[] = [
   { key: "campaign_planning", label: "Campaign planning", color: "var(--accent-green)" },
@@ -40,7 +40,6 @@ export const TABS: { key: TabKey; label: string; color: string }[] = [
   { key: "content_pillars", label: "Content pillars", color: "var(--accent-orange)" },
   { key: "lead_generation_strategy", label: "Lead generation", color: "var(--accent-green)" },
   { key: "cta_strategy", label: "CTA strategy", color: "var(--accent-orange)" },
-  { key: "content_calendar", label: "Content calendar", color: "var(--accent-blue)" },
 ];
 
 export const localCalendarDate = (): string => {

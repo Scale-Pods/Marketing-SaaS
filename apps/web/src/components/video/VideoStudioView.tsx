@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { BackToPlan } from "@/components/journey/BackToPlan";
-import type { PlannedPick } from "@/lib/planned-post";
+import { pickPlanned, type PlannedPick } from "@/lib/planned-post";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { NewVideoModal, type CarouselChoice } from "./NewVideoModal";
@@ -173,6 +173,7 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
       <Modal open={Boolean(openId)} onClose={() => setOpenId(null)} title={open?.topic.slice(0, 80) ?? "Setting up your video…"} size="2xl">
         {open ? (
           <div className="space-y-4">
+            <BackToPlan strategyId={pickPlanned(strategies, open.plan_post_id)?.strategyId} />
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <Badge tone={STATUS[open.status].tone}>{STATUS[open.status].label}</Badge>
               <PlatformBadge platform={open.platform} />

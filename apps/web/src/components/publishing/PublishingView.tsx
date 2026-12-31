@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNowStrict } from "date-fns";
@@ -11,6 +11,11 @@ import { PostModal } from "@/components/posts/PostModal";
 import { PostTile } from "@/components/posts/PostTile";
 import { toneColor, type PostView } from "@/components/posts/types";
 import { useRefreshWhileSending } from "@/components/posts/use-refresh-while-sending";
+import { plannedSlots, type PlannedSlot } from "@growth-os/shared";
+import { savePostsAction } from "@/app/(app)/publishing/actions";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/components/ui/Toast";
 import { ReadyModal, type Channel, type ReadyPost } from "./ReadyModal";
 
 const FILTERS = [
@@ -64,6 +69,28 @@ export function PublishingView({ posts, ready, channels, approvalRequired, canMa
   const readyIndex = ready.findIndex((r) => r.id === readyId);
   const readyItem = readyIndex >= 0 ? ready[readyIndex]! : null;
 
+  // Several posts of a plan can go on the schedule together, each on the day the plan gave it.
+  const { notify } = useToast();
+  const [slots, setSlots] = useState<PlannedSlot[] | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const plannable = () => plannedSlots(ready.map((r) => ({ id: r.id, brandId: r.brandId, platform: r.platform, caption: r.caption, kinds: r.files.map((f) => f.kind), day: r.plan?.day ?? null })), channels, new Date());
+  const canPlan = mounted && canManage ? plannable().length : 0;
+
+  function scheduleAll(chosen: PlannedSlot[]) {
+    startTransition(async () => {
+      const failed: string[] = [];
+      for (const s of chosen) {
+        const res = await savePostsAction({ brandId: s.brandId, accountIds: s.channelIds, contentItemId: s.id, mode: "schedule", scheduledFor: s.when.toISOString() });
+        if (!res.ok) failed.push(`${ready.find((r) => r.id === s.id)?.title}: ${res.error.message}`);
+      }
+      setSlots(null);
+      const done = chosen.length - failed.length;
+      if (done > 0) notify(`${done} ${done === 1 ? "post is" : "posts are"} on the schedule.`, "success");
+      if (failed.length) notify(`Not scheduled. ${failed.join(" ")}`, "error");
+      router.refresh();
+    });
+  }
+
   const closePost = () => {
     setOpenId(null);
     // Drop the link's ?post= so opening the same notification works again.
@@ -79,9 +106,16 @@ export function PublishingView({ posts, ready, channels, approvalRequired, canMa
       )}
 
       <section aria-labelledby="ready-heading" className="space-y-3">
-        <div>
-          <h2 id="ready-heading" className="text-base font-semibold text-foreground">Ready to publish</h2>
-          <p className="text-xs text-muted-foreground">{approvalRequired ? "Approved posts that are not scheduled yet." : "Finished posts that are not scheduled yet."}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="ready-heading" className="text-base font-semibold text-foreground">Ready to publish</h2>
+            <p className="text-xs text-muted-foreground">{approvalRequired ? "Approved posts that are not scheduled yet." : "Finished posts that are not scheduled yet."}</p>
+          </div>
+          {canPlan > 1 && (
+            <Button variant="ghost" onClick={() => setSlots(plannable())} className="min-h-[40px]">
+              <Clock className="mr-1.5 h-4 w-4" /> Schedule {canPlan} on their planned days
+            </Button>
+          )}
         </div>
         {ready.length === 0 ? (
           <EmptyState
@@ -170,6 +204,24 @@ export function PublishingView({ posts, ready, channels, approvalRequired, canMa
         )}
       </section>
 
+      <ConfirmDialog
+        open={slots !== null}
+        title={`Schedule ${slots?.length ?? 0} posts?`}
+        message="They go out on their own at these times. You can move or cancel each one until then."
+        confirmLabel="Schedule them"
+        busy={isPending}
+        onConfirm={() => slots && scheduleAll(slots)}
+        onCancel={() => setSlots(null)}
+      >
+        <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto">
+          {(slots ?? []).map((s) => (
+            <li key={s.id} className="panel !p-3 text-xs text-muted-foreground">
+              <span className="block text-sm font-semibold text-foreground">{ready.find((r) => r.id === s.id)?.title}</span>
+              {s.when.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {channels.filter((c) => s.channelIds.includes(c.id)).map((c) => c.name).join(", ")}
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
       {selected && (
         <PostModal
           key={selected.id}

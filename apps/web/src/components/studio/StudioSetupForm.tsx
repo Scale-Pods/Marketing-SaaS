@@ -16,7 +16,7 @@ import {
   type StudioStyle,
 } from "@growth-os/shared";
 import type { ModelInfo } from "@growth-os/ai";
-import type { Brand, Strategy, TrendSignal } from "@growth-os/db";
+import type { Brand, CalendarItem, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
@@ -24,6 +24,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Chip } from "@/components/trend-alerts/Chip";
 import { startStudioBriefAction } from "@/app/(app)/studio/actions";
 import { uploadBrandFile } from "@/lib/client/upload";
+import type { PlannedPick } from "@/lib/planned-post";
 import { StudioLookPicker } from "./StudioLookPicker";
 
 type SourceKind = "topic" | "trend" | "strategy";
@@ -44,7 +45,7 @@ interface StudioSetupFormProps {
   /** A trend picked on the Trends screen. */
   initialSignalId?: string | null;
   /** A planned post picked on the Strategy screen. */
-  initialPlanned?: { strategyId: string; index: number } | null;
+  initialPlanned?: PlannedPick | null;
   strategies: Strategy[];
   models: ModelInfo[];
   defaultModel: string;
@@ -70,15 +71,14 @@ export function StudioSetupForm({
   const [isPending, startTransition] = useTransition();
 
   const startSignal = initialSignalId ? signals.find((s) => s.id === initialSignalId) : undefined;
-  const planned = initialPlanned ? strategies.find((s) => s.id === initialPlanned.strategyId) : undefined;
-  const plannedItem = planned?.content_calendar?.[initialPlanned!.index];
+  const plannedItem = initialPlanned?.post;
   const plannedPlatform = STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase());
 
-  const [sourceKind, setSourceKind] = useState<SourceKind>(planned ? "strategy" : startSignal ? "trend" : "topic");
+  const [sourceKind, setSourceKind] = useState<SourceKind>(plannedItem ? "strategy" : startSignal ? "trend" : "topic");
   const [topic, setTopic] = useState(plannedItem?.title ?? startSignal?.topic ?? "");
   const [signalId, setSignalId] = useState(startSignal?.id ?? "");
-  const [strategyId, setStrategyId] = useState(planned?.id ?? "");
-  const [calendarIndex, setCalendarIndex] = useState<number>(planned ? initialPlanned!.index : 0);
+  const [strategyId, setStrategyId] = useState(initialPlanned?.strategyId ?? "");
+  const [planPostId, setPlanPostId] = useState(plannedItem?.id ?? "");
   const [platform, setPlatform] = useState<StudioPlatformId>(plannedPlatform ?? "instagram");
   const [postType, setPostType] = useState<"single" | "carousel">("single");
   const [variantCount, setVariantCount] = useState(2);
@@ -120,9 +120,8 @@ export function StudioSetupForm({
     if (sig) setTopic(sig.topic);
   }
 
-  function pickPlanned(idx: number, from: Strategy | null = strategy) {
-    setCalendarIndex(idx);
-    const row = from?.content_calendar?.[idx];
+  function pickPlanned(row: CalendarItem | undefined) {
+    setPlanPostId(row?.id ?? "");
     if (!row) return;
     setTopic(row.title);
     const p = STUDIO_PLATFORMS.find((x) => x === row.platform.toLowerCase());
@@ -142,7 +141,7 @@ export function StudioSetupForm({
     }
   }
 
-  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(strategyId)) && perPicture !== null;
+  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(planPostId)) && perPicture !== null;
 
   function writeBrief() {
     startTransition(async () => {
@@ -158,8 +157,7 @@ export function StudioSetupForm({
         slideCount: postType === "carousel" ? slideCount : undefined,
         sourceKind,
         signalId: sourceKind === "trend" ? signalId : undefined,
-        strategyId: sourceKind === "strategy" ? strategyId : undefined,
-        calendarIndex: sourceKind === "strategy" ? calendarIndex : undefined,
+        planPostId: sourceKind === "strategy" ? planPostId : undefined,
         referenceMediaPath: reference?.key,
       });
       if (!res.ok) {
@@ -226,7 +224,7 @@ export function StudioSetupForm({
                 value={strategyId}
                 onChange={(e) => {
                   setStrategyId(e.target.value);
-                  pickPlanned(0, strategies.find((s) => s.id === e.target.value) ?? null);
+                  pickPlanned(strategies.find((s) => s.id === e.target.value)?.content_calendar?.[0]);
                 }}
                 className="input w-full"
               >
@@ -238,10 +236,10 @@ export function StudioSetupForm({
                 ))}
               </select>
               {strategy && (
-                <select aria-label="Planned post" value={calendarIndex} onChange={(e) => pickPlanned(Number(e.target.value))} className="input w-full">
-                  {(strategy.content_calendar ?? []).map((row, idx) => (
-                    <option key={idx} value={idx}>
-                      {row.scheduled_date ?? `Post ${idx + 1}`} · {row.platform}: {row.title}
+                <select aria-label="Planned post" value={planPostId} onChange={(e) => pickPlanned(strategy.content_calendar?.find((p) => p.id === e.target.value))} className="input w-full">
+                  {(strategy.content_calendar ?? []).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.scheduled_date ?? "Any day"} · {row.platform}: {row.title}
                     </option>
                   ))}
                 </select>

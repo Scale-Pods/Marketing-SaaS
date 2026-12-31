@@ -312,6 +312,7 @@ begin
   insert into public.strategies (org_id, brand_id, status, scope, ai_summary) values (v_org_a, v_brand_a, 'completed', 'week', 'Org A secret strategy') returning id into v_strat_a;
   insert into public.strategies (org_id, brand_id, status, scope, ai_summary) values (v_org_b, v_brand_b, 'completed', 'week', 'Org B secret strategy') returning id into v_strat_b;
   insert into public.strategy_signals (org_id, strategy_id, signal_id) values (v_org_a, v_strat_a, v_sig_a), (v_org_b, v_strat_b, v_sig_b);
+  update public.strategies set content_calendar = jsonb_build_array(jsonb_build_object('title', ai_summary, 'platform', 'instagram', 'content_type', 'post', 'scheduled_date', '2027-01-01')) where id in (v_strat_a, v_strat_b);
   insert into public.competitor_candidates (org_id, brand_id, name, website_url, reason) values (v_org_a, v_brand_a, 'Candidate A Inc', 'https://candidate-a.example', 'Sells the same thing') returning id into v_cand_a;
   insert into public.competitor_candidates (org_id, brand_id, name, website_url, reason) values (v_org_b, v_brand_b, 'Candidate B Inc', 'https://candidate-b.example', 'Sells the same thing');
   insert into isolation_test.ids values ('sig_a', v_sig_a), ('sig_b', v_sig_b), ('strat_a', v_strat_a), ('strat_b', v_strat_b), ('cand_a', v_cand_a);
@@ -6552,6 +6553,135 @@ begin
   update public.organizations set status = 'suspended' where id = v_g;
   perform isolation_test.record('client_view', 'client_home', 'cl_ben', 'a suspended workspace shows its clients nothing',
     isolation_test.count_as('cl_ben', 'select jsonb_array_length(public.client_home())') = 0 and isolation_test.count_as('cl_ben', 'select public.is_client()::int') = 0);
+end;
+$$;
+
+-- Plan posts: a planned post keeps its id, what is made is linked to it, and nothing crosses a workspace ------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_brand2 uuid; v_owner uuid; v_admin uuid; v_editor uuid; v_s uuid; v_s2 uuid; v_other uuid; v_k text; res record;
+  v_p0 uuid; v_p1 uuid; v_p2 uuid; v_p3 uuid; v_job uuid; v_row uuid; v_car uuid; v_vid uuid; v_item uuid; v_n int; v_t text; v_before timestamptz;
+  v_cal jsonb := '[
+    {"scheduled_date":"2027-03-02","platform":"instagram","content_type":"carousel","title":"Second day"},
+    {"scheduled_date":"2027-03-01","platform":"instagram","content_type":"post","title":"First day","hook":"A hook","pillar":"Trust"},
+    {"scheduled_date":null,"platform":"linkedin","content_type":"post","title":"Any day"},
+    {"scheduled_date":"2027-03-03","platform":"instagram","content_type":"video","title":"Third day"}]';
+  v_brief text := 'select * from public.start_studio_job(''studio.brief'', %L, %L, %L, %L::jsonb)';
+  v_base jsonb := '{"topic":"T","platform":"instagram","aspect_ratio":"4:5","style_id":"editorial-photo","model":"gpt-image-1-mini","source_kind":"strategy"}';
+begin
+  insert into isolation_test.ids values
+    ('pp_owner', '70000000-0000-0000-0000-000000000001'), ('pp_admin', '70000000-0000-0000-0000-000000000002'),
+    ('pp_editor', '70000000-0000-0000-0000-000000000003');
+  foreach v_k in array array['pp_owner','pp_admin','pp_editor'] loop
+    insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    values (isolation_test.id(v_k), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_k || '@isolation.test', '', now(), '{}', '{}', now(), now());
+  end loop;
+  v_owner := isolation_test.id('pp_owner'); v_admin := isolation_test.id('pp_admin'); v_editor := isolation_test.id('pp_editor');
+  select * into res from isolation_test.try('pp_owner', $q$select public.create_organization('Org Plan','iso-org-plan')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-plan';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+  insert into public.brands (org_id, name) values (v_g, 'Second brand') returning id into v_brand2;
+
+  -- ---- a calendar becomes posts ---------------------------------------------------------------------------------------
+  insert into public.strategies (org_id, brand_id, status, scope, created_by) values (v_g, v_brand, 'completed', 'week', v_owner) returning id into v_s;
+  update public.strategies set content_calendar = v_cal where id = v_s;
+  select string_agg(title, '|' order by position) into v_t from public.plan_posts where strategy_id = v_s and org_id = v_g and brand_id = v_brand;
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'each planned post is a row, by day, undated last', v_t = 'First day|Second day|Third day|Any day', coalesce(v_t, '-'));
+  select count(*) into v_n from public.strategies s cross join lateral jsonb_array_elements(s.content_calendar) with ordinality x(i, o)
+    join public.plan_posts p on p.id = (x.i->>'id')::uuid and p.position = x.o - 1 and p.title = x.i->>'title' and p.scheduled_date is not distinct from (x.i->>'scheduled_date')::date
+    where s.id = v_s;
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'the calendar carries the same posts, in the same order, with their ids', v_n = 4, 'matching=' || v_n);
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'hook and pillar are kept', exists (select 1 from public.plan_posts where strategy_id = v_s and hook = 'A hook' and pillar = 'Trust'));
+  select id into v_p0 from public.plan_posts where strategy_id = v_s and position = 0;
+  select id into v_p1 from public.plan_posts where strategy_id = v_s and position = 1;
+  select id into v_p2 from public.plan_posts where strategy_id = v_s and position = 2;
+  select id into v_p3 from public.plan_posts where strategy_id = v_s and position = 3;
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_g, v_brand, 'completed', 'day', '[{"title":"","platform":"x","scheduled_date":"2027-02-31"},"junk"]') returning id into v_s2;
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'a missing title or impossible date does not lose the plan',
+    (select count(*) from public.plan_posts where strategy_id = v_s2 and title = 'Untitled post' and scheduled_date is null) = 1 and (select count(*) from public.plan_posts where strategy_id = v_s2) = 1);
+
+  -- ---- what is made is linked -------------------------------------------------------------------------------------------
+  select job_id, row_id into v_job, v_row from public.start_studio_job('studio.brief', v_g, v_brand, v_owner, v_base || jsonb_build_object('strategy_id', v_s, 'calendar_index', 3, 'plan_post_id', v_p0));
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'the id decides, not the place in the list', (select plan_post_id from public.studio_jobs where id = v_row) = v_p0);
+  update public.studio_jobs set status = 'done', outputs = jsonb_build_array(jsonb_build_object('path', 'org/' || v_g || '/a.jpg', 'thumb_path', 'org/' || v_g || '/at.jpg', 'width', 10, 'height', 10)) where id = v_row;
+  select * into res from isolation_test.try('pp_owner', format('select public.save_studio_to_content(%L, 0)', v_row));
+  select id into v_item from public.content_items where studio_job_id = v_row and plan_post_id = v_p0;
+  perform isolation_test.record('plan', 'save_studio_to_content', 'pp_owner', 'the finished post belongs to the planned one', res.state is null and v_item is not null, coalesce(res.msg, 'not linked'));
+  select row_id into v_car from public.start_carousel_job('carousel.outline', v_g, v_brand, v_owner, jsonb_build_object('topic', 'T', 'platform', 'instagram', 'slide_count', 3, 'source_kind', 'strategy', 'strategy_id', v_s, 'calendar_index', 1));
+  perform isolation_test.record('plan', 'start_carousel_job', 'postgres', 'a caller that sends only the place in the list is linked too', (select plan_post_id from public.carousel_jobs where id = v_car) = v_p1);
+  select row_id into v_vid from public.start_video_job('video.storyboard', v_g, v_brand, v_owner, jsonb_build_object('topic', 'T', 'platform', 'instagram', 'video_type', 'problem-fix', 'engine', 'gemini-omni-1.2-flash', 'resolution', '720p', 'plan_post_id', v_p2));
+  perform isolation_test.record('plan', 'start_video_job', 'postgres', 'a video is linked', (select plan_post_id from public.video_jobs where id = v_vid) = v_p2);
+  update public.carousel_jobs set status = 'draft_ready', outline = '[{"type":"cover"},{"type":"step"},{"type":"cta"}]' where id = v_car;
+  select row_id into v_vid from public.start_video_job('video.motion', v_g, v_brand, v_owner, jsonb_build_object('carousel_job_id', v_car));
+  perform isolation_test.record('plan', 'start_video_job', 'postgres', 'a video made from a planned carousel is for the same post', (select plan_post_id from public.video_jobs where id = v_vid) = v_p1);
+  select row_id into v_row from public.start_studio_job('studio.brief', v_g, v_brand, v_owner, (v_base - 'source_kind') || '{"topic":"Own idea"}');
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'a post of one''s own belongs to no plan', (select plan_post_id is null from public.studio_jobs where id = v_row));
+
+  -- ---- nothing crosses a workspace, a brand or an unfinished plan ---------------------------------------------------------
+  select count(*) into v_n from public.jobs where org_id = v_g;
+  insert into public.organizations (name, slug, plan_id, created_by) select 'Org Plan 2', 'iso-org-plan2', plan_id, v_owner from public.organizations where id = v_g returning id into v_other;
+  insert into public.brands (org_id, name) values (v_other, 'Theirs') returning id into v_k;
+  select * into res from isolation_test.try('postgres', format(v_brief, v_other, v_k, v_owner, (v_base - 'source_kind') || jsonb_build_object('plan_post_id', v_p0)));
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'another workspace''s planned post is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_brief, v_g, v_brand2, v_owner, (v_base - 'source_kind') || jsonb_build_object('plan_post_id', v_p0)));
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'another brand''s planned post is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.strategies set status = 'failed' where id = v_s2;
+  select * into res from isolation_test.try('postgres', format(v_brief, v_g, v_brand, v_owner, (v_base - 'source_kind') || jsonb_build_object('plan_post_id', (select id from public.plan_posts where strategy_id = v_s2))));
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'a post of a failed plan is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'a refused start leaves no job behind', (select count(*) from public.jobs where org_id = v_g) = v_n);
+  foreach v_k in array array['pp_owner','b_owner','anon'] loop
+    foreach v_t in array array[
+      format('update public.plan_posts set title = ''x'' where id = %L', v_p0), format('delete from public.plan_posts where id = %L', v_p0),
+      format('insert into public.plan_posts (org_id, brand_id, strategy_id, position, title) values (%L, %L, %L, 9, ''x'')', v_g, v_brand, v_s),
+      format('update public.content_items set plan_post_id = null where id = %L', v_item)
+    ] loop
+      select * into res from isolation_test.try(v_k, v_t);
+      perform isolation_test.record('plan', 'plan_posts', v_k, 'the plan and its links are written by the server only', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || v_t));
+    end loop;
+  end loop;
+  perform isolation_test.record('plan', 'plan_posts', 'pp_owner', 'positive control: a member reads the plan', isolation_test.count_as('pp_owner', format('select count(*)::int from public.plan_posts where strategy_id = %L', v_s)) = 4);
+  perform isolation_test.record('plan', 'plan_posts', 'b_owner', 'a stranger reads nothing', isolation_test.count_as('b_owner', format('select count(*)::int from public.plan_posts where strategy_id = %L', v_s)) in (0, -1));
+
+  -- ---- regenerating keeps what was begun --------------------------------------------------------------------------------
+  -- p0 has a post, p1 a carousel, p2 a video that failed and left nothing, p3 was never touched
+  update public.video_jobs set status = 'failed' where plan_post_id = v_p2;
+  update public.strategies set content_calendar = '[
+    {"scheduled_date":"2027-03-01","platform":"Instagram","content_type":"post","title":"New first"},
+    {"scheduled_date":"2027-03-01","platform":"instagram","content_type":"story","title":"Extra on the first"},
+    {"scheduled_date":"2027-03-02","platform":"linkedin","content_type":"post","title":"Other platform"},
+    {"scheduled_date":"2027-03-04","platform":"instagram","content_type":"post","title":"Fourth day"}]' where id = v_s;
+  select string_agg(title, '|' order by position) into v_t from public.plan_posts where strategy_id = v_s;
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'begun posts stay and take the place of one new post that day; the rest are replaced',
+    v_t in ('First day|Extra on the first|Second day|Other platform|Fourth day', 'First day|Extra on the first|Other platform|Second day|Fourth day'), coalesce(v_t, '-'));
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'a post that stays keeps its id and its link',
+    exists (select 1 from public.plan_posts where id = v_p0 and title = 'First day') and (select plan_post_id from public.content_items where id = v_item) = v_p0
+    and not exists (select 1 from public.plan_posts where id in (v_p2, v_p3)));
+  select array_length(array_agg(distinct position), 1) into v_n from public.plan_posts where strategy_id = v_s;
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'places have no gaps or doubles', v_n = 5 and (select max(position) from public.plan_posts where strategy_id = v_s) = 4);
+  select * into res from isolation_test.try('postgres', format(v_brief, v_g, v_brand, v_owner, (v_base - 'source_kind') || jsonb_build_object('plan_post_id', v_p3)));
+  perform isolation_test.record('plan', 'start_studio_job', 'postgres', 'a planned post that was replaced is refused, with what to do', res.state = 'P0001' and res.msg like '%Open the plan%', coalesce(res.msg, 'ACCEPTED'));
+  update public.strategies set ai_summary = 'x' where id = v_s;
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'other changes to the plan leave its posts alone', (select count(*) from public.plan_posts where strategy_id = v_s) = 5);
+
+  -- ---- who may approve a plan -----------------------------------------------------------------------------------------------
+  perform isolation_test.record('plan', 'can_approve_strategy', 'pp_owner', 'someone alone approves their own plan', isolation_test.count_as('pp_owner', format('select public.can_approve_strategy(%L)::int', v_s)) = 1);
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_admin, 'admin');
+  select * into res from isolation_test.try('pp_owner', format('select public.approve_strategy(%L)', v_s));
+  perform isolation_test.record('plan', 'approve_strategy', 'pp_owner', 'with another admin there, the maker does not approve it alone', res.state = '42501'
+    and isolation_test.count_as('pp_owner', format('select public.can_approve_strategy(%L)::int', v_s)) = 0, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('plan', 'can_approve_strategy', 'b_owner', 'a stranger is told no', isolation_test.count_as('b_owner', format('select public.can_approve_strategy(%L)::int', v_s)) = 0);
+  select * into res from isolation_test.try('pp_admin', format('select public.approve_strategy(%L)', v_s));
+  perform isolation_test.record('plan', 'approve_strategy', 'pp_admin', 'the other admin does', res.state is null and (select status from public.strategies where id = v_s) = 'approved', coalesce(res.msg, ''));
+  update public.strategies set status = 'completed' where id = v_s;
+  update public.plan_limits set value = 0 where plan_id = 'trial' and key = 'maker_checker';
+  select * into res from isolation_test.try('pp_owner', format('select public.approve_strategy(%L)', v_s));
+  perform isolation_test.record('plan', 'approve_strategy', 'pp_owner', 'where no second person is asked for, the maker approves it', res.state is null, coalesce(res.msg, ''));
+  update public.plan_limits set value = 1 where plan_id = 'trial' and key = 'maker_checker';
+
+  -- ---- deleting a plan keeps the posts made from it --------------------------------------------------------------------------
+  delete from public.strategies where id = v_s;
+  perform isolation_test.record('plan', 'strategies', 'postgres', 'deleting a plan keeps the finished post', (select count(*) from public.content_items where id = v_item and plan_post_id is null) = 1
+    and not exists (select 1 from public.plan_posts where strategy_id = v_s));
 end;
 $$;
 

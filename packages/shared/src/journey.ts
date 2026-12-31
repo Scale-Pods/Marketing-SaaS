@@ -2,8 +2,8 @@
  * The journey through the app, from the business profile to results, and the one thing to do next. The Dashboard, the
  * bar on every journey screen and the "done" messages all ask here, so they never disagree. Pure rules, no database.
  */
-import { isVideoPost } from "./content-batch";
 import { canOpenScreen, type ScreenFeatures } from "./manual";
+import type { PlanProgress } from "./plan";
 
 export type JourneyStepId = "business" | "intelligence" | "trends" | "strategy" | "create" | "review" | "publish" | "results";
 
@@ -28,6 +28,8 @@ export interface JourneyFacts {
   making: "intelligence" | "trends" | "strategy" | null;
   /** The newest finished plan nobody has approved, when it is newer than the approved one. */
   planToApprove: string | null;
+  /** The same, when someone else has to approve it because this person made it. */
+  planWaiting: string | null;
   /** The approved plan. */
   plan: PlanProgress | null;
   /** Posts that exist, in any state. */
@@ -46,64 +48,6 @@ export interface JourneyFacts {
   results: number;
   /** Working channel connections. */
   channels: number;
-}
-
-export interface PlanProgress {
-  id: string;
-  planned: number;
-  made: number;
-  /** Still worth making: not made, and the day has not passed. */
-  left: number;
-  /** The next of those, and where it opens. */
-  next: { title: string; href: string } | null;
-  /** Every day in the plan has passed. */
-  over: boolean;
-}
-
-export type StudioName = "picture" | "carousel" | "video";
-const STUDIO_HREF: Record<StudioName, string> = { picture: "/studio", carousel: "/carousel-studio", video: "/video-studio" };
-const STUDIO_SCREEN: Record<StudioName, string> = { picture: "studio", carousel: "carousel_studio", video: "video_studio" };
-
-/** Which studio makes a planned post, from the type written in the plan. */
-export function studioFor(contentType: string | null | undefined): StudioName {
-  if (/carousel/i.test(contentType ?? "")) return "carousel";
-  return isVideoPost(contentType) ? "video" : "picture";
-}
-
-/** Opens a planned post, filled in, in the studio that makes it. Someone without that studio gets the picture one. */
-export function plannedPostHref(strategyId: string, index: number, contentType: string | null | undefined, canOpen: (screen: string) => boolean = () => true): string {
-  const studio = studioFor(contentType);
-  return `${STUDIO_HREF[canOpen(STUDIO_SCREEN[studio]) ? studio : "picture"]}?strategy=${strategyId}&item=${index}`;
-}
-
-/** Opens a post that was started earlier. */
-export const startedPostHref = (studio: StudioName, jobId: string): string => `${STUDIO_HREF[studio]}?job=${jobId}`;
-
-interface PlannedPost {
-  title: string;
-  content_type?: string | null;
-  scheduled_date?: string | null;
-}
-
-/** How far a plan is. `started` holds the posts begun from it, by their place in the plan. `today` is YYYY-MM-DD. */
-export function planProgress(
-  plan: { id: string; posts: readonly PlannedPost[] },
-  started: ReadonlyMap<number, { saved: boolean; href: string }>,
-  today: string,
-  canOpen?: (screen: string) => boolean,
-): PlanProgress {
-  const passed = (p: PlannedPost) => Boolean(p.scheduled_date && p.scheduled_date < today);
-  const open = plan.posts.map((post, index) => ({ post, index })).filter(({ post, index }) => !started.get(index)?.saved && !passed(post));
-  // The earliest day first; posts for any day come last.
-  const next = [...open].sort((a, b) => (a.post.scheduled_date ?? "9").localeCompare(b.post.scheduled_date ?? "9") || a.index - b.index)[0];
-  return {
-    id: plan.id,
-    planned: plan.posts.length,
-    made: plan.posts.filter((_, i) => started.get(i)?.saved).length,
-    left: open.length,
-    next: next ? { title: next.post.title, href: started.get(next.index)?.href ?? plannedPostHref(plan.id, next.index, next.post.content_type, canOpen) } : null,
-    over: plan.posts.length > 0 && plan.posts.every(passed),
-  };
 }
 
 export interface NextStep {
@@ -158,6 +102,7 @@ export function nextStep(f: JourneyFacts, role: string, features: ScreenFeatures
   if (f.making === "strategy") return { step: "strategy", title: "Your plan is being written", text: "It takes a few minutes. You can leave the page.", label: "See how it is going", href: "/strategy" };
   if (!f.plan || f.plan.over) {
     if (!may("strategy")) return null;
+    if (f.planWaiting) return { step: "strategy", title: "Your plan is waiting for approval", text: "You made it, so another owner or admin approves it.", label: "See the plan", href: `/strategy/${f.planWaiting}` };
     if (f.planToApprove) return { step: "strategy", title: "Your plan is ready to check", text: "Read it, change what you like, then approve it.", label: "Review the plan", href: `/strategy/${f.planToApprove}` };
     return f.plan
       ? { step: "strategy", title: "Your plan has finished", text: "Look at what worked, then make the next one.", label: "Plan what is next", href: "/strategy" }
