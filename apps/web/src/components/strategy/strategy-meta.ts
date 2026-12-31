@@ -35,6 +35,7 @@ export const CONTENT_TYPES = [
 export type TabKey = Exclude<StrategySectionKey, "platform_strategy">;
 
 export const TABS: { key: TabKey; label: string; color: string }[] = [
+  { key: "goal_plan", label: "Goal", color: "var(--accent-blue)" },
   { key: "campaign_planning", label: "Campaign planning", color: "var(--accent-green)" },
   { key: "weekly_content_strategy", label: "Weekly content", color: "var(--accent-blue)" },
   { key: "content_pillars", label: "Content pillars", color: "var(--accent-orange)" },

@@ -2,14 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AI_CHOICE_IDS, AppError, DEFAULT_AI_CHOICE, MAX_CUSTOM_KEYWORDS, TREND_SOURCES, cleanSearchTerms, estimateTrendScanCredits, reportExtras } from "@growth-os/shared";
+import { AI_CHOICE_IDS, AppError, DEFAULT_AI_CHOICE, MAX_CUSTOM_KEYWORDS, STRATEGY_GOAL_IDS, TREND_SOURCES, cleanSearchTerms, estimateTrendScanCredits, reportExtras } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { pickedAi, sectionAi } from "@/lib/api/ai-options";
 import { startContentJob } from "@/lib/api/content-jobs";
 
 const uuid = z.string().uuid();
 const SOURCES = TREND_SOURCES;
-const SECTIONS = ["campaign_planning", "weekly_content_strategy", "content_pillars", "platform_strategy", "lead_generation_strategy", "cta_strategy", "content_calendar"] as const;
+const SECTIONS = ["goal_plan", "campaign_planning", "weekly_content_strategy", "content_pillars", "platform_strategy", "lead_generation_strategy", "cta_strategy", "content_calendar"] as const;
 const OPTS = { feature: "strategy", level: "edit" } as const;
 
 /** The customer's calendar date (YYYY-MM-DD). It must be within a day of the server's, so a wrong clock cannot skew a plan. */
@@ -84,6 +84,8 @@ export const startStrategyAction = withOrgAction(
         scope: z.enum(["day", "week", "month"]),
         platform: z.string().max(40).optional(),
         contentType: z.string().max(40).optional(),
+        goal: z.enum(STRATEGY_GOAL_IDS).optional(),
+        goalTarget: z.number().int().min(1).max(999_999_999).optional(),
         signalIds: z.array(uuid).max(50).optional(),
         today: localDate.optional(),
         ai,
@@ -91,12 +93,14 @@ export const startStrategyAction = withOrgAction(
       .strict(),
   },
   async (ctx, i) => {
-    const price = await pickedAi(ctx.supabase, "strategy", i.ai);
+    const price = await pickedAi(ctx.supabase, "strategy", i.ai, { scope: i.scope });
     const input = {
       ai: i.ai,
       scope: i.scope,
       platform: i.platform ?? "",
       content_type: i.contentType ?? "",
+      goal: i.goal ?? "",
+      ...(i.goal && i.goalTarget ? { goal_target: i.goalTarget } : {}),
       signal_ids: i.signalIds ?? [],
       today: i.today ?? new Date().toISOString().slice(0, 10),
     };
@@ -110,10 +114,10 @@ export const regenerateStrategySectionAction = withOrgAction(
   { ...OPTS, input: z.object({ strategyId: uuid, section: z.enum(SECTIONS), today: localDate.optional() }).strict() },
   async (ctx, i) => {
     // RLS: only a strategy of the caller's own workspace is visible here.
-    const { data: s } = await ctx.supabase.from("strategies").select("id, brand_id, status, ai_model").eq("id", i.strategyId).eq("org_id", ctx.orgId).maybeSingle();
+    const { data: s } = await ctx.supabase.from("strategies").select("id, brand_id, status, ai_model, scope").eq("id", i.strategyId).eq("org_id", ctx.orgId).maybeSingle();
     if (!s) throw new AppError("NOT_FOUND", "That strategy was not found.", 404);
     if (s.status !== "completed" && s.status !== "approved") throw new AppError("VALIDATION_ERROR", "That strategy is not ready yet.", 400);
-    const price = await sectionAi(ctx.supabase, s.ai_model);
+    const price = await sectionAi(ctx.supabase, s.ai_model, i.section === "content_calendar" ? "calendar" : "section", s.scope);
     const input = { strategy_id: s.id, section: i.section, today: i.today ?? new Date().toISOString().slice(0, 10) };
     const r = await startContentJob(ctx, "strategy.regenerate_section", s.brand_id, input, price.about, price.most);
     revalidatePath("/strategy", "layout");

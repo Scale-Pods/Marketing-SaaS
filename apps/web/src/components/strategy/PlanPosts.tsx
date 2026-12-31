@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Film, Image as ImageIcon, Layers, LayoutGrid, List } from "lucide-react";
 import { clsx } from "clsx";
-import { PLAN_POST_LABEL, studioFor, type PlanPostState, type PlanPostView } from "@growth-os/shared";
+import { BUYER_STAGES, PLAN_FORMATS, PLAN_POST_LABEL, planFormat, studioFor, type PlanPostState, type PlanPostView } from "@growth-os/shared";
 import type { CalendarItem } from "@growth-os/db";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
@@ -61,7 +61,9 @@ function PostCard({ post, today, canSchedule }: { post: PlanPostCard; today: str
         {post.hook && <p className="line-clamp-2 text-xs text-muted-foreground">{post.hook}</p>}
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <PlatformBadge platform={post.platform.toLowerCase()} />
-          <span className="text-muted-foreground">{post.content_type}</span>
+          <span className="text-muted-foreground">
+            {[PLAN_FORMATS[planFormat(post.content_type, post.platform)], BUYER_STAGES.find((s) => s.id === post.stage)?.label].filter(Boolean).join(" · ")}
+          </span>
           {state === "approved" && canSchedule ? (
             <Link href={`/publishing/new?item=${itemId}`} className="relative z-[1] ml-auto font-semibold text-primary hover:underline">
               {dayLeft ? `Schedule for ${planDay(post.scheduled_date!)}` : "Schedule or post"}

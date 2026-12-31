@@ -43,6 +43,7 @@ export * from "./planning";
 export * from "./versions";
 export * from "./ask-ai";
 export * from "./ai-choice";
+export * from "./strategy";
 export * from "./ask-actions";
 export * from "./task-rules";
 export * from "./workspace-data";

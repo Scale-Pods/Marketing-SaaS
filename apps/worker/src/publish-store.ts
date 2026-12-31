@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
-import { MAX_IMAGE_SIDE } from "@growth-os/shared";
+import { MAX_IMAGE_SIDE, aiFile } from "@growth-os/shared";
 import { socialError, type MediaItem } from "@growth-os/social";
 import type { HealthStore } from "./health-check";
 import type { ObjectStore } from "./r2";
@@ -85,6 +85,17 @@ export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): 
         for (const a of data ?? []) byId.set(a.id as string, { path: a.path as string, kind: a.kind as string });
       }
 
+      // Files from our studios say themselves whether AI made them; of videos, those made of AI clips.
+      const files = new Map(refs.flatMap((r) => ("path" in r ? [[r.path, aiFile(r.path)] as const] : [])));
+      const videos = [...files.values()].flatMap((f) => (!f.ai && f.video ? [f.video] : []));
+      const clips = new Set<string>();
+      if (videos.length > 0) {
+        const { data, error } = await db.from("video_jobs").select("id").in("id", videos).eq("org_id", post.org_id).eq("mode", "clips");
+        must(error, "load video");
+        for (const v of data ?? []) clips.add(v.id as string);
+      }
+      const madeByAi = (path: string) => { const f = files.get(path)!; return f.ai || clips.has(f.video ?? ""); };
+
       const items: MediaItem[] = [];
       for (const r of refs) {
         if ("assetId" in r) {
@@ -93,7 +104,7 @@ export function supabasePublishStore(db: SupabaseClient, objects: ObjectStore): 
           const type = mediaType(a.kind);
           items.push({ url: await objects.signedGet(await fileFor(objects, platform, a.path, type), 3600), type });
         } else {
-          items.push({ url: await objects.signedGet(await fileFor(objects, platform, r.path, r.type), 3600), type: r.type });
+          items.push({ url: await objects.signedGet(await fileFor(objects, platform, r.path, r.type), 3600), type: r.type, ...(madeByAi(r.path) ? { ai: true } : {}) });
         }
       }
       return items;

@@ -660,13 +660,15 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
 
       let creationId: string;
       const story = req.options.placement === "story";
+      // For the post as a whole: Instagram does not take it on one picture of a carousel.
+      const label: Record<string, string> = req.madeWithAi ? { is_ai_generated: "true" } : {};
 
       if (req.media.length === 1) {
         const item = req.media[0]!;
         creationId = await container(
           item.type === "video"
-            ? { video_url: item.url, media_type: story ? "STORIES" : "REELS", caption: req.caption }
-            : { image_url: item.url, caption: req.caption, ...(story ? { media_type: "STORIES" } : {}) },
+            ? { video_url: item.url, media_type: story ? "STORIES" : "REELS", caption: req.caption, ...label }
+            : { image_url: item.url, caption: req.caption, ...(story ? { media_type: "STORIES" } : {}), ...label },
         );
       } else {
         const childIds: string[] = [];
@@ -675,7 +677,7 @@ export function instagramAdapter(cfg: MetaConfig): PlatformAdapter {
             await container(item.type === "video" ? { video_url: item.url, media_type: "VIDEO", is_carousel_item: "true" } : { image_url: item.url, is_carousel_item: "true" }),
           );
         }
-        creationId = await container({ media_type: "CAROUSEL", children: childIds.join(","), caption: req.caption });
+        creationId = await container({ media_type: "CAROUSEL", children: childIds.join(","), caption: req.caption, ...label });
       }
 
       const res = await meta.goLive(`${account}/media_publish`, { creation_id: creationId }, "Instagram did not publish the post.");

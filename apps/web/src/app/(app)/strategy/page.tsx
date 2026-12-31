@@ -27,7 +27,7 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
     strategiesQuery.order("created_at", { ascending: false }).limit(50),
     supabase.from("trend_signals").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).order("relevance_score", { ascending: false }).limit(200),
     candidatesQuery.order("created_at", { ascending: false }).limit(50),
-    loadAiOptions(supabase, "strategy"),
+    loadAiOptions(supabase, "strategy", [{ scope: "day" }, { scope: "week" }, { scope: "month" }]),
   ]);
 
   const signalsByBrand: Record<string, TrendSignal[]> = {};
@@ -59,7 +59,7 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         strategies={(strategiesRes.data ?? []) as Strategy[]}
         signalsByBrand={signalsByBrand}
-        aiOptions={aiOptions[0]!}
+        aiOptions={{ day: aiOptions[0]!, week: aiOptions[1]!, month: aiOptions[2]! }}
         initialSignalIds={pickedIds}
         initialBrandId={initialBrandId}
         competitorCandidates={(candidatesRes.data ?? []) as CompetitorCandidate[]}

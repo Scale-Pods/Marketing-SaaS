@@ -1454,6 +1454,23 @@ begin
 
   select * into res from isolation_test.try('postgres', format('select * from public.start_content_job(%L, %L, %L, %L, ''{"scope":"year"}''::jsonb)', 'strategy.generate', v_a, v_brand_a, v_user));
   perform isolation_test.record('research', 'start_content_job', 'postgres', 'unknown scope refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  -- The goal the person chose is kept on the plan, and only a sensible one
+  for v_status, v_msg in select * from (values
+    ('{"goal":"leads","goal_target":25,"today":"2027-01-04"}', 'leads/25/2027-01-04'),
+    ('{"goal":"","goal_target":25,"today":"2027-01-04"}', '/-/2027-01-04'),
+    ('{"goal":"sales","goal_target":"25; drop","today":"2027-01-04"}', 'sales/-/2027-01-04'),
+    ('{"goal":"sales","goal_target":-3,"today":"2027-02-31"}', 'sales/-/' || current_date)) t(i, o)
+  loop
+    select job_id, row_id into v_job2, v_row2 from public.start_content_job('strategy.generate', v_a, v_brand_a, v_user, v_status::jsonb);
+    select goal || '/' || coalesce(goal_target::text, '-') || '/' || starts_on into v_status2 from public.strategies where id = v_row2;
+    perform isolation_test.record('research', 'start_content_job', 'postgres', 'the goal, number and first day are kept: ' || v_msg, v_status2 = v_msg, coalesce(v_status2, '-'));
+    delete from public.strategies where id = v_row2;
+    delete from public.jobs where id = v_job2;
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select * from public.start_content_job(%L, %L, %L, %L, ''{"goal":"fame"}''::jsonb)', 'strategy.generate', v_a, v_brand_a, v_user));
+  perform isolation_test.record('research', 'start_content_job', 'postgres', 'unknown goal refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_admin', 'update public.strategies set goal = ''sales'', goal_target = 1');
+  perform isolation_test.record('strategy', 'strategies.goal', 'a_admin', 'the goal is set through the app only', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
   select * into res from isolation_test.try('postgres', format('select * from public.start_content_job(%L, %L, %L, %L, ''{}''::jsonb)', 'intelligence.generate', v_a, v_brand_b, v_user));
   perform isolation_test.record('research', 'start_content_job', 'postgres', 'brand from another workspace refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
   select * into res from isolation_test.try('postgres', format('select * from public.start_content_job(%L, %L, %L, %L, ''{}''::jsonb)', 'rm.rf', v_a, v_brand_a, v_user));
@@ -2767,6 +2784,12 @@ begin
   select platform_options into v_opts from public.scheduled_posts where id = v_post;
   perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'the Instagram Story choice is kept, and nothing else with it',
     v_opts = '{"placement":"story"}'::jsonb, coalesce(v_opts::text, '-'));
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set platform_options = ''{"placement":"story","made_with_ai":true,"first_comment":"unreviewed"}'' where id = %L', v_post));
+  select platform_options into v_opts from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish', 'guard_post_approval', 'a_admin', 'and so is "made with AI"', v_opts = '{"placement":"story","made_with_ai":true}'::jsonb, coalesce(v_opts::text, '-'));
+  perform isolation_test.try('a_admin', format('update public.scheduled_posts set platform_options = ''{"made_with_ai":"unreviewed words"}'' where id = %L', v_post));
+  select platform_options into v_opts from public.scheduled_posts where id = v_post;
+  perform isolation_test.record('publish', 'guard_post_approval', 'a_admin', 'but only as yes', v_opts = '{}'::jsonb, coalesce(v_opts::text, '-'));
   perform isolation_test.try('a_admin', format('update public.scheduled_posts set platform_options = ''{}'' where id = %L', v_post));
   select * into res from isolation_test.try('a_admin', format('update public.scheduled_posts set content_item_id = null where id = %L', v_post));
   perform isolation_test.record('publish_approval', 'scheduled_posts', 'a_admin', 'nor detached from what was approved', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
@@ -6579,8 +6602,8 @@ declare
   v_p0 uuid; v_p1 uuid; v_p2 uuid; v_p3 uuid; v_job uuid; v_row uuid; v_car uuid; v_vid uuid; v_item uuid; v_n int; v_t text; v_before timestamptz;
   v_cal jsonb := '[
     {"scheduled_date":"2027-03-02","platform":"instagram","content_type":"carousel","title":"Second day"},
-    {"scheduled_date":"2027-03-01","platform":"instagram","content_type":"post","title":"First day","hook":"A hook","pillar":"Trust"},
-    {"scheduled_date":null,"platform":"linkedin","content_type":"post","title":"Any day"},
+    {"scheduled_date":"2027-03-01","platform":"instagram","content_type":"post","title":"First day","hook":"A hook","pillar":"Trust","stage":"consider"},
+    {"scheduled_date":null,"platform":"linkedin","content_type":"post","title":"Any day","stage":"someday"},
     {"scheduled_date":"2027-03-03","platform":"instagram","content_type":"video","title":"Third day"}]';
   v_brief text := 'select * from public.start_studio_job(''studio.brief'', %L, %L, %L, %L::jsonb)';
   v_base jsonb := '{"topic":"T","platform":"instagram","aspect_ratio":"4:5","style_id":"editorial-photo","model":"gpt-image-1-mini","source_kind":"strategy"}';
@@ -6608,6 +6631,9 @@ begin
     where s.id = v_s;
   perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'the calendar carries the same posts, in the same order, with their ids', v_n = 4, 'matching=' || v_n);
   perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'hook and pillar are kept', exists (select 1 from public.plan_posts where strategy_id = v_s and hook = 'A hook' and pillar = 'Trust'));
+  perform isolation_test.record('plan', 'sync_plan_posts', 'postgres', 'the stage is kept, and an unknown one left out',
+    (select string_agg(coalesce(stage, '-'), '|' order by position) from public.plan_posts where strategy_id = v_s) = 'consider|-|-|-'
+    and (select content_calendar->0->>'stage' from public.strategies where id = v_s) = 'consider' and not (select content_calendar->3 ? 'stage' from public.strategies where id = v_s));
   select id into v_p0 from public.plan_posts where strategy_id = v_s and position = 0;
   select id into v_p1 from public.plan_posts where strategy_id = v_s and position = 1;
   select id into v_p2 from public.plan_posts where strategy_id = v_s and position = 2;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Target } from "lucide-react";
 import type { AiOption } from "@growth-os/shared";
-import type { Brand, CompetitorCandidate, Strategy, TrendSignal } from "@growth-os/db";
+import type { Brand, CompetitorCandidate, Strategy, StrategyScope, TrendSignal } from "@growth-os/db";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -22,7 +22,7 @@ interface Props {
   initialSignalIds: string[];
   initialBrandId: string | null;
   /** The AIs that can write a strategy, with their prices. */
-  aiOptions: AiOption[];
+  aiOptions: Record<StrategyScope, AiOption[]>;
   competitorCandidates: CompetitorCandidate[];
 }
 

@@ -285,12 +285,15 @@ async function main() {
     const whole = mockFetch((c) => (c.url.includes("uploadType") ? new Response(null, { status: 200, headers: { location: "https://upload.yt/s3" } }) : c.url === "https://cdn/v.mp4" ? new Response("x", { status: 200 }) : json({ id: "V3" })));
     const w = direct(whole.fn);
     w.store.rows.set("sa-1", creds());
-    await w.provider.publish(req({ platform: "youtube", caption: "A <b> title\nEverything else", media: [{ url: "https://cdn/v.mp4", type: "video" }] }));
-    const sent = JSON.parse(String(whole.calls.find((c) => c.url.includes("uploadType"))!.body)).snippet;
+    await w.provider.publish(req({ platform: "youtube", caption: "A <b> title\nEverything else", media: [{ url: "https://cdn/v.mp4", type: "video" }], madeWithAi: true }));
+    const whole2 = JSON.parse(String(whole.calls.find((c) => c.url.includes("uploadType"))!.body));
+    assert.equal(whole2.status.containsSyntheticMedia, true, "a video made with AI says so");
+    const sent = whole2.snippet;
     assert.equal(sent.title, "A b title", "YouTube refuses angle brackets");
     assert.equal(sent.description, "A b title\nEverything else");
     assert.equal(start.status.privacyStatus, "public");
     assert.equal(start.status.selfDeclaredMadeForKids, false);
+    assert.equal("containsSyntheticMedia" in start.status, false);
     assert.equal(m.calls.find((c) => c.url === "https://upload.yt/session1")!.method, "PUT");
     const priv = await (async () => {
       const m2 = mockFetch((c) => (c.url.includes("uploadType") ? new Response(null, { status: 200, headers: { location: "https://upload.yt/s2" } }) : c.url === "https://cdn/v.mp4" ? new Response("x", { status: 200 }) : json({ id: "V2" })));

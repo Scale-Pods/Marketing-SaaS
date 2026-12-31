@@ -124,6 +124,7 @@ export async function publishPost(d: PublishDeps, postId: string): Promise<Publi
       caption: post.caption,
       media,
       options: post.platform_options,
+      madeWithAi: post.platform_options.made_with_ai === true || media.some((m) => m.ai),
     });
   } catch (e) {
     const err = e instanceof SocialError ? e : socialError("UNKNOWN");

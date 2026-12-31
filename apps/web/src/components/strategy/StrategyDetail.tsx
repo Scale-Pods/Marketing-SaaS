@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeft, CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
-import { aiModelName, creditsText, type PlanProgress } from "@growth-os/shared";
+import { aiModelName, creditsText, strategyMarkdown, type GoalResults, type PlanProgress } from "@growth-os/shared";
 import type { Strategy, StrategySectionKey } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -16,6 +16,8 @@ import { useJob } from "@/lib/use-job";
 import { approveStrategyAction, regenerateStrategySectionAction } from "@/app/research/actions";
 import { PlanPosts, type PlanPostCard } from "./PlanPosts";
 import { PlatformCards, SectionContent } from "./SectionContent";
+import { StrategyDocument } from "./StrategyDocument";
+import { StrategyOverview } from "./StrategyOverview";
 import { STATUS_META, TABS, localCalendarDate, type TabKey } from "./strategy-meta";
 
 interface Props {
@@ -26,7 +28,7 @@ interface Props {
   today: string;
   progress: PlanProgress;
   /** What writing one part again costs with the AI that wrote it. Null while that AI is switched off. */
-  sectionCredits: number | null;
+  credits: { section: number | null; calendar: number | null };
   /** The bar at the top already leads to the next post of this plan, so it is not offered twice. */
   guided: boolean;
   /** Whether this person may approve it; where two people are asked for, the maker may not. */
@@ -34,48 +36,23 @@ interface Props {
   canSchedule: boolean;
   /** The brand's content pillars and the share each should get. */
   pillars: { name: string; target: number }[];
+  /** What the published posts of this plan have reached. Null when there is nothing to show yet. */
+  results: GoalResults | null;
+  brandName: string;
 }
 
-/** How the planned posts split across the brand's pillars, next to the split the brand asked for. */
-function PillarBalance({ strategy, pillars }: Pick<Props, "strategy" | "pillars">) {
-  const planned = strategy.content_calendar ?? [];
-  if (pillars.length === 0 || planned.length === 0) return null;
-  const share = (name: string) => Math.round((planned.filter((p) => (p.pillar ?? "").trim().toLowerCase() === name.trim().toLowerCase()).length / planned.length) * 100);
-  return (
-    <Card className="space-y-3 p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-semibold text-foreground">Pillar balance</h3>
-        <span className="text-xs text-muted-foreground">Your target against the {planned.length} posts in this plan</span>
-      </div>
-      {pillars.map((p) => (
-        <div key={p.name} className="grid grid-cols-[minmax(90px,160px)_1fr] items-center gap-3 text-xs">
-          <span className="truncate font-medium text-foreground">{p.name}</span>
-          <div className="space-y-1">
-            {[
-              { label: "Target", value: p.target, color: "var(--accent-green)" },
-              { label: "Plan", value: share(p.name), color: "var(--accent-blue)" },
-            ].map((b) => (
-              <div key={b.label} className="flex items-center gap-2">
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-fill-tertiary">
-                  <div className="h-full rounded-full" style={{ width: `${Math.min(100, b.value)}%`, background: b.color }} />
-                </div>
-                <span className="w-20 shrink-0 text-muted-foreground">
-                  {b.label} {b.value}%
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </Card>
-  );
-}
+const VIEWS = [
+  { key: "overview", label: "Overview" },
+  { key: "details", label: "Details" },
+  { key: "document", label: "Document" },
+] as const;
 
-export function StrategyDetail({ strategy, posts, today, progress, sectionCredits, guided, canApprove, canSchedule, pillars }: Props) {
+export function StrategyDetail({ strategy, posts, today, progress, credits, guided, canApprove, canSchedule, pillars, results, brandName }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [tab, setTab] = useState<TabKey>("campaign_planning");
+  const [tab, setTab] = useState<TabKey>("goal_plan");
+  const [view, setView] = useState<(typeof VIEWS)[number]["key"]>("overview");
   const [regen, setRegen] = useState<{ jobId: string; label: string } | null>(null);
 
   const jobId = regen?.jobId ?? (strategy.status === "processing" ? strategy.job_id : null);
@@ -114,12 +91,17 @@ export function StrategyDetail({ strategy, posts, today, progress, sectionCredit
     });
   }
 
-  const regenButton = (section: StrategySectionKey | "content_calendar", label: string) => (
-    <Button variant="ghost" onClick={() => regenerate(section, label)} disabled={busy || sectionCredits === null} title={sectionCredits === null ? "The AI that wrote this plan is switched off right now." : undefined} className="min-h-[36px]">
-      <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Regenerate{sectionCredits === null ? "" : ` (about ${creditsText(sectionCredits)})`}
-    </Button>
-  );
+  const regenButton = (section: StrategySectionKey | "content_calendar", label: string, verb = "Regenerate") => {
+    const price = section === "content_calendar" ? credits.calendar : credits.section;
+    return (
+      <Button variant="ghost" onClick={() => regenerate(section, label)} disabled={busy || price === null} title={price === null ? "The AI that wrote this plan is switched off right now." : undefined} className="min-h-[36px]">
+        <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> {verb}{price === null ? "" : ` (about ${creditsText(price)})`}
+      </Button>
+    );
+  };
+
   const activeTab = TABS.find((t) => t.key === tab)!;
+  const source = { scope: strategy.scope, sections: strategy.sections, calendar: posts, summary: strategy.ai_summary };
 
   return (
     <div className="space-y-5">
@@ -184,19 +166,52 @@ export function StrategyDetail({ strategy, posts, today, progress, sectionCredit
 
       {ready && (
         <>
-          <Card className="space-y-3 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-semibold text-foreground">Posts in this plan</h3>
-                <p className="text-xs text-muted-foreground">Regenerating replaces only the posts nobody has started.</p>
-              </div>
-              {regenButton("content_calendar", "the planned posts")}
-            </div>
-            <PlanPosts posts={posts} today={today} canSchedule={canSchedule} />
-          </Card>
+          <div role="group" aria-label="How to look at this strategy" className="panel inline-flex gap-1 !rounded-full !p-1">
+            {VIEWS.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                aria-pressed={view === v.key}
+                onClick={() => setView(v.key)}
+                className={`min-h-[36px] rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${view === v.key ? "bg-primary text-ctaText" : "text-foreground hover:bg-fill-secondary"}`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
 
-          <PillarBalance strategy={strategy} pillars={pillars} />
+          {view === "overview" && (
+            <StrategyOverview
+              source={source}
+              pillars={pillars}
+              results={results}
+              addGoal={
+                <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
+                  <div>
+                    <h3 className="font-semibold text-foreground">This plan has no goal yet</h3>
+                    <p className="text-xs text-muted-foreground">It was made before goals were added. Add one to see what the plan is working towards.</p>
+                  </div>
+                  {regenButton("goal_plan", "the goal", "Add a goal")}
+                </Card>
+              }
+            >
+              <Card className="space-y-3 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-foreground">Posts in this plan</h3>
+                    <p className="text-xs text-muted-foreground">Regenerating replaces only the posts nobody has started.</p>
+                  </div>
+                  {regenButton("content_calendar", "the planned posts")}
+                </div>
+                <PlanPosts posts={posts} today={today} canSchedule={canSchedule} />
+              </Card>
+            </StrategyOverview>
+          )}
 
+          {view === "document" && <StrategyDocument markdown={strategyMarkdown(source, `${brandName}: ${strategy.scope} plan`)} fileName={`strategy-${strategy.starts_on ?? strategy.created_at.slice(0, 10)}.md`} />}
+
+          {view === "details" && (
+            <>
           <Card className="space-y-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-foreground">Platform strategy</h3>
@@ -231,6 +246,8 @@ export function StrategyDetail({ strategy, posts, today, progress, sectionCredit
             </div>
             <SectionContent section={tab} value={strategy.sections?.[tab]} />
           </Card>
+            </>
+          )}
         </>
       )}
     </div>

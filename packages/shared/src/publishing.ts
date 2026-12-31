@@ -97,3 +97,13 @@ export function validatePostContent(
   }
   return { ok: true };
 }
+
+/**
+ * Whether a file was made by AI, from where our own studios keep it. A video may be made of moving slides, which are not
+ * AI pictures: `video` is then its video job, to look up.
+ */
+export function aiFile(path: string): { ai: true } | { ai: false; video?: string } {
+  const [, folder, id] = /^org\/[^/]+\/brand\/[^/]+\/(studio|video)\/([^/]+)\//.exec(path) ?? [];
+  if (folder === "studio") return { ai: true };
+  return folder === "video" ? { ai: false, video: id } : { ai: false };
+}

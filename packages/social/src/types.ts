@@ -18,6 +18,8 @@ export interface MediaItem {
   /** A short-lived URL the provider can fetch. */
   url: string;
   type: "image" | "video" | "pdf";
+  /** Made by AI. */
+  ai?: boolean;
 }
 
 /** Which of our own account rows a call is for. Needed by providers that hold the login token themselves. */
@@ -35,6 +37,11 @@ export interface PublishRequest extends AccountRef {
   caption: string;
   media: MediaItem[];
   options: Record<string, unknown>;
+  /**
+   * The post shows something made by AI. Instagram stops recommending realistic AI pictures that do not say so, and
+   * YouTube asks for it. Facebook, X and LinkedIn have no field for it.
+   */
+  madeWithAi?: boolean;
 }
 
 export interface PublishResult {

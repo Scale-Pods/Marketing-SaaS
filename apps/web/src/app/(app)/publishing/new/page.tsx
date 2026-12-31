@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAppContext } from "@/lib/app-context";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
-import { isDayKey } from "@growth-os/shared";
+import { aiFile, isDayKey } from "@growth-os/shared";
 import { blockedReason } from "@/lib/publish-rules";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
@@ -51,8 +51,13 @@ export default async function NewPostPage({ searchParams }: { searchParams: Prom
         .order("position", { ascending: true });
       const files = (mediaData ?? []) as ContentItemMedia[];
       const urls = await signMediaPaths(org.id, files.map((m) => m.path));
+      const made = files.map((m) => aiFile(m.path));
+      const { data: video } = row.video_job_id && made.some((f) => !f.ai && f.video)
+        ? await supabase.from("video_jobs").select("mode").eq("org_id", org.id).eq("id", row.video_job_id).maybeSingle()
+        : { data: null };
       item = {
         id: row.id,
+        madeWithAi: made.some((f) => f.ai) || video?.mode === "clips",
         title: row.title,
         caption: row.post_caption ?? "",
         blockedReason: blockedReason(row.status, row.approved_at, approvalRequired),

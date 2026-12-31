@@ -1,12 +1,13 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { aiChoiceOf, canOpenScreen, nextStep, planPostView, planProgress } from "@growth-os/shared";
+import { aiChoiceOf, canOpenScreen, nextStep, planGoal, planPostView, planProgress, type AiOption } from "@growth-os/shared";
 import type { Strategy } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
 import { loadAiOptions } from "@/lib/api/ai-options";
 import { loadPlanWork } from "@/lib/plan-work";
+import { loadPlanResults } from "@/lib/plan-results";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StrategyDetail } from "@/components/strategy/StrategyDetail";
@@ -25,11 +26,12 @@ export default async function StrategyDetailPage({ params }: { params: Promise<{
   const strategy = data as Strategy;
   const calendar = strategy.content_calendar ?? [];
 
-  const [pillarsRes, mayApprove, work, sectionPrices] = await Promise.all([
+  const [pillarsRes, mayApprove, work, sectionPrices, calendarPrices] = await Promise.all([
     supabase.from("brand_pillars").select("name, target_share_pct").eq("org_id", org.id).eq("brand_id", strategy.brand_id),
     supabase.rpc("can_approve_strategy", { p_strategy: id }),
     loadPlanWork(calendar.map((p) => p.id).join()),
     loadAiOptions(supabase, "section"),
+    loadAiOptions(supabase, "calendar", [{ scope: strategy.scope }]),
   ]);
 
   // Where each planned post stands, from the post itself, with its first picture.
@@ -47,9 +49,10 @@ export default async function StrategyDetailPage({ params }: { params: Promise<{
     return { ...post, view, thumb: (path && urls[path]) || null };
   });
 
-  const journey = await loadJourney();
+  const [journey, results] = await Promise.all([loadJourney(), planGoal(strategy.sections) ? loadPlanResults(itemIds) : null]);
   const progress = planProgress({ id, posts: calendar }, work, today, canOpen);
   const next = journey ? nextStep(journey, role, features) : null;
+  const priceOf = (options: AiOption[]) => options.find((o) => o.id === aiChoiceOf(strategy.ai_model).id)?.about ?? null;
   const publishing = features.find((f) => f.feature === "publishing")?.level;
 
   return (
@@ -61,9 +64,11 @@ export default async function StrategyDetailPage({ params }: { params: Promise<{
         posts={posts}
         today={today}
         progress={progress}
-        sectionCredits={sectionPrices[0]!.find((o) => o.id === aiChoiceOf(strategy.ai_model).id)?.about ?? null}
+        credits={{ section: priceOf(sectionPrices[0]!), calendar: priceOf(calendarPrices[0]!) }}
         guided={next !== null && next.href === progress.next?.href}
         canApprove={mayApprove.data === true}
+        results={results}
+        brandName={ctx.brands.find((b) => b.id === strategy.brand_id)?.name ?? org.name}
         canSchedule={role === "owner" || role === "admin" || publishing === "edit" || publishing === "full"}
         pillars={((pillarsRes.data ?? []) as { name: string; target_share_pct: number }[]).map((p) => ({ name: p.name, target: p.target_share_pct }))}
       />

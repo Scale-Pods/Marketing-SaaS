@@ -539,6 +539,7 @@ export type TrendSignal = {
 
 export type StrategyScope = "day" | "week" | "month";
 export type StrategySectionKey =
+  | "goal_plan"
   | "campaign_planning"
   | "weekly_content_strategy"
   | "content_pillars"
@@ -554,6 +555,8 @@ export type CalendarItem = {
   title: string;
   hook?: string;
   pillar?: string;
+  /** discover, consider or act. */
+  stage?: string;
 };
 export type Strategy = {
   id: string;
@@ -564,6 +567,11 @@ export type Strategy = {
   scope: StrategyScope;
   platform: string;
   content_type: string;
+  /** What the person chose; empty when they left it to the AI. */
+  goal: "" | "awareness" | "engagement" | "leads" | "sales";
+  goal_target: number | null;
+  /** The first day of the plan. Null for plans made before it was kept. */
+  starts_on: string | null;
   source_signal_ids: string[];
   source_signals_snapshot: { id: string; source: string; topic: string }[];
   ai_summary: string | null;
@@ -593,6 +601,7 @@ export type PlanPost = {
   scheduled_date: string | null;
   hook: string | null;
   pillar: string | null;
+  stage: string | null;
   created_at: string;
   updated_at: string;
 };

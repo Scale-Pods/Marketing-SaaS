@@ -121,7 +121,7 @@ export function youtubeAdapter(cfg: YouTubeConfig): PlatformAdapter {
           description: withinBytes(plain(typeof req.options.description === "string" ? req.options.description : req.caption), 5000),
           categoryId: "22",
         },
-        status: { privacyStatus: privacy, selfDeclaredMadeForKids: req.options.madeForKids === true },
+        status: { privacyStatus: privacy, selfDeclaredMadeForKids: req.options.madeForKids === true, ...(req.madeWithAi ? { containsSyntheticMedia: true } : {}) },
       };
 
       // Step 1: tell YouTube what is coming; it answers with a one-time upload address.

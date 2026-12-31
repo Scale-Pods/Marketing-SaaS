@@ -13,7 +13,11 @@ function fakeDb(assets: { id: string; org_id: string; path: string; kind: string
     from: () => ({
       select: () => ({
         in: (_c: string, ids: string[]) => ({
-          eq: async (_col: string, org: string) => ({ data: assets.filter((a) => ids.includes(a.id) && a.org_id === org), error: null }),
+          eq: (_col: string, org: string) => {
+            const data = assets.filter((a) => ids.includes(a.id) && a.org_id === org);
+            // the video look-up asks for one kind more: videos made of AI clips
+            return Object.assign(Promise.resolve({ data, error: null }), { eq: async (_mode: string, mode: string) => ({ data: data.filter((a) => a.kind === mode), error: null }) });
+          },
         }),
       }),
     }),
@@ -31,6 +35,17 @@ function post(over: Partial<PostRecord>): PostRecord {
 }
 
 const refused = (p: Promise<unknown>) => assert.rejects(p, (e: unknown) => e instanceof SocialError && e.code === "MEDIA_INVALID");
+
+/** A post says it was made with AI when one of our studios made a picture for it with AI, and only then. */
+async function aiLabel() {
+  const store = supabasePublishStore(fakeDb([{ id: "v-clips", org_id: "org-1", path: "", kind: "clips" }, { id: "v-slides", org_id: "org-1", path: "", kind: "motion" }]), objects);
+  const from = async (...paths: string[]) => (await store.mediaFor(post({ content_item_id: "c1", media: paths.map((path) => ({ path, kind: /mp4$/.test(path) ? "video" : "image" })) }))).map((m) => m.ai === true);
+  const at = "org/org-1/brand/b1";
+  assert.deepEqual(await from(`${at}/studio/s1/1.jpg`, `${at}/uploads/own.jpg`), [true, false], "an AI picture, next to the customer's own");
+  assert.deepEqual(await from(`${at}/carousel/c1/1.png`), [false], "slides are drawn from a design");
+  assert.deepEqual(await from(`${at}/video/v-clips/out.mp4`), [true]);
+  assert.deepEqual(await from(`${at}/video/v-slides/out.mp4`), [false], "a video of moving slides");
+}
 
 /** Instagram takes only JPEG and X only pictures up to 5 MB: a copy is made for them, the original stays as it was. */
 async function pictures() {
@@ -104,6 +119,7 @@ async function main() {
   await refused(store.mediaFor(post({ media: [{ asset_id: "missing" }] })));
 
   assert.deepEqual(await store.mediaFor(post({})), [], "no media is fine");
+  await aiLabel();
   await pictures();
   process.stdout.write("publish media tests passed\n");
 }

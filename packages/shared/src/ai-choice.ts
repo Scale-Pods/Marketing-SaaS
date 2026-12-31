@@ -36,15 +36,19 @@ export const aiChoiceOf = (model: string | null | undefined): AiChoice => AI_CHO
 /** How a model is named to people: "Claude Sonnet 5.6". */
 export const aiModelName = (model: string | null | undefined): string | null => (model ? (askModel(model)?.label ?? model) : null);
 
-export type AiJob = "report" | "strategy" | "section";
-const KIND: Record<AiJob, string> = { report: "intelligence.generate", strategy: "strategy.generate", section: "strategy.regenerate_section" };
+/** A calendar is a part of a strategy, and the only one whose size follows the length of the plan. */
+export type AiJob = "report" | "strategy" | "section" | "calendar";
+const KIND: Record<AiJob, string> = { report: "intelligence.generate", strategy: "strategy.generate", section: "strategy.regenerate_section", calendar: "strategy.regenerate_section" };
 
 /** Tokens a job usually takes, the model's own thinking included: a little over what real runs took on 31 Dec 2026. */
 const TYPICAL: Record<AiJob, { input: number; output: number }> = {
   report: { input: 18_000, output: 3_300 },
-  strategy: { input: 12_000, output: 2_600 },
-  section: { input: 1_600, output: 600 },
+  strategy: { input: 17_500, output: 2_700 },
+  section: { input: 1_900, output: 500 },
+  calendar: { input: 2_100, output: 650 },
 };
+/** A month has about four times the posts of a week to write. */
+const MONTH_OUTPUT = 2_400;
 /** Parts a report usually has written by the AI. */
 const REPORT_PARTS = 7;
 
@@ -55,17 +59,18 @@ export interface AiPrice {
   most: number;
 }
 
-/** What only some reports have: pages that are read, and the parts written from them. */
+/** What makes some jobs bigger: a report's pages and the parts written from them, a strategy's length. */
 export interface AiExtras {
   parts?: number;
   credits?: number;
+  scope?: "day" | "week" | "month";
 }
 
 /** The price of a job. `rates` are the chosen model's own; the fast one has a fixed estimate. Both are charged at exact cost. */
 export function aiPrice(choice: AiChoice, job: AiJob, rates: AskRates | null, extras: AiExtras = {}): AiPrice {
-  const { parts = 0, credits = 0 } = extras;
+  const { parts = 0, credits = 0, scope } = extras;
   const { size = { input: 1, output: 1 } } = choice;
-  const tokens = { input: TYPICAL[job].input * size.input, output: TYPICAL[job].output * size.output, cached: 0, write: 0 };
+  const tokens = { input: TYPICAL[job].input * size.input, output: (TYPICAL[job].output + (scope === "month" ? MONTH_OUTPUT : 0)) * size.output, cached: 0, write: 0 };
   const one = choice.model === null || !rates ? (ESTIMATED_CREDITS[KIND[job]] ?? 1) : askCostUsd(rates, tokens) * CREDIT_DEFAULTS.CREDITS_PER_USD;
   const writing = Math.ceil(Math.round(one * (1 + parts / REPORT_PARTS) * 1e4) / 1e4);
   // Well over: a long website is read by four of a report's parts, and an answer may need a second try.

@@ -116,8 +116,8 @@ export const savePostsAction = withOrgAction({ ...OPTS, input: saveInput }, asyn
     }
   }
 
-  // "Story" only concerns Instagram, and is the one choice the database keeps on a post made from content.
-  const { placement, ...otherOptions } = i.platformOptions;
+  // "Story" and "made with AI" are the choices the database keeps on a post made from content. Story is for Instagram only.
+  const { placement, made_with_ai: madeWithAi, ...otherOptions } = i.platformOptions;
   const rows = accounts.map((a) => ({
     org_id: ctx.orgId,
     brand_id: i.brandId,
@@ -125,7 +125,7 @@ export const savePostsAction = withOrgAction({ ...OPTS, input: saveInput }, asyn
     content_item_id: i.contentItemId ?? null,
     caption: i.contentItemId ? "" : i.caption,
     media: i.contentItemId ? [] : (i.media as unknown as Json[]),
-    platform_options: { ...(i.contentItemId ? {} : otherOptions), ...(a.platform === "instagram" && placement === "story" ? { placement } : {}) },
+    platform_options: { ...(i.contentItemId ? {} : otherOptions), ...(madeWithAi === true ? { made_with_ai: true } : {}), ...(a.platform === "instagram" && placement === "story" ? { placement } : {}) },
     status: i.mode === "schedule" ? ("scheduled" as const) : ("draft" as const),
     scheduled_for: i.mode === "schedule" ? i.scheduledFor! : null,
     created_by: ctx.user.id,

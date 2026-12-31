@@ -9,6 +9,10 @@ export interface StrategyRow {
   scope: "day" | "week" | "month";
   platform: string;
   content_type: string;
+  goal: "" | "awareness" | "engagement" | "leads" | "sales";
+  goal_target: number | null;
+  /** The first day of the plan; null for plans made before it was kept. */
+  starts_on: string | null;
   source_signal_ids: string[];
   source_signals_snapshot: { id: string; source: string; topic: string }[];
   sections: Record<string, unknown>;
@@ -65,7 +69,7 @@ function must(error: { message: string } | null, what: string) {
 }
 
 export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
-  const strategyCols = "id, status, scope, platform, content_type, source_signal_ids, source_signals_snapshot, sections, content_calendar, ai_summary, error_detail, ai_model";
+  const strategyCols = "id, status, scope, platform, content_type, goal, goal_target, starts_on, source_signal_ids, source_signals_snapshot, sections, content_calendar, ai_summary, error_detail, ai_model";
   return {
     async loadBrandContext(orgId, brandId) {
       const [brand, profile, kit, voice, facts, pillars] = await Promise.all([

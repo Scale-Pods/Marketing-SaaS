@@ -20,6 +20,8 @@ export interface ComposerItem {
   /** Null when it can be published; otherwise why not. The database enforces the same rule. */
   blockedReason: string | null;
   media: { kind: MediaKindKey; url: string | null }[];
+  /** One of its files was made by AI in a studio here. */
+  madeWithAi: boolean;
 }
 
 interface PostComposerProps {
@@ -94,6 +96,7 @@ export function PostComposer({ accounts, brandId, brandName, item, day = null, p
   const [uploading, setUploading] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [story, setStory] = useState(false);
+  const [aiTicked, setAiTicked] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pickKind = useRef<(typeof PICKERS)[number]>(PICKERS[0]);
 
@@ -118,7 +121,10 @@ export function PostComposer({ accounts, brandId, brandName, item, day = null, p
   const selected = accounts.filter((a) => selectedIds.includes(a.id));
   // Feed or Story is chosen when publishing, so it is not offered on a post that still has to be reviewed.
   const offerStory = !reviewFirst && selected.some((a) => a.platform === "instagram");
-  const options: Record<string, string> = offerStory && story ? { placement: "story" } : {};
+  // The networks that take an "AI" label. What our studios made is labelled by itself; for other files the person says so.
+  const labelled = [...new Set(selected.map((a) => a.platform).filter((p) => p === "instagram" || p === "youtube"))].map((p) => PLATFORM_LIMITS[p as PlatformKey].label);
+  const offerAi = !reviewFirst && media.length > 0 && labelled.length > 0;
+  const options: Record<string, string | boolean> = { ...(offerStory && story ? { placement: "story" } : {}), ...(offerAi && !item?.madeWithAi && aiTicked ? { made_with_ai: true } : {}) };
   const checks = selected.map((account) => {
     const platform = account.platform as PlatformKey;
     const rule = PLATFORM_LIMITS[platform];
@@ -420,6 +426,19 @@ export function PostComposer({ accounts, brandId, brandName, item, day = null, p
               </div>
               {story && <p className="text-[11px] text-muted-foreground">A Story shows only the picture or video. The post text does not appear on it. A tall 9:16 file works best.</p>}
             </div>
+          )}
+
+          {offerAi && (
+            item?.madeWithAi ? (
+              <p className="pt-2 text-xs text-muted-foreground">Made with AI, so {labelled.join(" and ")} will show an AI label on it. Without one, realistic AI pictures are shown to fewer people.</p>
+            ) : (
+              <label className="flex cursor-pointer items-start gap-2 pt-2 text-xs text-muted-foreground">
+                <input type="checkbox" checked={aiTicked} onChange={(e) => setAiTicked(e.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" />
+                <span>
+                  <span className="font-semibold text-foreground">These files were made with AI.</span> Tick this if they look real but are not: {labelled.join(" and ")} {labelled.length > 1 ? "ask" : "asks"} for a label.
+                </span>
+              </label>
+            )
           )}
 
           {checks.length > 0 && (

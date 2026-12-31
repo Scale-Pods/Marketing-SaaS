@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Coins, Target, X } from "lucide-react";
 import { clsx } from "clsx";
-import { DEFAULT_AI_CHOICE, type AiChoiceId, type AiOption } from "@growth-os/shared";
+import { DEFAULT_AI_CHOICE, GOAL_METRICS, STRATEGY_GOALS, type AiChoiceId, type AiOption, type StrategyGoalId } from "@growth-os/shared";
 import type { Brand, StrategyScope, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -27,7 +27,8 @@ interface Props {
   signalsByBrand: Record<string, TrendSignal[]>;
   /** Trends picked on the Trends screen arrive ticked. */
   initialSignalIds: string[];
-  aiOptions: AiOption[];
+  /** The AIs to pick from, priced for each length of plan. */
+  aiOptions: Record<StrategyScope, AiOption[]>;
 }
 
 export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signalsByBrand, initialSignalIds, aiOptions }: Props) {
@@ -40,8 +41,12 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
   const [scope, setScope] = useState<StrategyScope>("week");
   const [platform, setPlatform] = useState<string>("");
   const [contentType, setContentType] = useState<string>("");
+  const [goal, setGoal] = useState<StrategyGoalId | "">("");
+  const [target, setTarget] = useState("");
+  const metric = STRATEGY_GOALS.find((g) => g.id === goal)?.metric;
   const [ai, setAi] = useState<AiChoiceId>(DEFAULT_AI_CHOICE);
-  const picked = aiOptions.find((o) => o.id === ai) ?? aiOptions[0]!;
+  const options = aiOptions[scope];
+  const picked = options.find((o) => o.id === ai) ?? options[0]!;
 
   const all = signalsByBrand[brandId] ?? [];
   const since = range ? Date.now() - range * 86_400_000 : 0;
@@ -57,6 +62,8 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
         platform: platform || undefined,
         contentType: contentType || undefined,
         signalIds: trends.length ? trends.map((s) => s.id) : undefined,
+        goal: goal || undefined,
+        goalTarget: goal && Number(target) > 0 ? Number(target) : undefined,
         today: localCalendarDate(),
         ai: picked.id,
       });
@@ -153,6 +160,27 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
         </section>
 
         <section className="space-y-2">
+          <h3 className="text-xs font-semibold text-foreground">Main goal</h3>
+          <div className="flex flex-wrap gap-2">
+            <Chip active={goal === ""} onClick={() => setGoal("")}>
+              Suggest one for me
+            </Chip>
+            {STRATEGY_GOALS.map((g) => (
+              <Chip key={g.id} active={goal === g.id} onClick={() => setGoal(g.id)}>
+                {g.label}
+              </Chip>
+            ))}
+          </div>
+          {metric && (
+            <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              Your target, if you have one
+              <input type="text" inputMode="numeric" maxLength={9} value={target} onChange={(e) => setTarget(e.target.value.replace(/\D/g, ""))} placeholder="Leave empty" className="input w-32 !py-1.5 font-normal" />
+              {GOAL_METRICS[metric].label}
+            </label>
+          )}
+        </section>
+
+        <section className="space-y-2">
           <h3 className="text-xs font-semibold text-foreground">Platform</h3>
           <div className="flex flex-wrap gap-2">
             {PLATFORM_OPTIONS.map((o) => (
@@ -174,7 +202,7 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
           </div>
         </section>
 
-        <AiPicker options={aiOptions} value={picked.id} onChange={setAi} disabled={isPending} />
+        <AiPicker options={options} value={picked.id} onChange={setAi} disabled={isPending} />
 
         <p className="text-[11px] text-muted-foreground">Each generation is kept separately. It never replaces your approved strategy until you approve it.</p>
 

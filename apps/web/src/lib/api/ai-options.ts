@@ -27,4 +27,4 @@ export async function pickedAi(supabase: OrgContext["supabase"], job: AiJob, id:
 }
 
 /** Writing one part of a strategy again uses the AI that wrote the rest of it. */
-export const sectionAi = (supabase: OrgContext["supabase"], model: string | null) => pickedAi(supabase, "section", aiChoiceOf(model).id);
+export const sectionAi = (supabase: OrgContext["supabase"], model: string | null, job: "section" | "calendar", scope: AiExtras["scope"]) => pickedAi(supabase, job, aiChoiceOf(model).id, { scope: job === "calendar" ? scope : undefined });

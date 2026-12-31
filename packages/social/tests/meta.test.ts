@@ -254,6 +254,18 @@ async function main() {
     await expectError(instagram(atGoLive.fn).publish(post({ media: [image] })), "UNKNOWN");
   });
 
+  await test("Instagram: a post made with AI says so once, on the post itself; others say nothing", async () => {
+    const labels = async (over: Record<string, unknown>) => {
+      const r = recorder((path) => json(path.startsWith("1/media") ? { id: "C1" } : { status_code: "FINISHED" }));
+      await instagram(r.fetch).publish(post(over));
+      return r.calls.filter((c) => c.path === "1/media").map((c) => c.fields.get("is_ai_generated"));
+    };
+    assert.deepEqual(await labels({ media: [image], madeWithAi: true }), ["true"]);
+    assert.deepEqual(await labels({ media: [video], madeWithAi: true }), ["true"]);
+    assert.deepEqual(await labels({ media: [image, image], madeWithAi: true }), [null, null, "true"], "not on the pictures of a carousel");
+    assert.deepEqual(await labels({ media: [image] }), [null]);
+  });
+
   await test("Instagram: waits minutes for a video, then publishes; every call is signed", async () => {
     let checks = 0;
     const r = recorder((path) => (path === "1/media" ? json({ id: "C1" }) : path === "1/media_publish" ? json({ id: "P1" }) : json({ status_code: ++checks < 40 ? "IN_PROGRESS" : "FINISHED" })));

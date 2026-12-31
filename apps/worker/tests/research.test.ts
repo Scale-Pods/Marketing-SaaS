@@ -27,13 +27,14 @@ function brandCtx(over: { onlyCite?: boolean } = {}): BrandContext {
 
 // ---- fake model + ledger ------------------------------------------------------------------------
 const STRATEGY_JSON: Record<string, unknown> = {
-  campaigns: { campaigns: [{ name: "Spring push", objective: "Leads", duration: "4 weeks", key_message: "Faster changeovers", channels: ["linkedin"] }] },
-  weeks: { weeks: [{ week: "Week 1", theme: "Safety first", posts: [{ day: "Mon", platform: "linkedin", content_type: "post", idea: "Floor safety tips" }] }] },
-  pillars: { pillars: [{ name: "Safety", why: "Plant managers care", example_angles: ["Near-miss stories"] }] },
-  platforms: { platforms: [{ platform: "linkedin", role: "Authority", cadence: "3 per week", formats: ["post"], tips: ["Use plain language"] }] },
+  goal: { goal: "awareness", statement: "Be known to plant managers", metric: "reach", target: 500, why: "A first guess", audience: "Plant managers", message: "Safer changeovers", action: "Book a demo", channels: ["linkedin"], tests: [{ test: "Two openings", learn: "Which is read" }] },
+  campaigns: { campaigns: [{ name: "Spring push", objective: "Leads", start: "2026-12-01", end: "2026-12-05", key_message: "Faster changeovers", channels: ["linkedin"] }] },
+  weeks: { weeks: [{ week: "Week 1", theme: "Safety first", focus: "Show the small fixes" }] },
+  pillars: { pillars: [{ name: "Safety", why: "Plant managers care", purpose: "educate", share: 100, example_angles: ["Near-miss stories"] }] },
+  platforms: { platforms: [{ platform: "linkedin", role: "Authority", goal: "Comments", posts_per_week: 3, cadence: "3 per week", formats: ["post"], tips: ["Use plain language"] }] },
   tactics: { tactics: [{ name: "Demo offer", description: "Offer a demo", metric: "Demo requests" }] },
   ctas: { ctas: [{ cta: "Book a demo", where: "End of posts", rationale: "Approved CTA" }] },
-  items: { items: [{ scheduled_date: "2026-12-02", platform: "linkedin", content_type: "post", title: "Safety tip", hook: "One change that prevents injuries", pillar: "Safety" }] },
+  items: { items: [{ scheduled_date: "2026-12-02", platform: "linkedin", content_type: "post", title: "Safety tip", hook: "One change that prevents injuries", pillar: "Safety", stage: "discover" }] },
 };
 
 class FakeAi {
@@ -108,7 +109,7 @@ interface Mem {
 function mem(over: Partial<Mem> = {}): Mem {
   return {
     report: { id: "rep-1", status: "processing", sections: {}, full_report: null, search_topics: [], error: null },
-    strategy: { id: "str-1", status: "processing", scope: "week", platform: "linkedin", content_type: "", source_signal_ids: ["s1"], source_signals_snapshot: [{ id: "s1", source: "Reddit", topic: "Cobots in small plants" }], sections: {}, content_calendar: [] },
+    strategy: { id: "str-1", status: "processing", scope: "week", platform: "linkedin", content_type: "", goal: "", goal_target: null, starts_on: "2026-12-01", source_signal_ids: ["s1"], source_signals_snapshot: [{ id: "s1", source: "Reddit", topic: "Cobots in small plants" }], sections: {}, content_calendar: [] },
     run: { id: "run-1", status: "pending", requested: ["Reddit", "YouTube", "Google Trends"], completed: [], source_status: {}, summary: null, error: null },
     aiModels: [],
     signals: [],
@@ -392,13 +393,28 @@ async function main() {
     const h = strategyHandler({ store: store(m), gateway: gateway(ai).deps, model: MODEL, now: NOW, log: quietLog });
     await h(hctx(job("strategy.generate", sInput)));
     assert.equal(m.strategy.status, "completed");
-    assert.deepEqual(Object.keys(m.strategy.sections).sort(), ["campaign_planning", "content_pillars", "cta_strategy", "lead_generation_strategy", "platform_strategy", "weekly_content_strategy"]);
+    assert.deepEqual(Object.keys(m.strategy.sections).sort(), ["campaign_planning", "content_pillars", "cta_strategy", "goal_plan", "lead_generation_strategy", "platform_strategy", "weekly_content_strategy"]);
     assert.equal(m.strategy.content_calendar.length, 1);
     assert.ok(m.strategy.ai_summary);
-    assert.equal(ai.calls.length, 8, "6 sections + calendar + summary");
+    assert.equal(ai.calls.length, 9, "7 sections + calendar + summary");
     const cal = ai.calls.find((c) => /content calendar/i.test(c.user))!;
     assert.ok(cal.user.includes("2026-12-01") && cal.user.includes("2026-12-07"));
+    // the goal is set first, and everything after it is told what has been decided
+    assert.ok(/Write the "Goal" part/.test(ai.calls[0]!.user) && !ai.calls[0]!.user.includes("Already decided"));
+    assert.ok(ai.calls[1]!.user.includes("Be known to plant managers"));
+    for (const known of ["Be known to plant managers", "Spring push", '"share":100', '"posts_per_week":3', "Show the small fixes"]) assert.ok(cal.user.includes(known), known);
+    assert.equal((m.strategy.sections.goal_plan as { target_from: string }).target_from, "suggested");
+    assert.equal(m.strategy.content_calendar[0]!.stage, "discover");
     assert.ok(ai.calls.some((c) => c.user.includes("<<<DATA trend>>>") && c.user.includes("Cobots in small plants")), "trends are delimited data");
+  }
+  {
+    // the person's own goal and number stand, whatever the model answers
+    const m = mem();
+    m.strategy.goal = "leads";
+    m.strategy.goal_target = 12;
+    await strategyHandler({ store: store(m), gateway: gateway(new FakeAi()).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.generate", sInput)));
+    const { goal, metric, target, target_from } = m.strategy.sections.goal_plan as Record<string, unknown>;
+    assert.deepEqual([goal, metric, target, target_from], ["leads", "enquiries", 12, "you"]);
   }
   {
     // an invented statistic in a section is rejected and retried once; a clean retry succeeds
@@ -433,7 +449,7 @@ async function main() {
   {
     // retry after a crash: finished sections are not generated again
     const m = mem();
-    m.strategy.sections = { campaign_planning: STRATEGY_JSON.campaigns, weekly_content_strategy: STRATEGY_JSON.weeks, content_pillars: STRATEGY_JSON.pillars, platform_strategy: STRATEGY_JSON.platforms, lead_generation_strategy: STRATEGY_JSON.tactics };
+    m.strategy.sections = { goal_plan: STRATEGY_JSON.goal, campaign_planning: STRATEGY_JSON.campaigns, weekly_content_strategy: STRATEGY_JSON.weeks, content_pillars: STRATEGY_JSON.pillars, platform_strategy: STRATEGY_JSON.platforms, lead_generation_strategy: STRATEGY_JSON.tactics };
     const ai = new FakeAi();
     await strategyHandler({ store: store(m), gateway: gateway(ai).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.generate", sInput)));
     assert.equal(ai.calls.length, 3, "cta + calendar + summary only");
@@ -458,6 +474,15 @@ async function main() {
     const ai3 = new FakeAi();
     await strategySectionHandler({ store: store(m), gateway: gateway(ai3).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.regenerate_section", { strategy_id: "str-1", section: "content_calendar", today: "2026-12-01" })));
     assert.equal(m.strategy.content_calendar.length, 1);
+    // half way through the plan the calendar keeps the plan's last day and plans nothing in the past; after it, a new week starts
+    const days = async (today: string) => {
+      const a = new FakeAi();
+      a.overrides.push({ match: /content calendar/i, respond: () => JSON.stringify({ items: [{ scheduled_date: null, platform: "linkedin", content_type: "post", title: "T" }] }) });
+      await strategySectionHandler({ store: store(m), gateway: gateway(a).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.regenerate_section", { strategy_id: "str-1", section: "content_calendar", today })));
+      return /between (\S+) and (\S+)/.exec(a.calls[0]!.user)!.slice(1);
+    };
+    assert.deepEqual(await days("2026-12-05"), ["2026-12-05", "2026-12-07"]);
+    assert.deepEqual(await days("2026-12-20"), ["2026-12-20", "2026-12-26"]);
     await expectAppError(strategySectionHandler({ store: store(m), gateway: gateway(new FakeAi()).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.regenerate_section", { strategy_id: "str-1", section: "drop_tables" }))));
   }
 

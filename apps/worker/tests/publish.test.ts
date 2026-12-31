@@ -263,6 +263,16 @@ async function main() {
     assert.equal(seen[0]!.url, "https://signed.example/a.jpg");
   }
 
+  // 17. the post says it was made with AI when one of its files was, or when the person said so
+  for (const [media, options, says] of [[[{ url: "u", type: "image", ai: true }], {}, true], [[{ url: "u", type: "image" }], { made_with_ai: true }, true], [[{ url: "u", type: "image" }], {}, false]] as const) {
+    const provider = new FakeSocialProvider();
+    let label: boolean | undefined;
+    const real = provider.publish.bind(provider);
+    provider.publish = async (req) => ((label = req.madeWithAi), real(req));
+    await run(makeWorld({ account: { platform: "instagram" }, media: media as unknown as MediaItem[], post: { platform_options: options } }), provider);
+    assert.equal(label, says);
+  }
+
   // Direct provider through the real publish steps: the post's own account row finds its stored login,
   // the post goes out with that login, and a dead login ends in "reconnect" (never a retry).
   {
