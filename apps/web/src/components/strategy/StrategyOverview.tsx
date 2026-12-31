@@ -1,9 +1,10 @@
 import { Fragment, type ReactNode } from "react";
 import { ArrowRight, FlaskConical, Target } from "lucide-react";
 import { clsx } from "clsx";
-import { GOAL_METRICS, formatMix, goalProgress, pillarMix, planGoal, planTimeline, platformRates, stageMix, type GoalResults, type MixRow, type StrategySource, type Timeline } from "@growth-os/shared";
+import { GOAL_METRICS, formatMix, goalProgress, pillarMix, planGoal, planLearned, planTimeline, platformRates, stageMix, type GoalResults, type MixRow, type StrategySource, type Timeline } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { planDay } from "@/lib/plan-day";
+import { PlanLessons } from "./PlanLessons";
 
 const BLUE = "var(--accent-blue)";
 const GREEN = "var(--accent-green)";
@@ -179,6 +180,7 @@ interface Props {
 /** The whole strategy in pictures. The counts come from the planned posts, so they always match the calendar. */
 export function StrategyOverview({ source, pillars, results, addGoal, children }: Props) {
   const goal = planGoal(source.sections);
+  const learned = planLearned(source.sections);
   const byPillar = pillarMix(source, pillars);
   const byStage = stageMix(source);
   const byFormat = formatMix(source);
@@ -244,6 +246,8 @@ export function StrategyOverview({ source, pillars, results, addGoal, children }
           )}
         </div>
       )}
+
+      {learned && <PlanLessons learned={learned} />}
 
       {children}
 

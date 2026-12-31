@@ -398,6 +398,8 @@ begin
     select id into v_p from public.plan_posts where strategy_id = v_s;
     insert into public.plan_runs (org_id, brand_id, strategy_id, status, style_id, model) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), v_s, 'done', 'editorial-photo', 'm') returning id into v_r;
     insert into public.plan_run_posts (org_id, run_id, plan_post_id, kind, platform, aspect_ratio, make_on, credits, state) values (isolation_test.id('org_' || v_o), v_r, v_p, 'picture', 'x', '1:1', current_date, 7, 'failed');
+    insert into public.plan_repeats (org_id, brand_id, status, scope, next_start, start_day, plan_credits, monthly_limit) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'off', 'week', current_date, 1, 5, 50) returning id into v_r;
+    insert into public.plan_repeat_runs (org_id, repeat_id, starts_on, state, message) values (isolation_test.id('org_' || v_o), v_r, current_date, 'skipped', 'Secret reason');
   end loop;
 end;
 $$;
@@ -6895,6 +6897,164 @@ begin
   select id into v_row from public.video_jobs where org_id = v_g;
   select * into res from isolation_test.try('b_owner', format('select public.save_video_to_content(%L)', v_row));
   perform isolation_test.record('plan_run', 'save_video_to_content', 'b_owner', 'another workspace''s video is refused', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
+-- Plans that make themselves: when, for whom, within which limit, and when it stops --------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_mate uuid; v_r uuid; v_k text; v_q text; res record; v_n int; v_t text; v_job uuid; v_s uuid; v_day date := current_date; v_bal int; v_sig uuid; v_scan uuid;
+  v_set jsonb := jsonb_build_object('scope', 'week', 'first_start', v_day + 3, 'goal', 'leads', 'goal_target', 12, 'ai', 'openai', 'fresh_trends', true, 'trend_sources', '["Reddit"]'::jsonb, 'plan_credits', 18, 'trend_credits', 5, 'monthly_limit', 60);
+begin
+  insert into isolation_test.ids values ('rep_owner', '73000000-0000-0000-0000-000000000001'), ('rep_mate', '73000000-0000-0000-0000-000000000002');
+  v_owner := isolation_test.id('rep_owner'); v_mate := isolation_test.id('rep_mate');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  select x.u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', x.e, '', now(), '{}', '{}', now(), now() from (values (v_owner, 'rep_owner@isolation.test'), (v_mate, 'rep_mate@isolation.test')) x(u, e);
+  select * into res from isolation_test.try('rep_owner', $q$select public.create_organization('Org Repeat','iso-org-repeat')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-repeat';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_mate, 'editor');
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'grant', 1000, 'iso-repeat');
+
+  -- ---- who may ----------------------------------------------------------------------------------------------------------------
+  foreach v_k in array array['rep_owner','b_owner','anon'] loop
+    foreach v_q in array array[format('select public.set_plan_repeat(%L, %L, %L, %L)', v_g, v_brand, v_owner, v_set), format('select public.make_next_plan_now(%L, %L, %L)', v_g, v_brand, v_owner), 'select * from public.plan_repeat_next()',
+      format('insert into public.plan_repeats (org_id, brand_id, scope, next_start, start_day, plan_credits, monthly_limit) values (%L, %L, ''week'', current_date, 1, 1, 9)', v_g, v_brand)] loop
+      select * into res from isolation_test.try(v_k, v_q);
+      perform isolation_test.record('plan_repeat', 'server only', v_k, 'browsers cannot turn it on, start it or move it', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || v_q));
+    end loop;
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select public.set_plan_repeat(%L, %L, %L, %L)', v_g, v_brand, v_mate, v_set));
+  perform isolation_test.record('plan_repeat', 'set_plan_repeat', 'postgres', 'an editor cannot let it spend by itself', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.set_plan_repeat(%L, %L, %L, %L)', v_g, isolation_test.id('brand_b'), v_owner, v_set));
+  perform isolation_test.record('plan_repeat', 'set_plan_repeat', 'postgres', 'another workspace''s brand is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.set_plan_repeat(%L, %L, %L, %L)', v_g, v_brand, v_owner, v_set || '{"monthly_limit": 22}'));
+  perform isolation_test.record('plan_repeat', 'set_plan_repeat', 'postgres', 'a limit below the price of one plan is refused, with the number', res.state = 'P0001' and res.msg like '%up to 23 credits%', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.set_plan_repeat(%L, %L, %L, %L)', v_g, v_brand, v_owner, v_set || jsonb_build_object('first_start', v_day)));
+  perform isolation_test.record('plan_repeat', 'set_plan_repeat', 'postgres', 'a first day that is not ahead is refused', res.state = 'P0001' and not exists (select 1 from public.plan_repeats where org_id = v_g), coalesce(res.msg, 'ACCEPTED'));
+
+  -- ---- not before its day, then a scan first --------------------------------------------------------------------------------------
+  v_r := public.set_plan_repeat(v_g, v_brand, v_owner, v_set || jsonb_build_object('first_start', v_day + 4));
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'four days ahead nothing is made yet', v_n = 0 and not exists (select 1 from public.jobs where org_id = v_g));
+  perform public.set_plan_repeat(v_g, v_brand, v_owner, v_set);
+  insert into public.intelligence_reports (org_id, brand_id, status, full_report, search_topics) values (v_g, v_brand, 'completed', 'R', '{bread}');
+  select string_agg(kind, '|') into v_t from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'three days ahead it starts, with a trend scan for the report''s topics', v_t = 'trends.scan'
+    and (select input_ref->'topics'->>0 || (input_ref->'sources'->>0) from public.jobs where org_id = v_g) = 'breadReddit', coalesce(v_t, '-'));
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'asking again while it runs starts nothing, and the next start is a week later', v_n = 0 and (select count(*) from public.jobs where org_id = v_g) = 1 and (select next_start from public.plan_repeats where id = v_r) = v_day + 10);
+  perform isolation_test.record('plan_repeat', 'plan_repeats', 'rep_mate', 'positive control: a member sees it', isolation_test.count_as('rep_mate', format('select count(*)::int from public.plan_repeats where id = %L', v_r)) = 1 and isolation_test.count_as('rep_mate', format('select count(*)::int from public.plan_repeat_runs where repeat_id = %L', v_r)) = 1);
+  perform isolation_test.record('plan_repeat', 'plan_repeat_spent', 'b_owner', 'a stranger cannot read what it spent', isolation_test.count_as('b_owner', format('select coalesce(public.plan_repeat_spent(%L), -5)', v_r)) in (-5, -1));
+
+  -- ---- then the plan, on the newest strong trends --------------------------------------------------------------------------------
+  select id, job_id into v_scan, v_job from public.trend_runs where org_id = v_g;
+  insert into public.trend_signals (org_id, brand_id, run_id, source, topic, relevance_score) select v_g, v_brand, v_scan, 'Reddit', 'T' || n, n * 10 from generate_series(1, 7) n;
+  select id into v_sig from public.trend_signals where org_id = v_g and topic = 'T7';
+  update public.jobs set status = 'done', cost_credits = 4 where id = v_job;
+  select string_agg(kind, '|') into v_t from public.plan_repeat_next(v_job);
+  select strategy_id, plan_job_id into v_s, v_job from public.plan_repeat_runs where repeat_id = v_r;
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'after the scan the plan is written, for its own first day, with the person''s goal', v_t = 'strategy.generate'
+    and (select s.starts_on = v_day + 3 and s.goal = 'leads' and s.goal_target = 12 and s.created_by = v_owner and s.scope = 'week' from public.strategies s where s.id = v_s) and (select input_ref->>'ai' from public.jobs where id = v_job) = 'openai', coalesce(v_t, '-'));
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'on the five strongest new trends', (select count(*) from public.strategy_signals where strategy_id = v_s) = 5 and exists (select 1 from public.strategy_signals where strategy_id = v_s and signal_id = v_sig));
+
+  -- ---- a hiccup is tried once more, and only once ----------------------------------------------------------------------------------
+  update public.jobs set status = 'failed', error_code = 'PROVIDER_ERROR', error_message = 'Down.' where id = v_job;
+  update public.strategies set status = 'failed' where id = v_s;
+  select string_agg(kind, '|') into v_t from public.plan_repeat_next(v_job);
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'a hiccup is tried once more, without a failed plan left in the list', v_t = 'strategy.generate' and (select count(*) from public.strategies where org_id = v_g) = 1 and not exists (select 1 from public.strategies where id = v_s), coalesce(v_t, '-'));
+  select strategy_id, plan_job_id into v_s, v_job from public.plan_repeat_runs where repeat_id = v_r;
+  update public.plan_repeat_runs set sent_at = now() - interval '11 minutes' where repeat_id = v_r;
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'a job the queue lost is handed over again, once', v_n = 1 and not exists (select 1 from public.plan_repeat_next()));
+
+  -- ---- ready: told, and waiting for a person -----------------------------------------------------------------------------------------
+  update public.jobs set status = 'done', cost_credits = 7 where id = v_job;
+  update public.strategies set status = 'completed' where id = v_s;
+  perform public.plan_repeat_next(v_job); perform public.plan_repeat_next();
+  select count(*), min(title || ' ' || link) into v_n, v_t from public.notifications where org_id = v_g and type = 'plan_ready';
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'the person is told once, and the plan waits for approval', v_n = 1 and v_t like '%ready to check /strategy/' || v_s and (select status from public.strategies where id = v_s) = 'completed' and not exists (select 1 from public.plan_runs where org_id = v_g), v_n || ' ' || coalesce(v_t, '-'));
+  perform isolation_test.record('plan_repeat', 'plan_repeat_spent', 'rep_owner', 'what it really cost is counted, not the estimate', isolation_test.count_as('rep_owner', format('select public.plan_repeat_spent(%L)', v_r)) = 11);
+
+  -- ---- nobody approved: it stops instead of piling up -----------------------------------------------------------------------------------
+  update public.plan_repeats set next_start = v_day + 3 where id = v_r;
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'when the last plan was never approved it turns itself off and says why', v_n = 0 and (select status || stop_reason from public.plan_repeats where id = v_r) like 'offNobody approved%'
+    and (select count(*) from public.notifications where org_id = v_g and title = 'Plans no longer make themselves') = 1);
+  update public.strategies set status = 'approved', approved_at = now() where id = v_s;
+  update public.plan_repeats set status = 'on', stop_reason = null where id = v_r;
+  update public.plan_repeat_runs set created_at = created_at - interval '1 second' where repeat_id = v_r;
+
+  -- ---- the monthly limit -------------------------------------------------------------------------------------------------------------------
+  update public.plan_repeats set monthly_limit = 33 where id = v_r;
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'a plan that could pass the monthly limit is skipped before anything is spent', v_n = 0 and (select status from public.plan_repeats where id = v_r) = 'on' and (select next_start from public.plan_repeats where id = v_r) = v_day + 10
+    and (select message from public.plan_repeat_runs where repeat_id = v_r and state = 'skipped') like '%limit of 33 credits a month: 11 used, and a plan can take up to 23%', (select message from public.plan_repeat_runs where repeat_id = v_r and state = 'skipped'));
+  update public.plan_repeats set monthly_limit = 34, next_start = v_day + 3 where id = v_r;
+  select string_agg(kind, '|') into v_t from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'with just enough room it is made', v_t = 'trends.scan', coalesce(v_t, '-'));
+
+  -- ---- a failed scan does not cost the plan; turned off in between, nothing more is paid for --------------------------------------------------
+  select trend_job_id into v_job from public.plan_repeat_runs where repeat_id = v_r and state = 'trends';
+  update public.jobs set status = 'failed', error_code = 'PROVIDER_ERROR' where id = v_job;
+  update public.organizations set ai_paused = true where id = v_g;
+  select count(*) into v_n from public.plan_repeat_next(v_job);
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'while AI spending is paused it waits', v_n = 0 and exists (select 1 from public.plan_repeat_runs where repeat_id = v_r and state = 'trends'));
+  update public.organizations set ai_paused = false where id = v_g;
+  select string_agg(kind, '|') into v_t from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'without a fresh scan the plan is still written', v_t = 'strategy.generate', coalesce(v_t, '-'));
+  select plan_job_id into v_job from public.plan_repeat_runs where repeat_id = v_r and state = 'writing';
+  update public.jobs set status = 'failed', error_code = 'INSUFFICIENT_CREDITS', error_message = 'Not enough credits.' where id = v_job;
+  select count(*) into v_n from public.plan_repeat_next(v_job);
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'a refusal is not tried again, and is told with its reason', v_n = 0 and (select next_start from public.plan_repeats where id = v_r) = v_day + 10 and (select count(*) from public.notifications where org_id = v_g and title like '%could not be made' and body like '%Not enough credits.%') = 1);
+
+  update public.plan_repeat_runs set created_at = created_at - interval '1 second' where repeat_id = v_r and state <> 'failed';
+  perform public.make_next_plan_now(v_g, v_brand, v_owner);
+  perform isolation_test.record('plan_repeat', 'make_next_plan_now', 'postgres', 'after a failure the same plan is tried again, not the one after it', (select next_start from public.plan_repeats where id = v_r) = v_day + 3);
+  update public.plan_repeats set monthly_limit = 500 where id = v_r;
+  perform public.plan_repeat_next();
+  select trend_job_id into v_job from public.plan_repeat_runs where repeat_id = v_r and state = 'trends';
+  perform public.set_plan_repeat(v_g, v_brand, v_owner, null);
+  update public.jobs set status = 'done' where id = v_job;
+  select count(*) into v_n from public.plan_repeat_next(v_job);
+  perform isolation_test.record('plan_repeat', 'set_plan_repeat', 'postgres', 'turned off after the scan, no plan is paid for', v_n = 0 and not exists (select 1 from public.plan_repeat_runs where repeat_id = v_r and state in ('trends', 'writing')));
+  update public.plan_repeats set next_start = v_day + 1 where id = v_r;
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'turned off, nothing is started', v_n = 0 and public.make_next_plan_now(v_g, v_brand, v_owner) is null);
+
+  -- what happened before a change of settings no longer counts
+  update public.plan_repeat_runs set created_at = created_at - interval '1 second' where repeat_id = v_r;
+
+  -- ---- now, and too few credits --------------------------------------------------------------------------------------------------------------------
+  perform public.set_plan_repeat(v_g, v_brand, v_owner, v_set || jsonb_build_object('first_start', v_day + 30, 'fresh_trends', false, 'trend_credits', 0, 'monthly_limit', 500));
+  perform isolation_test.record('plan_repeat', 'make_next_plan_now', 'postgres', 'another workspace cannot ask for it', (select state from isolation_test.try('postgres', format('select public.make_next_plan_now(%L, %L, %L)', isolation_test.id('org_b'), v_brand, v_owner))) = '42501');
+  perform public.make_next_plan_now(v_g, v_brand, v_owner);
+  select sum(amount) into v_bal from public.credit_ledger where org_id = v_g;
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'expire', -(v_bal - 17), 'iso-repeat-low');
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'with too few credits nothing starts, and it says so', v_n = 0 and exists (select 1 from public.plan_repeat_runs where repeat_id = v_r and state = 'skipped' and message like '%up to 18 credits and you have 17%')
+    and (select next_start from public.plan_repeats where id = v_r) = v_day + 30);
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'grant', 100, 'iso-repeat-2');
+  update public.plan_repeat_runs set created_at = created_at - interval '1 second' where repeat_id = v_r;
+  perform public.set_plan_repeat(v_g, v_brand, v_owner, v_set || jsonb_build_object('first_start', v_day + 30, 'fresh_trends', false, 'trend_credits', 0, 'monthly_limit', 500));
+  perform public.make_next_plan_now(v_g, v_brand, v_owner);
+  select string_agg(kind, '|') into v_t from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'make_next_plan_now', 'postgres', 'asked for now, it is made long before its day, without a scan', v_t = 'strategy.generate' and (select starts_on from public.plan_repeat_runs where repeat_id = v_r and state = 'writing') = v_day + 30 and (select next_start from public.plan_repeats where id = v_r) = v_day + 37, coalesce(v_t, '-'));
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'asked about another one, it leaves this alone', not exists (select 1 from public.plan_repeat_next(null, gen_random_uuid())));
+  perform isolation_test.record('plan_repeat', 'make_next_plan_now', 'postgres', 'not twice at once', public.make_next_plan_now(v_g, v_brand, v_owner) is null);
+
+  -- ---- the person it works for leaves, and a start that went by -----------------------------------------------------------------------------------------
+  update public.jobs j set status = 'done' from public.plan_repeat_runs c where c.repeat_id = v_r and c.state = 'writing' and j.id = c.plan_job_id;
+  perform public.plan_repeat_next();
+  update public.plan_repeats set next_start = v_day - 10, on_since = now() + interval '1 second' where id = v_r;
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'starts that went by are not made up for', v_n = 0 and (select next_start from public.plan_repeats where id = v_r) = v_day + 4);
+  update public.memberships set role = 'owner' where org_id = v_g and user_id = v_mate;
+  update public.memberships set role = 'editor' where org_id = v_g and user_id = v_owner;
+  update public.plan_repeats set next_start = v_day + 2 where id = v_r;
+  select count(*) into v_n from public.plan_repeat_next();
+  perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'when the person who turned it on is no longer an owner or admin it stops, and the owner is told', v_n = 0 and (select status from public.plan_repeats where id = v_r) = 'off'
+    and exists (select 1 from public.notifications where org_id = v_g and user_id = v_mate and body like 'The person who turned this on%'));
 end;
 $$;
 

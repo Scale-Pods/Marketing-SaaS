@@ -9,9 +9,9 @@ export interface WritingAi {
 
 /**
  * Does a job's writing with the AI the person chose, as one charge: held at the most it may cost, settled at the exact
- * cost, and nothing at all if the job fails. The fast choice is the quick model, `d.model`.
+ * cost, and nothing at all if the job fails. The fast choice is the quick model, `d.model`. Gives back what was charged.
  */
-export async function withChosenAi<T>(d: WritingAi, job: JobRow, a: { choice: AiChoice; kind: AiJob; extras?: AiExtras }, write: (ai: WritingAi) => Promise<T>): Promise<T> {
+export async function withChosenAi(d: WritingAi, job: JobRow, a: { choice: AiChoice; kind: AiJob; extras?: AiExtras }, write: (ai: WritingAi) => Promise<void>): Promise<number> {
   const { choice } = a;
   const model = choice.model ?? d.model;
   // Refuse before holding credits when this server has no key for it.
@@ -29,7 +29,7 @@ export async function withChosenAi<T>(d: WritingAi, job: JobRow, a: { choice: Ai
       { orgId: job.org_id, userId: job.created_by, jobId: job.id, holdCredits: most },
       (gateway) => write({ gateway, model }),
     );
-    return done.value;
+    return done.credits;
   } catch (e) {
     // Say which one failed, and that there are others.
     if (choice.model && e instanceof AppError && e.code === "PROVIDER_ERROR") {

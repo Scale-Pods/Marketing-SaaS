@@ -160,11 +160,13 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         steps: [
           "Press “Generate strategy”, pick trends if you want them, choose the scope, the main goal (with your own number, or let the AI suggest one), platform, content type and which AI writes it, then “Generate”. You pay the exact cost, and nothing if it fails.",
           "“Overview” shows the plan in pictures: the goal and target, the posts, a timeline, and how the posts divide over your pillars, buyer stages, platforms and formats. The counts come from the posts themselves.",
+          "“What it learned” names the past posts that did better or worse than usual, and what this plan does because of them. It needs five posts with results.",
           "“Details” has the thinking behind it, part by part. “Document” is the whole plan as text to copy or download. “Regenerate” redoes one section without touching the rest, and posts someone has started are always kept.",
           "Press “Approve” on the strategy you want to work from.",
           "“Make the posts” makes every post nobody has started, with one click: pictures, carousels and short videos of moving slides. You see the price first and can pick the look of the pictures. Posts more than a week away are made one week before they go out. “Stop” ends it after the step that is running, “Carry on” picks it up again. It also stops by itself, and tells you, when credits run out.",
           "If a post could not be made, its card says why and “Try again” tries only those. Everything that is made waits in Creative Review: nothing is published until someone approves it.",
           "To make one yourself, click it: it opens, filled in, in the studio that makes it. AI film clips are only made there. Each one shows where it stands: to make, in review, approved, scheduled or published. “Back to the plan” brings you back.",
+          "“Next plans by themselves” makes the plan for the next week or month three days before it starts, if you want with fresh trends. An owner or admin turns it on and sets a monthly credit limit it cannot pass. You still approve each plan, and it stops by itself when nobody does.",
         ],
         tip: "Every strategy is kept. A new one never replaces the approved one until you approve it.",
       },
@@ -505,7 +507,7 @@ export const MANUAL_QUICK_START: readonly { id: string; text: string }[] = [
 export const MANUAL_PROMISES: readonly { title: string; text: string }[] = [
   {
     title: "AI work shows its cost before you start it.",
-    text: "Credits are shown on the button or beside it, and video asks you to confirm the price. Trend Alerts checks on your schedule, inside the monthly budget you set.",
+    text: "Credits are shown on the button or beside it, and video asks you to confirm the price. Trend Alerts and plans that make themselves run on your schedule, inside the monthly limit you set.",
   },
   {
     title: "Nothing is posted without someone choosing to.",

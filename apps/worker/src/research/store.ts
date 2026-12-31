@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildBrandContext, type BrandContext } from "@growth-os/shared";
+import { PLAN_FORMATS, buildBrandContext, planFormat, type BrandContext, type PastPost } from "@growth-os/shared";
 import type { CalendarEntry, RankedSignal } from "@growth-os/ai";
 import type { BrandFact, BrandKit, BrandPillar, BrandProfile, BrandVoice } from "@growth-os/db";
 
@@ -52,6 +52,10 @@ export interface ResearchStore {
   getStrategy(strategyId: string, orgId: string): Promise<StrategyRow | null>;
   signalsFor(ids: string[], orgId: string, brandId: string): Promise<{ source: string; topic: string; reason: string | null }[]>;
   latestIntelligenceSummary(orgId: string, brandId: string): Promise<string | null>;
+  /** This brand's published posts since then with the results the networks report, newest first. */
+  pastPosts(orgId: string, brandId: string, since: string): Promise<PastPost[]>;
+  /** Titles of the brand's latest planned posts in other plans, newest plan first. */
+  recentTitles(orgId: string, brandId: string, exceptStrategyId: string): Promise<string[]>;
   saveStrategySection(strategyId: string, orgId: string, key: string, value: unknown): Promise<void>;
   saveCalendar(strategyId: string, orgId: string, items: CalendarEntry[]): Promise<void>;
   finishStrategy(strategyId: string, orgId: string, summary: string): Promise<void>;
@@ -176,6 +180,47 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
         .maybeSingle();
       must(error, "load latest report");
       return (data?.full_report as string | null) ?? null;
+    },
+    async pastPosts(orgId, brandId, since) {
+      const { data, error } = await db
+        .from("post_analytics")
+        .select("scheduled_post_id, platform, published_at, engagement, engagement_rate")
+        .eq("org_id", orgId)
+        .eq("brand_id", brandId)
+        .gte("published_at", since)
+        .order("published_at", { ascending: false })
+        .limit(200);
+      must(error, "read results");
+      const rows = data ?? [];
+      if (rows.length === 0) return [];
+      const sent = await db.from("scheduled_posts").select("id, caption, content_item_id").eq("org_id", orgId).in("id", rows.map((r) => r.scheduled_post_id as string));
+      must(sent.error, "read published posts");
+      const posts = new Map((sent.data ?? []).map((p) => [p.id as string, p as { caption: string | null; content_item_id: string | null }]));
+      const itemIds = [...new Set([...posts.values()].flatMap((p) => p.content_item_id ?? []))];
+      const items = itemIds.length ? await db.from("content_items").select("id, title, type").eq("org_id", orgId).in("id", itemIds) : { data: [], error: null };
+      must(items.error, "read what they were made from");
+      const made = new Map((items.data ?? []).map((i) => [i.id as string, i as { title: string | null; type: string | null }]));
+      return rows.map((r) => {
+        const post = posts.get(r.scheduled_post_id as string);
+        const item = post?.content_item_id ? made.get(post.content_item_id) : undefined;
+        const caption = (post?.caption ?? "").trim();
+        return {
+          id: r.scheduled_post_id as string,
+          itemId: item ? post!.content_item_id : null,
+          title: (item?.title?.trim() || caption.split("\n")[0] || "A post without words").slice(0, 200),
+          platform: r.platform as string,
+          format: PLAN_FORMATS[planFormat(item?.type, r.platform as string)],
+          publishedAt: new Date(r.published_at as string).toISOString(),
+          opening: caption.slice(0, 300),
+          engagement: Number(r.engagement),
+          engagementRate: r.engagement_rate === null ? null : Number(r.engagement_rate),
+        };
+      });
+    },
+    async recentTitles(orgId, brandId, exceptStrategyId) {
+      const { data, error } = await db.from("plan_posts").select("title").eq("org_id", orgId).eq("brand_id", brandId).neq("strategy_id", exceptStrategyId).order("created_at", { ascending: false }).limit(40);
+      must(error, "read earlier plans");
+      return [...new Set((data ?? []).map((p) => p.title as string))];
     },
     async saveStrategySection(strategyId, orgId, key, value) {
       const { data, error } = await db.from("strategies").select("sections").eq("id", strategyId).eq("org_id", orgId).single();

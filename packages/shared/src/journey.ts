@@ -117,6 +117,10 @@ export function nextStep(f: JourneyFacts, role: string, features: ScreenFeatures
   if (f.plan.next && may("studio")) {
     return { step: "create", title: `${count(f.plan.left, "planned post", "planned posts")} still to make`, text: `Next in your plan: ${f.plan.next.title}`, label: f.plan.made ? "Make the next post" : "Make the first post", href: f.plan.next.href };
   }
+  // Made ahead of time, by itself or by hand, while this one still runs.
+  if (f.planToApprove && may("strategy")) {
+    return { step: "strategy", title: "Your next plan is ready to check", text: "Everything in this one is made. Read the next, change what you like, then approve it.", label: "Review the plan", href: `/strategy/${f.planToApprove}` };
+  }
   return f.channels === 0 && manager ? connect : null;
 }
 

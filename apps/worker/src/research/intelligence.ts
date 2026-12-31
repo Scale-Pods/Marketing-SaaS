@@ -83,7 +83,7 @@ export function intelligenceHandler(d: Deps): Handler {
       const choice = aiChoice((job.input_ref as { ai?: unknown } | null)?.ai);
       // What it will read decides part of the price; only pages that can be read count.
       const extras = d.social ? reportExtras(socialUrls) : {};
-      await withChosenAi(d, job, { choice, kind: "report", extras }, async ({ gateway, model }) => {
+      const costCredits = await withChosenAi(d, job, { choice, kind: "report", extras }, async ({ gateway, model }) => {
         const ai = writer({ gateway, model });
         await d.store.setAiModel("intelligence_reports", report.id, job.org_id, model);
         const save = async (key: IntelligenceKey, title: string, text: string) => {
@@ -185,7 +185,7 @@ export function intelligenceHandler(d: Deps): Handler {
         await d.store.finishReport(report.id, job.org_id, summary, topics);
       });
       await heartbeat({ percent: 100, label: "Done" });
-      return { output: { reportId: report.id, sections: Object.keys(sections).length } };
+      return { output: { reportId: report.id, sections: Object.keys(sections).length }, costCredits };
     } catch (e) {
       const done = Object.keys(sections).length;
       const reason = e instanceof AppError ? e.message : "Something went wrong while writing the report.";

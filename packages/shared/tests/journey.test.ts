@@ -42,6 +42,8 @@ assert.equal(step({ ...planned, toSend: 1, toDecide: 1 })?.label, "Open Creative
 // a second plan waiting does not interrupt one that is running, but takes over when it has finished
 assert.equal(step({ ...planned, planToApprove: "p2" })?.step, "create");
 assert.equal(step({ ...planned, plan: { ...plan, over: true }, planToApprove: "p2" })?.href, "/strategy/p2");
+// The next plan, made while this one still runs, comes up once this one has nothing left to make.
+assert.match(step({ ...planned, plan: { ...plan, next: null, left: 0 }, planToApprove: "p2", channels: 1 })?.title ?? "", /next plan is ready/);
 // someone who may not approve their own plan is told who does, and is not sent to make another
 assert.match(step({ ...planned, plan: null, planWaiting: "p1" })!.text, /another owner or admin/);
 assert.equal(step({ ...planned, plan: { ...plan, over: true }, planWaiting: "p2" })?.href, "/strategy/p2");

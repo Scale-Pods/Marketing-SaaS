@@ -4,6 +4,7 @@
  * disagree with the plan. Plans made before goals and stages existed simply show less. Pure rules, no database.
  */
 import { isVideoPost, normalizePlatform } from "./content-batch";
+import { learnedNothing, planLearned } from "./learn";
 import { PLATFORM_LIMITS } from "./publishing";
 
 export const STRATEGY_GOALS = [
@@ -251,6 +252,7 @@ const both = (a: string, b: string) => (a && b ? `${a}${/[.!?:]\**$/.test(a) ? "
 /** The whole plan as Markdown, to read, copy or keep. */
 export function strategyMarkdown(s: StrategySource, title: string): string {
   const goal = planGoal(s.sections);
+  const learned = planLearned(s.sections);
   const list = (items: string[]) => items.filter(Boolean).map((i) => `- ${line(i)}`).join("\n");
   const part = (name: string, body: string) => (body.trim() ? `## ${name}\n\n${body.trim()}` : "");
   const get = (section: string, k: string) => rows(s.sections, section, k);
@@ -261,6 +263,7 @@ export function strategyMarkdown(s: StrategySource, title: string): string {
       line(goal.statement),
       list([`**Target:** ${goal.target.toLocaleString("en-US")} ${GOAL_METRICS[goal.metric].label} (${goal.from === "you" ? "your number" : "suggested"})`, goal.why && `**Why:** ${goal.why}`, goal.audience && `**For:** ${goal.audience}`, goal.message && `**Message:** ${goal.message}`, goal.action && `**What people should do:** ${goal.action}`]),
     ].join("\n\n") : ""),
+    part("What it learned", learned ? (learned.lessons.length ? list(learned.lessons.map((l) => both(`**${l.title}** (${platformName(l.platform)}, ${words(l.publishedAt.slice(0, 10))}) did ${l.verdict === "well" ? "better" : "worse"} than usual`, [l.lesson, l.change].filter(Boolean).join(" ")))) : learnedNothing(learned)) : ""),
     part("Campaigns", table(["Campaign", "When", "Objective", "Key message", "Channels"], get("campaign_planning", "campaigns").map((c) => [str(c.name), day(c.start) && day(c.end) ? `${words(day(c.start))} to ${words(day(c.end))}` : str(c.duration), str(c.objective), str(c.key_message), strs(c.channels).map(platformName).join(", ")]))),
     part("Content pillars", get("content_pillars", "pillars").map((p) => [`### ${line(str(p.name))}`, line(str(p.why)), list([...(num(p.share) ? [`**Share of posts:** ${num(p.share)}%`] : []), ...strs(p.example_angles)])].filter(Boolean).join("\n\n")).join("\n\n")),
     part("Platforms", table(["Platform", "Posts a week", "Role", "Goal", "Formats"], get("platform_strategy", "platforms").map((p) => [platformName(str(p.platform)), num(p.posts_per_week) !== null ? String(num(p.posts_per_week)) : str(p.cadence), str(p.role), str(p.goal), strs(p.formats).join(", ")]))),

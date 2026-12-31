@@ -3,7 +3,9 @@ import { getAppContext } from "@/lib/app-context";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
 import { loadAiOptions } from "@/lib/api/ai-options";
+import { loadPlanRepeat } from "@/lib/plan-repeat";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { RepeatPlans } from "@/components/strategy/RepeatPlans";
 import { StrategyList } from "@/components/strategy/StrategyList";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +25,14 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
     candidatesQuery = candidatesQuery.eq("brand_id", brand.id);
   }
 
-  const [strategiesRes, signalsRes, candidatesRes, aiOptions] = await Promise.all([
+  const [strategiesRes, signalsRes, candidatesRes, aiOptions, repeat] = await Promise.all([
     strategiesQuery.order("created_at", { ascending: false }).limit(50),
     supabase.from("trend_signals").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).order("relevance_score", { ascending: false }).limit(200),
     candidatesQuery.order("created_at", { ascending: false }).limit(50),
     loadAiOptions(supabase, "strategy", [{ scope: "day" }, { scope: "week" }, { scope: "month" }]),
+    brand ? loadPlanRepeat(brand.id) : null,
   ]);
+  const optionsFor = { day: aiOptions[0]!, week: aiOptions[1]!, month: aiOptions[2]! };
 
   const signalsByBrand: Record<string, TrendSignal[]> = {};
   for (const s of (signalsRes.data ?? []) as TrendSignal[]) (signalsByBrand[s.brand_id] ??= []).push(s);
@@ -59,7 +63,9 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         strategies={(strategiesRes.data ?? []) as Strategy[]}
         signalsByBrand={signalsByBrand}
-        aiOptions={{ day: aiOptions[0]!, week: aiOptions[1]!, month: aiOptions[2]! }}
+        aiOptions={optionsFor}
+        repeat={brand && repeat && <RepeatPlans key={brand.id} brandId={brand.id} state={repeat} aiOptions={optionsFor} today={new Date().toISOString().slice(0, 10)} />}
+        madeByItself={(repeat?.runs ?? []).flatMap((r) => r.strategy_id ?? [])}
         initialSignalIds={pickedIds}
         initialBrandId={initialBrandId}
         competitorCandidates={(candidatesRes.data ?? []) as CompetitorCandidate[]}

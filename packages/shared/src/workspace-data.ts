@@ -70,6 +70,8 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "plan_posts" },
   { table: "plan_runs" },
   { table: "plan_run_posts" },
+  { table: "plan_repeats" },
+  { table: "plan_repeat_runs" },
   { table: "strategy_signals" },
   { table: "trend_runs" },
   { table: "trend_signals" },

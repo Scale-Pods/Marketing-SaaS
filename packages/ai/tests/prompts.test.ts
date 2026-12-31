@@ -156,6 +156,7 @@ const base = { scope: "week" as const, platform: "linkedin", contentType: "", si
   const goal = { goal: "awareness", statement: "Be known", metric: "clicks", target: "40", why: "w", audience: "a", message: "m", action: "x", channels: ["linkedin"] };
   const g = validateStrategySection("goal_plan", goal);
   assert.deepEqual([g.target, g.tests], [40, []]);
+  assert.equal(validateStrategySection("goal_plan", { ...goal, lessons: "none" }).lessons, undefined, "a plan is not lost over its lessons");
   for (const bad of [{ target: 0 }, { target: "lots" }, { metric: "fame" }, { goal: "world peace" }]) assert.throws(() => validateStrategySection("goal_plan", { ...goal, ...bad }));
   assert.deepEqual(applyChosenGoal(g, {}), { ...g, target_from: "suggested" });
   assert.deepEqual(applyChosenGoal(g, { goal: "leads" }), { ...g, goal: "leads", target_from: "suggested" });

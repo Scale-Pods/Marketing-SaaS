@@ -1,4 +1,4 @@
-import { AppError, aiChoice, aiChoiceOf } from "@growth-os/shared";
+import { AppError, LEARN_DAYS, aiChoice, aiChoiceOf, learnFrom, lessonsOf } from "@growth-os/shared";
 import {
   STRATEGY_SECTIONS,
   applyChosenGoal,
@@ -54,6 +54,8 @@ async function inputFor(d: Deps, orgId: string, brandId: string, row: StrategyRo
     goal: row.goal,
     goalTarget: row.goal_target,
     intelligenceSummary: await d.store.latestIntelligenceSummary(orgId, brandId),
+    past: learnFrom(await d.store.pastPosts(orgId, brandId, new Date(d.now().getTime() - LEARN_DAYS * 86_400_000).toISOString()), d.now()),
+    recentTitles: await d.store.recentTitles(orgId, brandId, row.id),
   };
 }
 
@@ -71,7 +73,10 @@ function sectionRunner(d: WritingAi, ctx: BrandContext, orgId: string, userId: s
         validate: (v) => {
           const out = validateStrategySection(key, v, calendarWindow(input.today, input.scope));
           reject(out);
-          return key === "goal_plan" ? applyChosenGoal(out, input) : out;
+          if (key !== "goal_plan") return out;
+          // The posts and their names come from the results; the AI's words about them are added.
+          const { lessons, ...goal } = out as { lessons?: { post: string; lesson: string; change: string }[] };
+          return { ...applyChosenGoal(goal, input), learned: lessonsOf(input.past ?? { posts: 0, refs: [] }, lessons ?? []) };
         },
       });
       return r.data;
@@ -113,7 +118,7 @@ export function strategyHandler(d: Deps): Handler {
 
     try {
       const choice = aiChoice((job.input_ref as { ai?: unknown } | null)?.ai);
-      await withChosenAi(d, job, { choice, kind: "strategy", extras: { scope: row.scope } }, async (ai) => {
+      const costCredits = await withChosenAi(d, job, { choice, kind: "strategy", extras: { scope: row.scope } }, async (ai) => {
         const run = sectionRunner(ai, ctx, job.org_id, job.created_by, job.id);
         await d.store.setAiModel("strategies", row.id, job.org_id, ai.model);
         for (const def of STRATEGY_SECTIONS) {
@@ -134,7 +139,7 @@ export function strategyHandler(d: Deps): Handler {
         await d.store.finishStrategy(row.id, job.org_id, summary);
       });
       await heartbeat({ percent: 100, label: "Done" });
-      return { output: { strategyId: row.id } };
+      return { output: { strategyId: row.id }, costCredits };
     } catch (e) {
       const reason = e instanceof AppError ? e.message : "Something went wrong while building the strategy.";
       await d.store.failStrategy(row.id, job.org_id, `${Object.keys(sections).length} of ${STRATEGY_SECTIONS.length} parts finished. ${reason}`);
@@ -165,12 +170,12 @@ export function strategySectionHandler(d: Deps): Handler {
 
     await heartbeat({ percent: 10, label: isCalendar ? "Content calendar" : def!.title });
     // Written again by the AI that wrote the rest, so the plan keeps one voice.
-    await withChosenAi(d, job, { choice: aiChoiceOf(row.ai_model), ...(isCalendar ? { kind: "calendar" as const, extras: { scope: row.scope } } : { kind: "section" as const }) }, async (ai) => {
+    const costCredits = await withChosenAi(d, job, { choice: aiChoiceOf(row.ai_model), ...(isCalendar ? { kind: "calendar" as const, extras: { scope: row.scope } } : { kind: "section" as const }) }, async (ai) => {
       const run = sectionRunner(ai, ctx, job.org_id, job.created_by, job.id);
       if (isCalendar) await d.store.saveCalendar(row.id, job.org_id, await run.calendar(input, row.sections));
       else await d.store.saveStrategySection(row.id, job.org_id, def!.key, await run.section(def!.key, input, row.sections));
     });
     await heartbeat({ percent: 100, label: "Done" });
-    return { output: { strategyId: row.id, section } };
+    return { output: { strategyId: row.id, section }, costCredits };
   };
 }

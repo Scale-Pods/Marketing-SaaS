@@ -605,6 +605,47 @@ export type PlanRun = {
   created_at: string;
   updated_at: string;
 };
+/** The next plan made by itself: one row per brand. Written by the server only. */
+export type PlanRepeat = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  status: "on" | "off";
+  /** Why it turned itself off. Null when a person did. */
+  stop_reason: string | null;
+  scope: "week" | "month";
+  next_start: string;
+  start_day: number;
+  goal: "" | "awareness" | "engagement" | "leads" | "sales";
+  goal_target: number | null;
+  ai: "fast" | "claude" | "gemini" | "openai";
+  fresh_trends: boolean;
+  trend_sources: string[];
+  plan_credits: number;
+  trend_credits: number;
+  monthly_limit: number;
+  make_now: boolean;
+  on_since: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+/** One time it was made, skipped or failed. */
+export type PlanRepeatRun = {
+  id: string;
+  org_id: string;
+  repeat_id: string;
+  starts_on: string;
+  state: "trends" | "writing" | "done" | "failed" | "skipped";
+  message: string | null;
+  trend_job_id: string | null;
+  plan_job_id: string | null;
+  strategy_id: string | null;
+  sent_at: string | null;
+  tries: number;
+  created_at: string;
+  finished_at: string | null;
+};
 export type PlanRunPostRow = {
   id: string;
   org_id: string;
@@ -1962,6 +2003,8 @@ export type Database = {
       /** Written by the server only. */
       plan_runs: { Row: PlanRun; Insert: never; Update: never; Relationships: [] };
       plan_run_posts: { Row: PlanRunPostRow; Insert: never; Update: never; Relationships: [] };
+      plan_repeats: { Row: PlanRepeat; Insert: never; Update: never; Relationships: [] };
+      plan_repeat_runs: { Row: PlanRepeatRun; Insert: never; Update: never; Relationships: [] };
       strategy_signals: {
         Row: { id: string; org_id: string; strategy_id: string; signal_id: string; created_at: string };
         Insert: { org_id: string; strategy_id: string; signal_id: string };
@@ -2163,6 +2206,10 @@ export type Database = {
       start_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_style: string; p_model: string; p_posts: Json }; Returns: string };
       set_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_running: boolean }; Returns: string | null };
       plan_run_next: { Args: { p_run?: string; p_job?: string }; Returns: { kind: string; job_id: string }[] };
+      set_plan_repeat: { Args: { p_org: string; p_brand: string; p_user: string; p_settings: Json | null }; Returns: string | null };
+      make_next_plan_now: { Args: { p_org: string; p_brand: string; p_user: string }; Returns: string | null };
+      plan_repeat_next: { Args: { p_job?: string; p_repeat?: string }; Returns: { kind: string; job_id: string }[] };
+      plan_repeat_spent: { Args: { p_repeat: string }; Returns: number | null };
       can_approve_strategy: { Args: { p_strategy: string }; Returns: boolean };
       start_studio_job: {
         Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };

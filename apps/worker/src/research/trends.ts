@@ -79,25 +79,25 @@ export function trendScanHandler(d: Deps): Handler {
         orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "rank"), model: d.model, system: p.system, user: p.user, maxOutputTokens: 3000,
         validate: (v) => validateTrendRanking(v, items, { minScore: MIN_SCORE, keepBestPerSource: true }),
       });
-      return { status, okSources, ranked: ranked.data };
+      return { status, okSources, ranked: ranked.data, rankCredits: ranked.credits };
     };
 
     try {
       const estimateUsd = run.sources_requested.reduce((sum, s) => sum + (d.collectors.get(s)?.estimateUsd?.(countFor(s)) ?? 0), 0);
       const done =
         estimateUsd === 0
-          ? await scan(async () => {})
-          : (await runMetered(
+          ? { value: await scan(async () => {}), credits: 0 }
+          : await runMetered(
               d.gateway,
               { orgId: job.org_id, userId: job.created_by, jobId: childId(job.id, "collect"), usageJobId: job.id, estimateUsd, uses: {} },
               (m) => scan((model, units) => m.external(model, units)),
-            )).value;
+            );
       // Written after the charge is settled, never before.
-      const { status, okSources, ranked } = done;
+      const { status, okSources, ranked, rankCredits } = done.value;
       const complete = okSources.length === run.sources_requested.length;
       await d.store.finishRun(run.id, job.org_id, { status: complete ? "completed" : "partial", sourcesCompleted: okSources, sourceStatus: status, summary: ranked.summary || `${ranked.signals.length} relevant trends found.` }, ranked.signals);
       await heartbeat({ percent: 100, label: "Done" });
-      return { output: { runId: run.id, signals: ranked.signals.length, sourcesUsed: okSources.length, sourcesRequested: run.sources_requested.length } };
+      return { output: { runId: run.id, signals: ranked.signals.length, sourcesUsed: okSources.length, sourcesRequested: run.sources_requested.length }, costCredits: done.credits + rankCredits };
     } catch (e) {
       const reason = e instanceof AppError ? e.message : "Something went wrong while collecting or ranking the trends.";
       await d.store.failRun(run.id, job.org_id, reason);

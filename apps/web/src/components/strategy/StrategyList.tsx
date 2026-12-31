@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Target } from "lucide-react";
@@ -24,9 +24,13 @@ interface Props {
   /** The AIs that can write a strategy, with their prices. */
   aiOptions: Record<StrategyScope, AiOption[]>;
   competitorCandidates: CompetitorCandidate[];
+  /** Turning on plans that make themselves. */
+  repeat: ReactNode;
+  /** The plans that did. */
+  madeByItself: string[];
 }
 
-export function StrategyList({ brands, defaultBrandId, strategies, signalsByBrand, initialSignalIds, initialBrandId, aiOptions, competitorCandidates }: Props) {
+export function StrategyList({ brands, defaultBrandId, strategies, signalsByBrand, initialSignalIds, initialBrandId, aiOptions, competitorCandidates, repeat, madeByItself }: Props) {
   const router = useRouter();
   const [generating, setGenerating] = useState(initialSignalIds.length > 0);
   const brandId = initialBrandId ?? defaultBrandId ?? brands[0]?.id ?? "";
@@ -43,6 +47,8 @@ export function StrategyList({ brands, defaultBrandId, strategies, signalsByBran
         </Button>
       </div>
 
+      {repeat}
+
       {strategies.length === 0 ? (
         <EmptyState icon={<Target className="h-6 w-6" />} title="No strategies yet" hint="Use Generate strategy to build your first plan. It builds on your Business profile, Intelligence report and any trends you pick." />
       ) : (
@@ -58,6 +64,7 @@ export function StrategyList({ brands, defaultBrandId, strategies, signalsByBran
                     {s.platform && <Badge tone="green">{s.platform}</Badge>}
                     {s.content_type && <Badge tone="grey">{s.content_type}</Badge>}
                     <Badge tone={STATUS_META[s.status].tone}>{STATUS_META[s.status].label}</Badge>
+                    {madeByItself.includes(s.id) && <Badge tone="grey">Made by itself</Badge>}
                   </div>
                   <div className="truncate text-sm font-medium text-foreground">{topics || "General strategy"}</div>
                   {s.ai_summary && <div className="mt-0.5 truncate text-xs text-muted-foreground">{s.ai_summary}</div>}

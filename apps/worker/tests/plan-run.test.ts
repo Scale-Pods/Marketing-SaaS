@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { planRunner } from "../src/plan-run";
+import { POST_STEPS, REPEAT_STEPS, planRunner } from "../src/plan-run";
 
 const lines: string[] = [];
 const log = { info() {}, warn: (m: string) => lines.push(m), error: (m: string) => lines.push(m) };
 const sent: [string, string][] = [];
 const asked: { jobId?: string }[] = [];
-const runner = (answer: () => Promise<{ kind: string; job_id: string }[]>, send = async (q: string, id: string) => void sent.push([q, id])) => planRunner({ next: (a) => (asked.push(a), answer()), send, log });
+const runner = (answer: () => Promise<{ kind: string; job_id: string }[]>, send = async (q: string, id: string) => void sent.push([q, id])) => planRunner({ steps: POST_STEPS, next: (a) => (asked.push(a), answer()), send, log });
 
 async function main() {
   // every step goes to the queue its kind belongs to
@@ -28,7 +28,13 @@ async function main() {
   }).tick();
   assert.deepEqual(sent, [["ai.text", "b"]]);
   await runner(async () => { throw new Error("database down"); }).after("ai.image", "x");
-  assert.deepEqual(lines, ["a plan step was not queued, it is tried again later", "a plan step has no queue", "could not move the plan runs on"]);
+  assert.deepEqual(lines, ["a plan step was not queued, it is tried again later", "a plan step has no queue", "could not move the plans on"]);
+
+  // a plan that makes itself moves on after its trend scan and after the plan is written, not after a picture
+  asked.length = 0;
+  const again = planRunner({ steps: REPEAT_STEPS, next: async (a) => (asked.push(a), []), send: async () => {}, log });
+  for (const q of ["trends.scan", "ai.text", "ai.image"]) await again.after(q, q);
+  assert.deepEqual(asked, [{ jobId: "trends.scan" }, { jobId: "ai.text" }]);
   console.log("plan runner: ok");
 }
 void main();

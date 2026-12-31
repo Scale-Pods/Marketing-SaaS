@@ -49,6 +49,11 @@ const NOTIFICATION_TYPES: {
     description: "When the posts you had made from a plan are ready to check, or making them stopped.",
   },
   {
+    type: "plan_ready",
+    label: "Next plan ready",
+    description: "When a plan that made itself is ready to check, or could not be made and why.",
+  },
+  {
     type: "ticket_assigned",
     label: "Task for you",
     description: "When someone gives you a task on the team board.",
