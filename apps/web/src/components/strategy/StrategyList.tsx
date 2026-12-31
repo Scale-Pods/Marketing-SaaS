@@ -3,9 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
 import { Target } from "lucide-react";
+import type { AiOption } from "@growth-os/shared";
 import type { Brand, CompetitorCandidate, Strategy, TrendSignal } from "@growth-os/db";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -20,10 +21,12 @@ interface Props {
   signalsByBrand: Record<string, TrendSignal[]>;
   initialSignalIds: string[];
   initialBrandId: string | null;
+  /** The AIs that can write a strategy, with their prices. */
+  aiOptions: AiOption[];
   competitorCandidates: CompetitorCandidate[];
 }
 
-export function StrategyList({ brands, defaultBrandId, strategies, signalsByBrand, initialSignalIds, initialBrandId, competitorCandidates }: Props) {
+export function StrategyList({ brands, defaultBrandId, strategies, signalsByBrand, initialSignalIds, initialBrandId, aiOptions, competitorCandidates }: Props) {
   const router = useRouter();
   const [generating, setGenerating] = useState(initialSignalIds.length > 0);
   const brandId = initialBrandId ?? defaultBrandId ?? brands[0]?.id ?? "";
@@ -59,7 +62,7 @@ export function StrategyList({ brands, defaultBrandId, strategies, signalsByBran
                   <div className="truncate text-sm font-medium text-foreground">{topics || "General strategy"}</div>
                   {s.ai_summary && <div className="mt-0.5 truncate text-xs text-muted-foreground">{s.ai_summary}</div>}
                 </div>
-                <span className="shrink-0 text-xs text-muted-foreground">{format(new Date(s.created_at), "MMM d, h:mm a")}</span>
+                <span className="shrink-0 text-xs text-muted-foreground"><LocalTime at={s.created_at} /></span>
               </Link>
             );
           })}
@@ -69,7 +72,7 @@ export function StrategyList({ brands, defaultBrandId, strategies, signalsByBran
       <CompetitorSuggestions candidates={competitorCandidates} onUpdated={() => router.refresh()} />
 
       {generating && (
-        <GenerateStrategyModal onClose={() => setGenerating(false)} brands={brands} defaultBrandId={brandId} signalsByBrand={signalsByBrand} initialSignalIds={initialSignalIds} />
+        <GenerateStrategyModal onClose={() => setGenerating(false)} brands={brands} defaultBrandId={brandId} signalsByBrand={signalsByBrand} initialSignalIds={initialSignalIds} aiOptions={aiOptions} />
       )}
     </div>
   );

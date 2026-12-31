@@ -75,6 +75,11 @@ export default function PrivacyPage() {
                   Anthropic, OpenAI or Google. OpenAI also checks each question and answer for harmful content.
                 </li>
                 <li>
+                  <strong>Reports and strategies.</strong> To write an Intelligence report or a strategy, your business profile, the text of your website and
+                  public social pages, your competitors’ names and the trends you picked are sent to the company whose AI you chose for it: Anthropic,
+                  OpenAI or Google. Each report and strategy shows which AI wrote it.
+                </li>
+                <li>
                   <strong>Billing details.</strong> Your plan, invoices and payment status. Card details are entered with and held by our payment provider;
                   we do not store card numbers.
                 </li>
@@ -140,7 +145,7 @@ export default function PrivacyPage() {
                 <li><strong>Railway</strong>: runs our background worker for publishing and AI jobs.</li>
                 <li><strong>Cloudflare</strong>: stores uploaded files and runs the bot check on sign-in and sign-up forms.</li>
                 <li><strong>OpenAI and Google</strong>: AI text, image and video generation.</li>
-                <li><strong>Anthropic</strong>: answers in Ask AI when a Claude model is chosen.</li>
+                <li><strong>Anthropic</strong>: answers in Ask AI, and writes Intelligence reports and strategies, when Claude is chosen.</li>
                 <li><strong>Razorpay</strong>: subscription payments.</li>
                 <li><strong>Amazon Web Services (SES)</strong>: sending email.</li>
                 <li><strong>The social platforms you connect</strong> (Meta, LinkedIn, YouTube and others): we talk to each platform directly, through its official interface, to publish for you and read performance and comments. We do not use a third-party publishing service.</li>

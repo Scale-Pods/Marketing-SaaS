@@ -14,6 +14,8 @@ export interface StrategyRow {
   sections: Record<string, unknown>;
   content_calendar: CalendarEntry[];
   ai_summary?: string | null;
+  /** The model that wrote it; null before the choice existed. */
+  ai_model?: string | null;
   error_detail?: string | null;
 }
 
@@ -31,6 +33,9 @@ export interface ResearchStore {
   websiteUrl(orgId: string, brandId: string): Promise<string | null>;
   /** The profile addresses on the Business page, by platform. */
   socialUrls(orgId: string, brandId: string): Promise<Record<string, string>>;
+
+  /** Keeps which model writes this report or strategy. */
+  setAiModel(table: "intelligence_reports" | "strategies", id: string, orgId: string, model: string): Promise<void>;
 
   getReportForJob(jobId: string, orgId: string): Promise<{ id: string; status: string; sections: Record<string, string> } | null>;
   saveReportSection(reportId: string, orgId: string, key: string, text: string): Promise<void>;
@@ -60,7 +65,7 @@ function must(error: { message: string } | null, what: string) {
 }
 
 export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
-  const strategyCols = "id, status, scope, platform, content_type, source_signal_ids, source_signals_snapshot, sections, content_calendar, ai_summary, error_detail";
+  const strategyCols = "id, status, scope, platform, content_type, source_signal_ids, source_signals_snapshot, sections, content_calendar, ai_summary, error_detail, ai_model";
   return {
     async loadBrandContext(orgId, brandId) {
       const [brand, profile, kit, voice, facts, pillars] = await Promise.all([
@@ -135,6 +140,10 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
       must(error, "fail report");
     },
 
+    async setAiModel(table, id, orgId, model) {
+      const { error } = await db.from(table).update({ ai_model: model }).eq("id", id).eq("org_id", orgId);
+      must(error, "keep the AI model");
+    },
     async getStrategyForJob(jobId, orgId) {
       const { data, error } = await db.from("strategies").select(strategyCols).eq("job_id", jobId).eq("org_id", orgId).maybeSingle();
       must(error, "load strategy");

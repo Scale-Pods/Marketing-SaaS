@@ -4715,17 +4715,33 @@ $$;
 -- Platform screen: the worker's heartbeat is written by the server only; people get the time and nothing else ----------
 do $$
 declare
+  v_who text;
   res record; v_at timestamptz; v_n int; f text;
 begin
   delete from public.system_heartbeats;
   perform isolation_test.record('platform', 'worker_heartbeat', 'authenticated', 'cannot execute, the server can',
-    not has_function_privilege('authenticated', 'public.worker_heartbeat()', 'execute') and not has_function_privilege('anon', 'public.worker_heartbeat()', 'execute')
-    and has_function_privilege('service_role', 'public.worker_heartbeat()', 'execute'));
+    not has_function_privilege('authenticated', 'public.worker_heartbeat(text[])', 'execute') and not has_function_privilege('anon', 'public.worker_heartbeat(text[])', 'execute')
+    and has_function_privilege('service_role', 'public.worker_heartbeat(text[])', 'execute'));
   perform isolation_test.record('platform', 'worker_last_seen', 'anon', 'cannot execute', not has_function_privilege('anon', 'public.worker_last_seen()', 'execute'));
   perform public.worker_heartbeat();
   perform public.worker_heartbeat();
   select count(*) into v_n from public.system_heartbeats;
   perform isolation_test.record('platform', 'worker_heartbeat', 'postgres', 'one row, however often', v_n = 1, 'rows=' || v_n);
+  -- which AIs the worker can reach: names only, told by the server, read by anyone signed in
+  perform isolation_test.record('platform', 'worker_ai_makers', 'a_viewer', 'a worker that says nothing offers nothing', isolation_test.count_as('a_viewer', 'select cardinality(public.worker_ai_makers())') = 0);
+  perform public.worker_heartbeat(array['openai', 'anthropic']);
+  perform isolation_test.record('platform', 'worker_ai_makers', 'a_viewer', 'reads the names', isolation_test.count_as('a_viewer', 'select (public.worker_ai_makers() = array[''openai'', ''anthropic''])::int') = 1);
+  perform isolation_test.record('platform', 'worker_ai_makers', 'anon', 'cannot execute', not has_function_privilege('anon', 'public.worker_ai_makers()', 'execute'));
+  select * into res from isolation_test.try('postgres', 'select public.worker_heartbeat(array[''sk-a-key''])');
+  perform isolation_test.record('platform', 'worker_heartbeat', 'postgres', 'nothing but a known name is kept', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+  perform public.worker_heartbeat();
+  perform isolation_test.record('platform', 'worker_ai_makers', 'a_viewer', 'a key taken away takes the choice away', isolation_test.count_as('a_viewer', 'select cardinality(public.worker_ai_makers())') = 0);
+  foreach v_who in array array['a_owner', 'anon'] loop
+    select * into res from isolation_test.try(v_who, 'select public.worker_heartbeat(array[''google''])');
+    perform isolation_test.record('platform', 'worker_heartbeat', v_who, 'cannot claim an AI is there', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try(v_who, 'update public.strategies set ai_model = ''mine''');
+    perform isolation_test.record('platform', 'strategies.ai_model', v_who, 'who wrote it is the server''s to say', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
   select * into res from isolation_test.try('a_owner', 'do $x$ begin if public.worker_last_seen() is null then raise exception ''no time''; end if; end $x$');
   perform isolation_test.record('platform', 'worker_last_seen', 'owner', 'reads the time', res.state is null, coalesce(res.msg, ''));
   select * into res from isolation_test.try('a_owner', 'select * from public.system_heartbeats');

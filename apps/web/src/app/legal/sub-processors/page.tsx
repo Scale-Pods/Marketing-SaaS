@@ -65,8 +65,9 @@ export default function SubProcessorsPage() {
             <>
               <ul>
                 <li>
-                  <strong>Anthropic (Claude)</strong>: answers in Ask AI when a Claude model is chosen. Receives the question, any files attached to
-                  it, and the workspace records looked up to answer it. It keeps requests to its strongest models for up to 30 days.
+                  <strong>Anthropic (Claude)</strong>: answers in Ask AI, and writes Intelligence reports and strategies, when Claude is chosen.
+                  In Ask AI it receives the question, any files attached to it, and the workspace records looked up to answer it. For a report or a
+                  strategy it receives the business profile, the text of the website and public social pages, competitors’ names and the trends picked. It keeps requests to its strongest models for up to 30 days.
                 </li>
                 <li>
                   <strong>OpenAI</strong>: generates text and images. Receives the instructions, brand details and any text or images you provide for that

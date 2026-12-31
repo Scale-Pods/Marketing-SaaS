@@ -25,6 +25,8 @@ export * from "./support";
 export * from "./prompts/help";
 export * from "./chat/types";
 export * from "./chat/claude";
+export * from "./chat/text";
+export * from "./one-bill";
 export * from "./chat/openai";
 export * from "./chat/gemini";
 export * from "./chat/moderation";

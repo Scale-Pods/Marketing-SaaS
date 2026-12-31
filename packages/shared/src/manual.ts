@@ -111,7 +111,8 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         what: "A research report on your website, social pages, competitors, search and audience, with a summary and next steps.",
         steps: [
           "Save the business profile first, including your website and social links.",
-          "Press “Generate report”. The cost in credits is shown on the button.",
+          "Choose which AI writes it: Fast, Claude, Gemini or OpenAI. The price of each is shown, with the most it can cost.",
+          "Press “Generate report”. You pay the exact cost, and nothing if it fails.",
           "Read it section by section. “Regenerate report” makes a fresh one after your profile changes.",
           "“Go to Trends” takes the report's search topics to the next step.",
         ],
@@ -157,7 +158,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         href: "/strategy",
         what: "The plan: what to post, where and when, built from your profile, your report and the trends you pick.",
         steps: [
-          "Press “Generate strategy”, pick trends if you want them, choose the scope, platform and content type, then “Generate”.",
+          "Press “Generate strategy”, pick trends if you want them, choose the scope, platform, content type and which AI writes it, then “Generate”. You pay the exact cost, and nothing if it fails.",
           "Open a strategy to see its posts first, then the thinking behind them. “Regenerate” redoes one section without touching the rest, and posts someone has started are always kept.",
           "Press “Approve” on the strategy you want to work from.",
           "Once it is approved, “Make the first post” opens the next planned post, filled in, in the studio that makes it: picture, carousel or video. Click any planned post to make it or open it. Each one shows where it stands: to make, in review, approved, scheduled or published. “Back to the plan” brings you back.",

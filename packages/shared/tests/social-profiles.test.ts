@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ESTIMATED_CREDITS, cleanSearchTerm, cleanSearchTerms, estimateIntelligenceCredits, profileUrl, readablePlatforms, xHandle } from "../src";
+import { cleanSearchTerm, cleanSearchTerms, profileUrl, readablePlatforms, reportExtras, xHandle } from "../src";
 
 // Only the platform's own profile addresses are accepted.
 assert.equal(profileUrl("instagram", "https://www.instagram.com/scalepods.co/"), "https://www.instagram.com/scalepods.co");
@@ -25,10 +25,9 @@ for (const [platform, bad] of [
   assert.equal(profileUrl(platform, bad), null, `${platform}: ${bad}`);
 }
 
-// The estimate: the writing alone, or more when there are pages to read.
-const base = ESTIMATED_CREDITS["intelligence.generate"]!;
-assert.equal(estimateIntelligenceCredits({}), base);
-assert.equal(estimateIntelligenceCredits(null), base);
+// On top of the writing: nothing, or more when there are pages to read.
+assert.deepEqual(reportExtras({}), { parts: 0, credits: 0 });
+assert.deepEqual(reportExtras(null), { parts: 0, credits: 0 });
 const all = {
   instagram: "https://instagram.com/a",
   facebook: "https://facebook.com/a",
@@ -38,8 +37,8 @@ const all = {
 };
 assert.deepEqual(readablePlatforms(all), ["instagram", "facebook", "linkedin", "youtube", "twitter"]);
 // Reading all five is about $0.135 (14 credits), plus the two extra sections.
-assert.equal(estimateIntelligenceCredits(all), base + 2 + 14);
-assert.equal(estimateIntelligenceCredits({ instagram: "https://instagram.com/a" }), base + 1);
+assert.deepEqual(reportExtras(all), { parts: 2, credits: 14 });
+assert.deepEqual(reportExtras({ instagram: "https://instagram.com/a" }), { parts: 0, credits: 1 });
 console.log("✓ social profile address and estimate tests PASSED");
 
 // Search words typed by a customer: no search operators, no repeats, short words like "AI" kept.

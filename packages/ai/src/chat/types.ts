@@ -74,6 +74,8 @@ export interface ChatStart {
   system: string;
   tools: ChatTool[];
   history: ChatHistoryTurn[];
+  /** One question, never continued: nothing is written to the provider's cache, which costs extra. */
+  once?: boolean;
 }
 
 export type ChatEngine = (start: ChatStart) => ChatSession;

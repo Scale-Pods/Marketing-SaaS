@@ -54,7 +54,7 @@ export function claudeChat(apiKey: string, fetchImpl?: typeof fetch): ChatEngine
               messages,
               ...(tools.length ? { tools } : {}),
               output_config: { effort: start.level },
-              cache_control: { type: "ephemeral" },
+              ...(start.once ? {} : { cache_control: { type: "ephemeral" as const } }),
               ...(WITHOUT_FALLBACK.has(start.model) ? {} : { betas: [CLAUDE_FALLBACK_BETA], fallbacks: "default" as const }),
             },
             { signal },

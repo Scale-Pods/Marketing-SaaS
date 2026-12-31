@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeft, CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
-import { ESTIMATED_CREDITS, type PlanProgress } from "@growth-os/shared";
+import { aiModelName, creditsText, type PlanProgress } from "@growth-os/shared";
 import type { Strategy, StrategySectionKey } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +25,8 @@ interface Props {
   /** YYYY-MM-DD. */
   today: string;
   progress: PlanProgress;
+  /** What writing one part again costs with the AI that wrote it. Null while that AI is switched off. */
+  sectionCredits: number | null;
   /** The bar at the top already leads to the next post of this plan, so it is not offered twice. */
   guided: boolean;
   /** Whether this person may approve it; where two people are asked for, the maker may not. */
@@ -69,7 +71,7 @@ function PillarBalance({ strategy, pillars }: Pick<Props, "strategy" | "pillars"
   );
 }
 
-export function StrategyDetail({ strategy, posts, today, progress, guided, canApprove, canSchedule, pillars }: Props) {
+export function StrategyDetail({ strategy, posts, today, progress, sectionCredits, guided, canApprove, canSchedule, pillars }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -113,8 +115,8 @@ export function StrategyDetail({ strategy, posts, today, progress, guided, canAp
   }
 
   const regenButton = (section: StrategySectionKey | "content_calendar", label: string) => (
-    <Button variant="ghost" onClick={() => regenerate(section, label)} disabled={busy} className="min-h-[36px]">
-      <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Regenerate ({ESTIMATED_CREDITS["strategy.regenerate_section"]} credits)
+    <Button variant="ghost" onClick={() => regenerate(section, label)} disabled={busy || sectionCredits === null} title={sectionCredits === null ? "The AI that wrote this plan is switched off right now." : undefined} className="min-h-[36px]">
+      <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Regenerate{sectionCredits === null ? "" : ` (about ${creditsText(sectionCredits)})`}
     </Button>
   );
   const activeTab = TABS.find((t) => t.key === tab)!;
@@ -146,6 +148,7 @@ export function StrategyDetail({ strategy, posts, today, progress, guided, canAp
           )}
           {strategy.platform && <Badge tone="green">{strategy.platform}</Badge>}
           {strategy.content_type && <Badge tone="grey">{strategy.content_type}</Badge>}
+          {aiModelName(strategy.ai_model) && <span className="text-xs text-muted-foreground">Written by {aiModelName(strategy.ai_model)}</span>}
           {(strategy.source_signals_snapshot ?? []).map((s) => (
             <span key={s.id} className="badge !normal-case">
               <Sparkles className="h-3 w-3" /> {s.source}: {s.topic.slice(0, 60)}

@@ -91,6 +91,9 @@ const base = { scope: "week" as const, platform: "linkedin", contentType: "", si
   assert.ok(p.user.includes("Safety") && p.user.includes("Efficiency"), "pillars come from the brand, not a fixed list");
   assert.match(p.user, /json/i);
   assert.ok(p.user.includes("<<<DATA trend>>>") && p.user.includes("Cobots in small plants"), "trend text is delimited data");
+  assert.match(p.user, /do not invent new ones/);
+  const none = buildStrategySectionPrompt("content_pillars", { ...ctx(), pillars: [] }, base).user;
+  assert.ok(/Suggest 3 to 5/.test(none) && !/do not invent/.test(none), "with none listed, asking only for the brand's own would leave nothing to write");
   const cta = buildStrategySectionPrompt("cta_strategy", ctx(), base);
   assert.ok(cta.user.includes("Book a demo"), "approved CTAs are offered");
   const plat = buildStrategySectionPrompt("platform_strategy", ctx(), base);

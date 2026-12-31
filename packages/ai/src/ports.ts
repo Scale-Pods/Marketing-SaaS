@@ -33,8 +33,12 @@ export interface TextRequest {
 
 export interface TextResponse {
   text: string;
+  /** Read at full price. */
   inputTokens: number;
   outputTokens: number;
+  /** Read from and written to the maker's cache, where it reports them. */
+  cachedTokens?: number;
+  writeTokens?: number;
 }
 
 /** A provider failure. `retryable` is true for rate limits (429) and server errors (5xx). */
@@ -50,6 +54,8 @@ export class ProviderFailure extends Error {
 }
 
 export interface TextProvider {
+  /** How long one answer may take, when it is not the usual minute. */
+  timeoutMs?: number;
   generate(req: TextRequest): Promise<TextResponse>;
 }
 

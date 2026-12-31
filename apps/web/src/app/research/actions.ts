@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, MAX_CUSTOM_KEYWORDS, TREND_SOURCES, cleanSearchTerms, estimateIntelligenceCredits, estimateTrendScanCredits } from "@growth-os/shared";
+import { AI_CHOICE_IDS, AppError, DEFAULT_AI_CHOICE, MAX_CUSTOM_KEYWORDS, TREND_SOURCES, cleanSearchTerms, estimateTrendScanCredits, reportExtras } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
+import { pickedAi, sectionAi } from "@/lib/api/ai-options";
 import { startContentJob } from "@/lib/api/content-jobs";
 
 const uuid = z.string().uuid();
@@ -17,13 +18,14 @@ const localDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((d) => Math.abs(Date.parse(`${d}T00:00:00Z`) - Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) <= 86_400_000 * 1, "Date is out of range");
 
-const brandOnly = z.object({ brandId: uuid }).strict();
+/** Which AI writes it. */
+const ai = z.enum(AI_CHOICE_IDS).default(DEFAULT_AI_CHOICE);
 
-export const startIntelligenceAction = withOrgAction({ ...OPTS, input: brandOnly }, async (ctx, i) => {
+export const startIntelligenceAction = withOrgAction({ ...OPTS, input: z.object({ brandId: uuid, ai }).strict() }, async (ctx, i) => {
   // The estimate includes reading each profile link on the Business page, so a short balance is refused up front.
   const { data: profile } = await ctx.supabase.from("brand_profiles").select("social_urls").eq("org_id", ctx.orgId).eq("brand_id", i.brandId).maybeSingle();
-  const estimate = estimateIntelligenceCredits((profile?.social_urls ?? {}) as Record<string, string>);
-  const r = await startContentJob(ctx, "intelligence.generate", i.brandId, {}, estimate);
+  const price = await pickedAi(ctx.supabase, "report", i.ai, reportExtras((profile?.social_urls ?? {}) as Record<string, string>));
+  const r = await startContentJob(ctx, "intelligence.generate", i.brandId, { ai: i.ai }, price.about, price.most);
   revalidatePath("/intelligence");
   return r;
 });
@@ -84,17 +86,21 @@ export const startStrategyAction = withOrgAction(
         contentType: z.string().max(40).optional(),
         signalIds: z.array(uuid).max(50).optional(),
         today: localDate.optional(),
+        ai,
       })
       .strict(),
   },
   async (ctx, i) => {
-    const r = await startContentJob(ctx, "strategy.generate", i.brandId, {
+    const price = await pickedAi(ctx.supabase, "strategy", i.ai);
+    const input = {
+      ai: i.ai,
       scope: i.scope,
       platform: i.platform ?? "",
       content_type: i.contentType ?? "",
       signal_ids: i.signalIds ?? [],
       today: i.today ?? new Date().toISOString().slice(0, 10),
-    });
+    };
+    const r = await startContentJob(ctx, "strategy.generate", i.brandId, input, price.about, price.most);
     revalidatePath("/strategy", "layout");
     return r;
   },
@@ -104,14 +110,12 @@ export const regenerateStrategySectionAction = withOrgAction(
   { ...OPTS, input: z.object({ strategyId: uuid, section: z.enum(SECTIONS), today: localDate.optional() }).strict() },
   async (ctx, i) => {
     // RLS: only a strategy of the caller's own workspace is visible here.
-    const { data: s } = await ctx.supabase.from("strategies").select("id, brand_id, status").eq("id", i.strategyId).eq("org_id", ctx.orgId).maybeSingle();
+    const { data: s } = await ctx.supabase.from("strategies").select("id, brand_id, status, ai_model").eq("id", i.strategyId).eq("org_id", ctx.orgId).maybeSingle();
     if (!s) throw new AppError("NOT_FOUND", "That strategy was not found.", 404);
     if (s.status !== "completed" && s.status !== "approved") throw new AppError("VALIDATION_ERROR", "That strategy is not ready yet.", 400);
-    const r = await startContentJob(ctx, "strategy.regenerate_section", s.brand_id, {
-      strategy_id: s.id,
-      section: i.section,
-      today: i.today ?? new Date().toISOString().slice(0, 10),
-    });
+    const price = await sectionAi(ctx.supabase, s.ai_model);
+    const input = { strategy_id: s.id, section: i.section, today: i.today ?? new Date().toISOString().slice(0, 10) };
+    const r = await startContentJob(ctx, "strategy.regenerate_section", s.brand_id, input, price.about, price.most);
     revalidatePath("/strategy", "layout");
     return r;
   },

@@ -1,9 +1,9 @@
 "use client";
 
-import { format } from "date-fns";
 import { Coins, Receipt } from "lucide-react";
 import type { CreditLedgerEntry } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LowCreditsBanner, OutOfCreditsState } from "./CreditStatusBanner";
@@ -93,7 +93,7 @@ export function CreditsCard({ balance, entries }: CreditsCardProps) {
                   return (
                     <tr key={entry.id}>
                       <td className="py-3 pr-4 text-muted-foreground whitespace-nowrap">
-                        {format(new Date(entry.created_at), "MMM d, yyyy · h:mm a")}
+                        <LocalTime at={entry.created_at} as="MMM d, yyyy · h:mm a" />
                       </td>
                       <td className="py-3 pr-4">
                         <div className="flex flex-wrap items-center gap-2">

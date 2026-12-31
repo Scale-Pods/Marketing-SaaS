@@ -80,6 +80,7 @@ const claudeEvents = (blocks: any[], stop: string) => {
   assert.equal(a!.body.model, "claude-sonnet-5-6");
   assert.deepEqual(a!.body.output_config, { effort: "high" });
   assert.equal(a!.body.fallbacks, "default");
+  assert.deepEqual(a!.body.cache_control, { type: "ephemeral" }, "a conversation is kept for its next turn");
   assert.ok(a!.headers.get("anthropic-beta")?.includes(CLAUDE_FALLBACK_BETA));
   assert.equal(a!.body.thinking, undefined, "thinking is left to the model");
   assert.equal(a!.body.messages[2].content[0].type, "image");
@@ -92,8 +93,9 @@ const claudeEvents = (blocks: any[], stop: string) => {
 }
 {
   const { f, sent } = fake([claudeEvents([{ type: "text", text: "no" }], "refusal")]);
-  const r = await claudeChat("k", f)(start("claude-haiku-5-5")).turn(turnOptions([]));
+  const r = await claudeChat("k", f)({ ...start("claude-haiku-5-5"), once: true }).turn(turnOptions([]));
   assert.equal(r.stop, "refused");
+  assert.equal(sent[0]!.body.cache_control, undefined, "a single question is not");
   assert.equal(sent[0]!.body.fallbacks, undefined, "Haiku has no fallback");
 }
 {

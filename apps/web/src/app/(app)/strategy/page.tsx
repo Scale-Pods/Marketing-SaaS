@@ -2,6 +2,7 @@ import type { CompetitorCandidate, Strategy, TrendSignal } from "@growth-os/db";
 import { getAppContext } from "@/lib/app-context";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
+import { loadAiOptions } from "@/lib/api/ai-options";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StrategyList } from "@/components/strategy/StrategyList";
 
@@ -22,10 +23,11 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
     candidatesQuery = candidatesQuery.eq("brand_id", brand.id);
   }
 
-  const [strategiesRes, signalsRes, candidatesRes] = await Promise.all([
+  const [strategiesRes, signalsRes, candidatesRes, aiOptions] = await Promise.all([
     strategiesQuery.order("created_at", { ascending: false }).limit(50),
     supabase.from("trend_signals").select("*").eq("org_id", org.id).order("created_at", { ascending: false }).order("relevance_score", { ascending: false }).limit(200),
     candidatesQuery.order("created_at", { ascending: false }).limit(50),
+    loadAiOptions(supabase, "strategy"),
   ]);
 
   const signalsByBrand: Record<string, TrendSignal[]> = {};
@@ -57,6 +59,7 @@ export default async function StrategyPage({ searchParams }: { searchParams: Pro
         defaultBrandId={brand?.id ?? brands[0]?.id ?? null}
         strategies={(strategiesRes.data ?? []) as Strategy[]}
         signalsByBrand={signalsByBrand}
+        aiOptions={aiOptions[0]!}
         initialSignalIds={pickedIds}
         initialBrandId={initialBrandId}
         competitorCandidates={(candidatesRes.data ?? []) as CompetitorCandidate[]}

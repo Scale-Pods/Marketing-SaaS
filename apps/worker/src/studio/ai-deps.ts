@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AppError } from "@growth-os/shared";
-import { getModel, googleImageProvider, openAiImageProvider, type ImageDeps, type ImageProvider } from "@growth-os/ai";
+import { getModel, googleImageProvider, openAiImageProvider, type ImageDeps, type ImageProvider, type ModelInfo } from "@growth-os/ai";
 import { buildGatewayDeps } from "../research/ai-deps";
 
 /**
@@ -12,7 +12,7 @@ import { buildGatewayDeps } from "../research/ai-deps";
 export function buildImageDeps(db: SupabaseClient, env: { OPENAI_API_KEY?: string; GOOGLE_AI_API_KEY?: string; STUDIO_IMAGE_QUALITY?: string }): ImageDeps {
   const base = buildGatewayDeps(db, env);
   const quality = env.STUDIO_IMAGE_QUALITY === "low" || env.STUDIO_IMAGE_QUALITY === "high" ? env.STUDIO_IMAGE_QUALITY : "medium";
-  const providers: Partial<Record<"openai" | "google", ImageProvider>> = {};
+  const providers: Partial<Record<ModelInfo["provider"], ImageProvider>> = {};
   if (env.OPENAI_API_KEY) providers.openai = openAiImageProvider(env.OPENAI_API_KEY, fetch, quality);
   if (env.GOOGLE_AI_API_KEY) providers.google = googleImageProvider(env.GOOGLE_AI_API_KEY);
   return {

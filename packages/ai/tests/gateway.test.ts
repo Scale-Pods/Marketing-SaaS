@@ -236,6 +236,15 @@ async function main() {
     const out = await generateJson<{ a: number }>(d, { ...base(), validate: (v) => v as { a: number } });
     assert.deepEqual(out.data, { a: 2 });
     assert.equal(calls.length, 2, "one retry");
+    assert.match(calls[1]!.user, /could not be used: it was not valid JSON\. Reply with/);
+  }
+  {
+    // the model is told what was wrong with it, so it does not make the same mistake again
+    const { ledger } = makeLedger(1000);
+    const { calls, provider } = makeProvider([ok('{"a":1}'), ok('{"a":2}')]);
+    const { d } = deps(ledger, provider);
+    await generateJson(d, { ...base(), validate: (v) => { if ((v as { a: number }).a === 1) throw new Error("a: too long"); return v; } });
+    assert.match(calls[1]!.user, /could not be used: a: too long\. Reply with/);
   }
   {
     const { state, ledger } = makeLedger(1000);

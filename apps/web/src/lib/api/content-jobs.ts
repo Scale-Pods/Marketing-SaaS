@@ -22,12 +22,22 @@ export async function startContentJob(
   input: Record<string, Json | undefined>,
   /** For jobs whose cost depends on what was asked for (a trend scan's sources and counts). */
   estimate?: number,
+  /** The most it may take, when that is more than the estimate: it is held while the job runs. */
+  most?: number,
 ): Promise<{ jobId: string; rowId: string; estimatedCredits: number }> {
   const estimated = estimate ?? ESTIMATED_CREDITS[kind] ?? 1;
 
   const { data: bal } = await ctx.supabase.from("credit_balance").select("balance").eq("org_id", ctx.orgId).maybeSingle();
-  if ((bal?.balance ?? 0) < estimated) {
-    throw new AppError("INSUFFICIENT_CREDITS", `This needs about ${estimated} credits and you have ${bal?.balance ?? 0}. Add credits or wait for your monthly refill.`, 402);
+  const needed = Math.max(estimated, most ?? 0);
+  if ((bal?.balance ?? 0) < needed) {
+    const have = `you have ${bal?.balance ?? 0}`;
+    throw new AppError(
+      "INSUFFICIENT_CREDITS",
+      needed > estimated
+        ? `This costs about ${estimated} credits, and ${needed} are set aside while it runs, but ${have}. Pick a cheaper AI, or add credits.`
+        : `This needs about ${estimated} credits and ${have}. Add credits or wait for your monthly refill.`,
+      402,
+    );
   }
 
   await refuseIfAiPaused(ctx);

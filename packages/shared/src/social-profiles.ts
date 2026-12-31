@@ -4,7 +4,6 @@
  * host is ever sent to the data service.
  */
 import { CREDIT_DEFAULTS } from "./constants";
-import { ESTIMATED_CREDITS } from "./queues";
 import { SCRAPE_PRICE_USD, type ScrapeModel } from "./scraping";
 
 export const SOCIAL_PROFILE_PLATFORMS = ["instagram", "facebook", "linkedin", "youtube", "twitter"] as const;
@@ -84,11 +83,11 @@ export function readablePlatforms(urls: Record<string, unknown> | null | undefin
   });
 }
 
-/** Shown before the report is started: the writing, plus reading each connected profile. */
-export function estimateIntelligenceCredits(urls: Record<string, unknown> | null | undefined): number {
+/** What a report needs on top of its usual parts: reading each connected profile, and the parts written from them. */
+export function reportExtras(urls: Record<string, unknown> | null | undefined): { parts: number; credits: number } {
   const platforms = readablePlatforms(urls);
   const usd = platforms.reduce((sum, p) => sum + socialProfileUsd(p), 0);
   // YouTube and X sections are only written when there is something to read.
-  const extraSections = platforms.filter((p) => p === "youtube" || p === "twitter").length;
-  return (ESTIMATED_CREDITS["intelligence.generate"] ?? 8) + extraSections + (usd > 0 ? Math.ceil(Math.round(usd * CREDIT_DEFAULTS.CREDITS_PER_USD * 1e4) / 1e4) : 0);
+  const parts = platforms.filter((p) => p === "youtube" || p === "twitter").length;
+  return { parts, credits: usd > 0 ? Math.ceil(Math.round(usd * CREDIT_DEFAULTS.CREDITS_PER_USD * 1e4) / 1e4) : 0 };
 }

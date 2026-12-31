@@ -116,9 +116,10 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
  * Kept here so the screens and the server agree.
  */
 export const ESTIMATED_CREDITS: Record<string, number> = {
-  "intelligence.generate": 8,
-  "strategy.generate": 12,
-  "strategy.regenerate_section": 2,
+  /** With the fast AI, at its exact cost: a report and a strategy each took about one US cent on 30 Dec 2026. */
+  "intelligence.generate": 2,
+  "strategy.generate": 2,
+  "strategy.regenerate_section": 1,
   "trends.scan": 4,
   /** The brief (copy + image subject). Image generation is priced from the cost table per image, see estimateStudioGenerate. */
   "studio.brief": 1,

@@ -1,5 +1,5 @@
-import { AppError, COST_CAPS } from "@growth-os/shared";
-import { costUsd, estimateTokens, usdToCredits, type CostSource } from "./costs";
+import { AppError, COST_CAPS, type AskTokens } from "@growth-os/shared";
+import { estimateTokens, textPrice, usdToCredits, type CostSource } from "./costs";
 import {
   ProviderFailure,
   type CreditLedger,
@@ -67,6 +67,8 @@ export function mapReserveError(e: unknown): AppError {
   if (msg.includes("ORG_NOT_ACTIVE")) return new AppError("FORBIDDEN", "This workspace is not active.", 403);
   if (msg.includes("AI_PAUSED"))
     return new AppError("FORBIDDEN", "AI spending is paused for this workspace. An owner or admin can turn it back on in Settings. Nothing was charged.", 403);
+  if (msg.includes("JOB_LIMIT_REACHED"))
+    return new AppError("PROVIDER_ERROR", "This took more than the most it may cost, so it was stopped. Nothing was charged. Please try again.", 502);
   // Billing hold (P10): AI is paused, nothing else is. The database says why.
   if (msg.includes("BILLING_HOLD: TRIAL_ENDED"))
     return new AppError("PLAN_LIMIT_EXCEEDED", "Your trial has ended. Choose a plan in Billing to keep using AI. Your work is safe.", 402);
@@ -83,11 +85,6 @@ interface CallRequest {
   jsonMode?: boolean;
 }
 
-interface Billing {
-  inputTokens: number;
-  outputTokens: number;
-}
-
 /**
  * The one billing flow for every AI call:
  * estimate -> check cost ceiling -> reserve credits -> run the call(s) -> moderate -> settle (or release) -> record usage.
@@ -99,9 +96,9 @@ async function billed<T extends { text: string }>(
   body: (call: (req: CallRequest) => Promise<string>) => Promise<T>,
 ): Promise<T & { credits: number; costUsd: number }> {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const row = await d.costs.get(a.model);
+  const price = await textPrice(d.costs, a.model);
   const inEstimate = estimateTokens(a.system + a.user) + 200;
-  const estimateUsd = costUsd(row, ((inEstimate + a.maxOutputTokens) * maxCalls) / 1000);
+  const estimateUsd = price({ input: inEstimate * maxCalls, cached: 0, write: 0, output: a.maxOutputTokens * maxCalls });
   if (estimateUsd > COST_CAPS.JOB_USD_DEFAULT) {
     throw new AppError("VALIDATION_ERROR", "This request is too large. Please shorten the input or ask for a shorter answer.", 400);
   }
@@ -116,7 +113,8 @@ async function billed<T extends { text: string }>(
     throw mapReserveError(e);
   }
 
-  const billing: Billing = { inputTokens: 0, outputTokens: 0 };
+  const used: AskTokens = { input: 0, cached: 0, write: 0, output: 0 };
+  const units = () => (used.input + used.cached + used.write + used.output) / 1000;
   const system = `${a.system}\n\n${UNTRUSTED_DATA_RULE}`;
 
   const call = async (req: CallRequest): Promise<string> => {
@@ -130,10 +128,12 @@ async function billed<T extends { text: string }>(
           maxOutputTokens: a.maxOutputTokens,
           temperature: req.temperature ?? a.temperature,
           jsonMode: req.jsonMode,
-          signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+          signal: AbortSignal.timeout(provider.timeoutMs ?? PROVIDER_TIMEOUT_MS),
         });
-        billing.inputTokens += res.inputTokens;
-        billing.outputTokens += res.outputTokens;
+        used.input += res.inputTokens;
+        used.cached += res.cachedTokens ?? 0;
+        used.write += res.writeTokens ?? 0;
+        used.output += res.outputTokens;
         return res.text;
       } catch (e) {
         if (e instanceof ProviderFailure) {
@@ -161,14 +161,15 @@ async function billed<T extends { text: string }>(
     }
   } catch (e) {
     await d.ledger.release({ orgId: a.orgId, jobId: a.jobId });
-    if (e instanceof AppError && (e.details as { blocked?: boolean } | undefined)?.blocked) {
+    // Nothing is charged, but answers we did get still cost us: keep them on record.
+    if (units() > 0) {
       await d.usage.record({
         orgId: a.orgId,
         userId: a.userId,
         jobId: a.jobId,
         model: a.model,
-        units: (billing.inputTokens + billing.outputTokens) / 1000,
-        costUsd: costUsd(row, (billing.inputTokens + billing.outputTokens) / 1000),
+        units: units(),
+        costUsd: price(used),
         credits: 0,
       });
     }
@@ -176,11 +177,10 @@ async function billed<T extends { text: string }>(
     throw new AppError("INTERNAL_ERROR", "Something went wrong while generating. Nothing was charged.", 500);
   }
 
-  const units = (billing.inputTokens + billing.outputTokens) / 1000;
-  const usd = costUsd(row, units);
+  const usd = price(used);
   const credits = usdToCredits(usd);
   await d.ledger.settle({ orgId: a.orgId, jobId: a.jobId, actualCredits: credits });
-  await d.usage.record({ orgId: a.orgId, userId: a.userId, jobId: a.jobId, model: a.model, units, costUsd: usd, credits });
+  await d.usage.record({ orgId: a.orgId, userId: a.userId, jobId: a.jobId, model: a.model, units: units(), costUsd: usd, credits });
   return { ...result, credits, costUsd: usd };
 }
 
@@ -201,10 +201,12 @@ export async function generateJson<T>(d: GatewayDeps, a: JsonArgs<T>): Promise<{
       try {
         const data = a.validate(JSON.parse(stripCodeFences(raw)));
         return { text: raw, data };
-      } catch {
+      } catch (e) {
         if (attempt === 1) break;
+        // Say what was wrong: an answer that was only too long comes back too long again if we do not.
+        const why = e instanceof SyntaxError ? "it was not valid JSON" : e instanceof Error ? e.message.slice(0, 300) : "it had the wrong shape";
         raw = await call({
-          user: `${a.user}\n\nYour previous reply could not be used. Reply with only valid JSON in the requested shape, with no commentary and no code fences.`,
+          user: `${a.user}\n\nYour previous reply could not be used: ${why}. Reply with only valid JSON in the requested shape, with no commentary and no code fences.`,
           jsonMode: true,
         });
       }

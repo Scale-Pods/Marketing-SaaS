@@ -35,7 +35,7 @@ import { supabaseCommentStore, supabaseCredentialStore } from "@growth-os/db";
 import { commentsReadHandler, sendLeadDm, syncAutomationComments } from "./comments";
 import { supabaseCommentsStore, supabaseReadStore } from "./comments-store";
 import { currentModel } from "@growth-os/ai";
-import { buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
+import { aiMakers, buildGatewayDeps, buildMeteredDeps, DEFAULT_TEXT_MODEL } from "./research/ai-deps";
 import { alertsRunHandler } from "./alerts/run";
 import { runDigest } from "./alerts/digest";
 import { supabaseAlertsStore, supabaseDigestStore } from "./alerts/store";
@@ -274,11 +274,13 @@ async function main() {
     log.info("consuming queue", { queue: name });
   }
 
-  // "I am running", for the Platform screen. A failure is logged and never stops the work it rides with.
+  // "I am running, and these are the AIs I can reach", for the Platform screen and the AI choice. A failure is logged and never stops the work it rides with.
   const heartbeat = async () => {
-    const { error } = await db.rpc("worker_heartbeat");
+    const { error } = await db.rpc("worker_heartbeat", { p_ai_makers: aiMakers(process.env) });
     if (error) log.warn("could not record the heartbeat", { error: error.message });
   };
+
+  await heartbeat();
 
   // Rescue: every minute, fail running jobs with no heartbeat and give their credits back.
   await boss.work(QUEUE_NAMES.SYSTEM_RESCUE, workOptions(QUEUE_NAMES.SYSTEM_RESCUE), async () => {

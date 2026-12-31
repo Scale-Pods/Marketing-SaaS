@@ -2,7 +2,7 @@ export type Capability = "text" | "image" | "video" | "speech" | "music" | "mode
 
 export interface ModelInfo {
   id: string;
-  provider: "openai" | "google";
+  provider: "openai" | "google" | "anthropic";
   capability: Capability;
   label: string;
   aspectRatios?: string[];
@@ -10,6 +10,8 @@ export interface ModelInfo {
   acceptsReferenceImage?: boolean;
   /** Longest clip in seconds, video only. */
   maxSeconds?: number;
+  /** Priced by what is read and what is written ("<id>@in", "@cached", "@write", "@out"), not by one price for both. */
+  splitPrice?: boolean;
 }
 
 /**
@@ -18,8 +20,10 @@ export interface ModelInfo {
  */
 export const MODELS: readonly ModelInfo[] = [
   { id: "gemini-3.1-flash-lite", provider: "google", capability: "text", label: "Gemini 3.1 Flash-Lite" },
-  { id: "gemini-3.8-flash", provider: "google", capability: "text", label: "Gemini 3.8 Flash" },
+  { id: "gemini-3.8-flash", provider: "google", capability: "text", label: "Gemini 3.8 Flash", splitPrice: true },
   { id: "gpt-6-luna", provider: "openai", capability: "text", label: "GPT-6 Luna" },
+  { id: "gpt-6.2-sol", provider: "openai", capability: "text", label: "GPT-6.2 Sol", splitPrice: true },
+  { id: "claude-sonnet-5-6", provider: "anthropic", capability: "text", label: "Claude Sonnet 5.6", splitPrice: true },
   { id: "text-embedding-3-small", provider: "openai", capability: "text", label: "OpenAI embeddings (small)" },
   // Image models: one image per call; variants are separate calls. Every ratio is cropped to exact size by the worker.
   {

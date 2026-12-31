@@ -93,7 +93,11 @@ function context(ctx: BrandContext, input: StrategyInput): string[] {
 export function buildStrategySectionPrompt(key: StrategyKey, ctx: BrandContext, input: StrategyInput): Prompt {
   const def = STRATEGY_SECTIONS.find((s) => s.key === key);
   if (!def) throw new Error(`Unknown strategy section: ${key}`);
-  const parts = [`Write the "${def.title}" part of the strategy.`, def.instruction, ...context(ctx, input)];
+  const instruction =
+    key === "content_pillars" && !ctx.pillars.length
+      ? "The brand has not listed any pillars yet. Suggest 3 to 5 that fit it, explain why each matters for this audience and give example angles."
+      : def.instruction;
+  const parts = [`Write the "${def.title}" part of the strategy.`, instruction, ...context(ctx, input)];
   if (key === "cta_strategy" && ctx.voice.approvedCtas.length) parts.push(`Approved CTAs you may recommend: ${ctx.voice.approvedCtas.map((c) => `"${c}"`).join(", ")}.`);
   parts.push(`JSON shape: ${def.shape}`, JSON_ONLY);
   return { system: systemFor(ROLE, ctx, ["Keep each text value short and concrete (one or two sentences)."]), user: parts.join("\n\n") };
@@ -140,25 +144,26 @@ export function buildStrategySummaryPrompt(ctx: BrandContext, sections: Record<s
 }
 
 // ---- validators ---------------------------------------------------------------------------------
+// Sentences get room (the prompt asks for one or two); only names and labels are kept short.
 const txt = (max = 600) => z.string().trim().min(1).max(max);
 const list = (max = 300) => z.array(txt(max)).min(1).max(12);
 
 const SCHEMAS: Record<StrategyKey, z.ZodTypeAny> = {
   campaign_planning: z.object({
-    campaigns: z.array(z.object({ name: txt(120), objective: txt(), duration: txt(80), key_message: txt(), channels: list(60) })).min(1).max(5),
+    campaigns: z.array(z.object({ name: txt(120), objective: txt(), duration: txt(300), key_message: txt(), channels: list(150) })).min(1).max(5),
   }),
   weekly_content_strategy: z.object({
     weeks: z
-      .array(z.object({ week: txt(60), theme: txt(200), posts: z.array(z.object({ day: txt(40), platform: txt(40), content_type: txt(40), idea: txt() })).min(1).max(20) }))
+      .array(z.object({ week: txt(100), theme: txt(), posts: z.array(z.object({ day: txt(40), platform: txt(40), content_type: txt(40), idea: txt() })).min(1).max(20) }))
       .min(1)
       .max(6),
   }),
   content_pillars: z.object({ pillars: z.array(z.object({ name: txt(100), why: txt(), example_angles: list() })).min(1).max(10) }),
   platform_strategy: z.object({
-    platforms: z.array(z.object({ platform: txt(40), role: txt(), cadence: txt(120), formats: list(80), tips: list() })).min(1).max(10),
+    platforms: z.array(z.object({ platform: txt(40), role: txt(), cadence: txt(), formats: list(), tips: list() })).min(1).max(10),
   }),
-  lead_generation_strategy: z.object({ tactics: z.array(z.object({ name: txt(120), description: txt(), metric: txt(200) })).min(1).max(10) }),
-  cta_strategy: z.object({ ctas: z.array(z.object({ cta: txt(160), where: txt(200), rationale: txt() })).min(1).max(10) }),
+  lead_generation_strategy: z.object({ tactics: z.array(z.object({ name: txt(120), description: txt(), metric: txt() })).min(1).max(10) }),
+  cta_strategy: z.object({ ctas: z.array(z.object({ cta: txt(160), where: txt(), rationale: txt() })).min(1).max(10) }),
 };
 
 /** Check the shape of a model's answer for one strategy section. Throws a readable error if it does not fit. */

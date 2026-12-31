@@ -1,4 +1,4 @@
-import { AppError } from "@growth-os/shared";
+import { AppError, aiChoice, aiChoiceOf } from "@growth-os/shared";
 import {
   STRATEGY_SECTIONS,
   buildCalendarPrompt,
@@ -18,6 +18,7 @@ import {
 import type { BrandContext } from "@growth-os/shared";
 import type { Handler, Logger } from "../runner";
 import { childId } from "./ids";
+import { withChosenAi, type WritingAi } from "./chosen-ai";
 import { removeUnapprovedStatistics } from "./clean";
 import type { ResearchStore, StrategyRow } from "./store";
 
@@ -52,7 +53,7 @@ async function inputFor(d: Deps, orgId: string, brandId: string, row: StrategyRo
 }
 
 /** Run one JSON part. Invented statistics are rejected inside the validator, so the gateway's single retry covers them. */
-function sectionRunner(d: Deps, ctx: BrandContext, orgId: string, userId: string | null, jobId: string) {
+function sectionRunner(d: WritingAi, ctx: BrandContext, orgId: string, userId: string | null, jobId: string) {
   const reject = (value: unknown) => {
     const bad = findUnapprovedStatistics(JSON.stringify(value), ctx);
     if (bad.length) throw new Error(`unsupported statistics: ${bad.join(", ")}`);
@@ -101,28 +102,32 @@ export function strategyHandler(d: Deps): Handler {
 
     const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
     const input = await inputFor(d, job.org_id, job.brand_id, row, today(job.input_ref, d.now()));
-    const run = sectionRunner(d, ctx, job.org_id, job.created_by, job.id);
     const sections: Record<string, unknown> = { ...row.sections };
     const total = STRATEGY_SECTIONS.length + 2;
     let step = 0;
 
     try {
-      for (const def of STRATEGY_SECTIONS) {
+      const choice = aiChoice((job.input_ref as { ai?: unknown } | null)?.ai);
+      await withChosenAi(d, job, { choice, kind: "strategy" }, async (ai) => {
+        const run = sectionRunner(ai, ctx, job.org_id, job.created_by, job.id);
+        await d.store.setAiModel("strategies", row.id, job.org_id, ai.model);
+        for (const def of STRATEGY_SECTIONS) {
+          step++;
+          if (sections[def.key]) continue;
+          const value = await run.section(def.key, input);
+          sections[def.key] = value;
+          await d.store.saveStrategySection(row.id, job.org_id, def.key, value);
+          await heartbeat({ percent: Math.round((step / total) * 100), label: def.title });
+        }
         step++;
-        if (sections[def.key]) continue;
-        const value = await run.section(def.key, input);
-        sections[def.key] = value;
-        await d.store.saveStrategySection(row.id, job.org_id, def.key, value);
-        await heartbeat({ percent: Math.round((step / total) * 100), label: def.title });
-      }
-      step++;
-      if (row.content_calendar.length === 0) {
-        const items = await run.calendar(input);
-        await d.store.saveCalendar(row.id, job.org_id, items);
-        await heartbeat({ percent: Math.round((step / total) * 100), label: "Content calendar" });
-      }
-      const summary = await run.summary(sections);
-      await d.store.finishStrategy(row.id, job.org_id, summary);
+        if (row.content_calendar.length === 0) {
+          const items = await run.calendar(input);
+          await d.store.saveCalendar(row.id, job.org_id, items);
+          await heartbeat({ percent: Math.round((step / total) * 100), label: "Content calendar" });
+        }
+        const summary = await run.summary(sections);
+        await d.store.finishStrategy(row.id, job.org_id, summary);
+      });
       await heartbeat({ percent: 100, label: "Done" });
       return { output: { strategyId: row.id } };
     } catch (e) {
@@ -149,11 +154,14 @@ export function strategySectionHandler(d: Deps): Handler {
 
     const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
     const input = await inputFor(d, job.org_id, job.brand_id, row, today(job.input_ref, d.now()));
-    const run = sectionRunner(d, ctx, job.org_id, job.created_by, job.id);
 
     await heartbeat({ percent: 10, label: isCalendar ? "Content calendar" : def!.title });
-    if (isCalendar) await d.store.saveCalendar(row.id, job.org_id, await run.calendar(input));
-    else await d.store.saveStrategySection(row.id, job.org_id, def!.key, await run.section(def!.key, input));
+    // Written again by the AI that wrote the rest, so the plan keeps one voice.
+    await withChosenAi(d, job, { choice: aiChoiceOf(row.ai_model), kind: "section" }, async (ai) => {
+      const run = sectionRunner(ai, ctx, job.org_id, job.created_by, job.id);
+      if (isCalendar) await d.store.saveCalendar(row.id, job.org_id, await run.calendar(input));
+      else await d.store.saveStrategySection(row.id, job.org_id, def!.key, await run.section(def!.key, input));
+    });
     await heartbeat({ percent: 100, label: "Done" });
     return { output: { strategyId: row.id, section } };
   };

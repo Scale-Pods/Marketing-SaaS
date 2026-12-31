@@ -4,12 +4,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Coins, Target, X } from "lucide-react";
 import { clsx } from "clsx";
-import { ESTIMATED_CREDITS } from "@growth-os/shared";
+import { DEFAULT_AI_CHOICE, type AiChoiceId, type AiOption } from "@growth-os/shared";
 import type { Brand, StrategyScope, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { startStrategyAction } from "@/app/research/actions";
+import { AiPicker, aiPriceText } from "@/components/ai/AiPicker";
 import { Chip } from "@/components/trend-alerts/Chip";
 import { CONTENT_TYPES, PLATFORM_OPTIONS, SCOPE_OPTIONS, localCalendarDate } from "./strategy-meta";
 
@@ -26,9 +27,10 @@ interface Props {
   signalsByBrand: Record<string, TrendSignal[]>;
   /** Trends picked on the Trends screen arrive ticked. */
   initialSignalIds: string[];
+  aiOptions: AiOption[];
 }
 
-export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signalsByBrand, initialSignalIds }: Props) {
+export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signalsByBrand, initialSignalIds, aiOptions }: Props) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -38,11 +40,13 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
   const [scope, setScope] = useState<StrategyScope>("week");
   const [platform, setPlatform] = useState<string>("");
   const [contentType, setContentType] = useState<string>("");
+  const [ai, setAi] = useState<AiChoiceId>(DEFAULT_AI_CHOICE);
+  const picked = aiOptions.find((o) => o.id === ai) ?? aiOptions[0]!;
 
   const all = signalsByBrand[brandId] ?? [];
   const since = range ? Date.now() - range * 86_400_000 : 0;
   const shown = all.filter((s) => Date.parse(s.created_at) >= since);
-  const picked = all.filter((s) => selected.includes(s.id));
+  const trends = all.filter((s) => selected.includes(s.id));
   const toggle = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 50 ? [...prev, id] : prev));
 
   function generate() {
@@ -52,8 +56,9 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
         scope,
         platform: platform || undefined,
         contentType: contentType || undefined,
-        signalIds: picked.length ? picked.map((s) => s.id) : undefined,
+        signalIds: trends.length ? trends.map((s) => s.id) : undefined,
         today: localCalendarDate(),
+        ai: picked.id,
       });
       if (!res.ok) {
         notify(res.error.message, "error");
@@ -89,11 +94,11 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
 
         <section className="space-y-2">
           <h3 className="text-xs font-semibold text-foreground">From these trends</h3>
-          {picked.length === 0 ? (
+          {trends.length === 0 ? (
             <p className="text-xs text-muted-foreground">No trends picked. This will be a general strategy from your Business profile and Intelligence report.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
-              {picked.map((s) => (
+              {trends.map((s) => (
                 <span key={s.id} className="badge !normal-case">
                   {s.topic.slice(0, 40)}
                   <button type="button" onClick={() => toggle(s.id)} aria-label={`Remove ${s.topic}`} className="hover:opacity-70">
@@ -169,11 +174,13 @@ export function GenerateStrategyModal({ onClose, brands, defaultBrandId, signals
           </div>
         </section>
 
+        <AiPicker options={aiOptions} value={picked.id} onChange={setAi} disabled={isPending} />
+
         <p className="text-[11px] text-muted-foreground">Each generation is kept separately. It never replaces your approved strategy until you approve it.</p>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <span className="panel inline-flex items-center gap-1.5 !rounded-full px-3 py-1.5 text-xs font-medium text-primary">
-            <Coins className="h-3.5 w-3.5" /> About {ESTIMATED_CREDITS["strategy.generate"]} credits
+            <Coins className="h-3.5 w-3.5" /> {aiPriceText(picked)}
           </span>
           <div className="flex gap-2">
             <Button variant="ghost" type="button" onClick={onClose} disabled={isPending}>

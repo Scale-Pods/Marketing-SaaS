@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
+import { DEFAULT_AI_CHOICE, aiModelName, creditsText, type AiChoiceId, type AiOption } from "@growth-os/shared";
 import {
   AlertCircle,
   BrainCircuit,
@@ -22,6 +23,8 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
+import { AiPicker, aiPriceText } from "@/components/ai/AiPicker";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { NextUp } from "@/components/journey/NextUp";
 import { JobProgress } from "@/components/JobProgress";
 import { Markdown } from "@/components/ui/Markdown";
@@ -32,8 +35,8 @@ interface IntelligenceViewProps {
   brands: Brand[];
   defaultBrandId: string | null;
   reports: IntelligenceReport[];
-  /** Per brand: what a report will cost about, and which profile pages it will read. */
-  plans: Record<string, { credits: number; reads: string[]; missing: string[] }>;
+  /** Per brand: which AI can write a report and for how much, and which profile pages it will read. */
+  plans: Record<string, { ai: AiOption[]; reads: string[]; missing: string[] }>;
 }
 
 /** "summary" is the report's executive summary, stored apart from the sections. */
@@ -77,8 +80,10 @@ export function IntelligenceView({
   );
   const [activeSection, setActiveSection] = useState<TabKey>("summary");
   const [jobByBrand, setJobByBrand] = useState<Record<string, string>>({});
-  const plan = plans[selectedBrandId] ?? { credits: 8, reads: [], missing: [] };
-  const estimateLabel = `About ${plan.credits} credits`;
+  const [ai, setAi] = useState<AiChoiceId>(DEFAULT_AI_CHOICE);
+  const plan = plans[selectedBrandId] ?? { ai: [], reads: [], missing: [] };
+  const picked = plan.ai.find((o) => o.id === ai) ?? plan.ai[0];
+  const estimateLabel = picked ? aiPriceText(picked) : "";
 
   const latestReport = useMemo(() => {
     return reports.find((r) => r.brand_id === selectedBrandId) ?? null;
@@ -118,7 +123,7 @@ export function IntelligenceView({
   function handleGenerate() {
     if (!selectedBrandId) return;
     startTransition(async () => {
-      const res = await startIntelligenceAction({ brandId: selectedBrandId });
+      const res = await startIntelligenceAction({ brandId: selectedBrandId, ai: picked?.id });
       if (!res.ok) {
         notify(res.error.message, "error");
         return;
@@ -139,7 +144,7 @@ export function IntelligenceView({
 
   return (
     <div className="space-y-6">
-      <Card className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-end sm:p-5">
+      <Card className="space-y-4 p-4 sm:p-5">
         <div className="w-full space-y-1.5 sm:max-w-xs">
           <label
             htmlFor="intelligence-brand"
@@ -161,8 +166,10 @@ export function IntelligenceView({
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3 py-1.5 text-xs font-medium text-primary">
+        <AiPicker options={plan.ai} value={picked?.id ?? ai} onChange={setAi} disabled={isGenerating} />
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="panel inline-flex items-center gap-1.5 !rounded-full !px-3 !py-1.5 text-xs font-medium text-primary">
             <Coins className="h-3.5 w-3.5" />
             {estimateLabel}
           </span>
@@ -205,14 +212,14 @@ export function IntelligenceView({
         <EmptyState
           icon={<BrainCircuit className="h-5 w-5" />}
           title="No intelligence report yet"
-          hint={`Generate a research report on your website, social pages, competitors, SEO and audience, with a summary and next actions. Takes ${estimateLabel.toLowerCase()}.`}
+          hint={`Generate a research report on your website, social pages, competitors, SEO and audience, with a summary and next actions.`}
           action={
             <Button
               onClick={handleGenerate}
               loading={isPending}
               className="min-h-[40px]"
             >
-              Generate report ({estimateLabel})
+              Generate report (about {creditsText(picked?.about ?? 0)})
             </Button>
           }
         />
@@ -227,13 +234,11 @@ export function IntelligenceView({
                 <Calendar className="h-3.5 w-3.5" />
                 <span>
                   Created{" "}
-                  {format(
-                    new Date(latestReport.created_at),
-                    "MMM d, yyyy 'at' h:mm a",
-                  )}{" "}
-                  ({formatDistanceToNow(new Date(latestReport.created_at), { addSuffix: true })})
+                  <LocalTime at={latestReport.created_at} as="MMM d, yyyy 'at' h:mm a" />{" "}
+                  <span suppressHydrationWarning>({formatDistanceToNow(new Date(latestReport.created_at), { addSuffix: true })})</span>
                 </span>
               </span>
+              {aiModelName(latestReport.ai_model) && <span className="text-xs text-muted-foreground">Written by {aiModelName(latestReport.ai_model)}</span>}
             </div>
 
             {latestReport.status === "failed" && (

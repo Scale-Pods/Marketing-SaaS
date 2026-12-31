@@ -496,6 +496,8 @@ export type IntelligenceReport = {
   full_report: string | null;
   /** What a trend scan should search for, written with the report. */
   search_topics: string[];
+  /** The model that wrote it; null before people could choose. */
+  ai_model: string | null;
   error_message: string | null;
   created_by: string | null;
   created_at: string;
@@ -569,6 +571,8 @@ export type Strategy = {
   content_calendar: CalendarItem[];
   header_insights: Json | null;
   pillar_balance: Json | null;
+  /** The model that wrote it; null before people could choose. */
+  ai_model: string | null;
   error_detail: string | null;
   created_by: string | null;
   approved_at: string | null;
@@ -2177,7 +2181,8 @@ export type Database = {
       request_data_export: { Args: { p_org: string }; Returns: string };
       request_workspace_deletion: { Args: { p_org: string; p_confirm_name: string }; Returns: string };
       cancel_workspace_deletion: { Args: { p_org: string }; Returns: undefined };
-      worker_heartbeat: { Args: Record<string, never>; Returns: undefined };
+      worker_heartbeat: { Args: { p_ai_makers?: string[] }; Returns: undefined };
+      worker_ai_makers: { Args: Record<string, never>; Returns: string[] };
       worker_last_seen: { Args: Record<string, never>; Returns: string | null };
       set_workspace_pause: { Args: { p_org: string; p_what: "ai" | "publishing"; p_paused: boolean }; Returns: undefined };
       track_instagram_post: {

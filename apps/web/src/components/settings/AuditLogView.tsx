@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { format } from "date-fns";
 import { ChevronLeft, ChevronRight, Lock, ShieldCheck } from "lucide-react";
 import type { AuditLog } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -191,7 +191,7 @@ export function AuditLogView({
                   </div>
 
                   <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                    {format(new Date(log.created_at), "MMM d, yyyy · h:mm a")}
+                    <LocalTime at={log.created_at} as="MMM d, yyyy · h:mm a" />
                   </span>
                 </div>
               );

@@ -10,6 +10,7 @@ import { trendScanHandler } from "../src/research/trends";
 import type { ResearchStore, StrategyRow } from "../src/research/store";
 import type { TrendCollector } from "../src/research/collectors";
 import { childId } from "../src/research/ids";
+import { aiMakers } from "../src/research/ai-deps";
 import type { HandlerContext, JobRow } from "../src/runner";
 
 const quietLog = { info() {}, warn() {}, error() {} };
@@ -60,8 +61,8 @@ class FakeAi {
 }
 const reply = (text: string): TextResponse => ({ text, inputTokens: 200, outputTokens: 200 });
 
-function gateway(ai: FakeAi): { deps: GatewayDeps; ledger: { balance: number; released: string[] } } {
-  const state = { balance: 1_000_000, released: [] as string[], reserved: new Map<string, number>() };
+function gateway(ai: FakeAi): { deps: GatewayDeps; ledger: { balance: number; released: string[]; reserved: Map<string, number>; charged: number[] } } {
+  const state = { balance: 1_000_000, released: [] as string[], reserved: new Map<string, number>(), charged: [] as number[] };
   const ledger: CreditLedger = {
     async reserve({ jobId, credits }) {
       if (state.reserved.has(jobId)) return;
@@ -70,6 +71,7 @@ function gateway(ai: FakeAi): { deps: GatewayDeps; ledger: { balance: number; re
     },
     async settle({ jobId, actualCredits }) {
       const r = state.reserved.get(jobId) ?? 0;
+      state.charged.push(Math.min(r, actualCredits));
       state.balance += r - Math.min(r, actualCredits);
     },
     async release({ jobId }) {
@@ -93,6 +95,7 @@ function gateway(ai: FakeAi): { deps: GatewayDeps; ledger: { balance: number; re
 interface Mem {
   report: { id: string; status: string; sections: Record<string, string>; full_report: string | null; search_topics: string[]; error: string | null };
   strategy: StrategyRow;
+  aiModels: string[];
   run: { id: string; status: string; requested: string[]; completed: string[]; source_status: Record<string, unknown>; summary: string | null; error: string | null; basis?: { reportId: string | null; topics: string[] } };
   /** The newest finished intelligence report that has search topics. */
   basis: { reportId: string; topics: string[] } | null;
@@ -107,6 +110,7 @@ function mem(over: Partial<Mem> = {}): Mem {
     report: { id: "rep-1", status: "processing", sections: {}, full_report: null, search_topics: [], error: null },
     strategy: { id: "str-1", status: "processing", scope: "week", platform: "linkedin", content_type: "", source_signal_ids: ["s1"], source_signals_snapshot: [{ id: "s1", source: "Reddit", topic: "Cobots in small plants" }], sections: {}, content_calendar: [] },
     run: { id: "run-1", status: "pending", requested: ["Reddit", "YouTube", "Google Trends"], completed: [], source_status: {}, summary: null, error: null },
+    aiModels: [],
     signals: [],
     basis: null,
     competitors: [],
@@ -129,6 +133,9 @@ function store(m: Mem, ctx = brandCtx()): ResearchStore {
     },
     async socialUrls() {
       return m.socialUrls;
+    },
+    async setAiModel(_table, _id, _org, model) {
+      m.aiModels.push(model);
     },
     async getReportForJob() {
       return { id: m.report.id, status: m.report.status, sections: m.report.sections };
@@ -357,7 +364,7 @@ async function main() {
     ai.overrides.push({ match: /Instagram analysis" section/, respond: () => new ProviderFailure("down", 500, true) });
     const g = gateway(ai);
     await expectAppError(intelligenceHandler({ store: store(m), gateway: g.deps, model: MODEL, fetchPage: async () => "", social: readerFor([]), log: quietLog })(hctx(job("intelligence.generate"))), /did not respond/i);
-    assert.ok(g.ledger.released.includes(childId(job("x").id, "social")), "the reading's reservation was released");
+    assert.deepEqual([g.ledger.balance, g.ledger.charged], [1_000_000, []], "the reading was not charged either");
     assert.equal(m.report.status, "failed");
   }
   {
@@ -452,6 +459,62 @@ async function main() {
     await strategySectionHandler({ store: store(m), gateway: gateway(ai3).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.regenerate_section", { strategy_id: "str-1", section: "content_calendar", today: "2026-12-01" })));
     assert.equal(m.strategy.content_calendar.length, 1);
     await expectAppError(strategySectionHandler({ store: store(m), gateway: gateway(new FakeAi()).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.regenerate_section", { strategy_id: "str-1", section: "drop_tables" }))));
+  }
+
+  // ---- THE CHOSEN AI --------------------------------------------------------------------------------
+  {
+    const JOB = "11111111-1111-4111-8111-111111111111";
+    // a report: the chosen model writes all of it, it is one charge under the job's own id, and the model is kept
+    const m = mem({ websiteUrl: "https://acme.example" });
+    const ai = new FakeAi();
+    const g = gateway(ai);
+    const report = (mm: Mem, gg: GatewayDeps, input: unknown) => intelligenceHandler({ store: store(mm), gateway: gg, model: MODEL, fetchPage: async () => "Acme makes robots.", log: quietLog })(hctx(job("intelligence.generate", input)));
+    await report(m, g.deps, { ai: "claude" });
+    assert.ok(ai.calls.length >= 5 && ai.calls.every((c) => c.model === "claude-sonnet-5-6"));
+    assert.deepEqual(m.aiModels, ["claude-sonnet-5-6"]);
+    assert.deepEqual([...g.ledger.reserved.keys()], [JOB], "one hold");
+    // 400 tokens a call at 0.001 per 1,000: the whole report is a fraction of a credit, rounded up once
+    assert.deepEqual(g.ledger.charged, [1], "one charge, at the exact cost");
+
+    // nothing chosen, or something unknown: the quick model, at its exact cost too
+    for (const input of [{}, null, { ai: "fast" }, { ai: "gpt-9" }]) {
+      const q = mem({ websiteUrl: "https://acme.example" });
+      const qai = new FakeAi();
+      const qg = gateway(qai);
+      await report(q, qg.deps, input);
+      assert.ok(qai.calls.every((c) => c.model === MODEL));
+      assert.deepEqual(q.aiModels, [MODEL]);
+      assert.deepEqual(qg.ledger.charged, [1], "one small charge, however many calls");
+    }
+
+    // a strategy that fails part way costs nothing, and says which AI it was and that there are others
+    const bad = mem();
+    const bai = new FakeAi();
+    bai.overrides.push({ match: /CTA strategy/, respond: () => new ProviderFailure("down", 400, false) });
+    const bg = gateway(bai);
+    await expectAppError(strategyHandler({ store: store(bad), gateway: bg.deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.generate", { ...sInput, ai: "gemini" }))), /^Gemini did not respond\. Nothing was charged\. Try again, or choose another AI\.$/);
+    assert.equal(bad.strategy.status, "failed");
+    assert.match(bad.strategy.error_detail!, /Gemini did not respond/);
+    assert.equal(bg.ledger.balance, 1_000_000, "every credit is back");
+    assert.deepEqual(bg.ledger.charged, []);
+
+    // no key on this server: refused before a credit is held
+    const off = gateway(new FakeAi());
+    const none = mem();
+    await expectAppError(strategyHandler({ store: store(none), gateway: { ...off.deps, providerFor: () => { throw new AppError("INTERNAL_ERROR", "not set up", 503); } }, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.generate", { ...sInput, ai: "claude" }))), /Claude is not switched on right now/);
+    assert.equal(off.ledger.reserved.size, 0);
+
+    // one part again: by the AI that wrote the plan, whatever the request says
+    const again = mem();
+    again.strategy.status = "approved";
+    again.strategy.ai_model = "gpt-6.2-sol";
+    const aai = new FakeAi();
+    await strategySectionHandler({ store: store(again), gateway: gateway(aai).deps, model: MODEL, now: NOW, log: quietLog })(hctx(job("strategy.regenerate_section", { strategy_id: "str-1", section: "cta_strategy", ai: "claude" })));
+    assert.deepEqual(aai.calls.map((c) => c.model), ["gpt-6.2-sol"]);
+
+    // the worker names the companies it has a key for, and never the key
+    assert.deepEqual(aiMakers({}), []);
+    assert.deepEqual(aiMakers({ OPENAI_API_KEY: "a", ANTHROPIC_API_KEY: "b" }), ["anthropic", "openai"]);
   }
 
   // ---- TRENDS -------------------------------------------------------------------------------------
