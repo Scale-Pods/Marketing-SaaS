@@ -2,7 +2,8 @@
  * A plan and the posts made for it. Where a planned post stands is worked out here from the real post, and never stored,
  * so the plan, the Dashboard and the guide always agree. Pure rules, no database.
  */
-import { isVideoPost } from "./content-batch";
+import { isVideoPost, normalizePlatform } from "./content-batch";
+import { PLATFORM_LIMITS } from "./publishing";
 
 export type StudioName = "picture" | "carousel" | "video";
 const STUDIO_HREF: Record<StudioName, string> = { picture: "/studio", carousel: "/carousel-studio", video: "/video-studio" };
@@ -29,6 +30,7 @@ export interface PlannedPost {
   content_type?: string | null;
   /** YYYY-MM-DD, or none for any day. */
   scheduled_date?: string | null;
+  platform?: string | null;
 }
 
 /** What exists for one planned post: the saved posts, and the studio work that has not become one yet. */
@@ -91,6 +93,10 @@ export interface PlanProgress {
   made: number;
   /** Still for someone to make: not made, not being made by the app, and the day has not passed. */
   left: number;
+  /** The day has passed and there is no finished post. */
+  missed: number;
+  /** The channel of each post in `left`, as the plan writes it. */
+  leftFor: (string | null)[];
   /** The next of those, and where it opens. */
   next: { title: string; href: string } | null;
   /** Every day in the plan has passed. */
@@ -109,7 +115,23 @@ export function planProgress(plan: { id: string; posts: readonly PlannedPost[] }
     planned: plan.posts.length,
     made: seen.filter(({ view }) => view.itemId !== null).length,
     left: open.length,
+    missed: seen.filter(({ post, view }) => view.itemId === null && passed(post) && !beingMade?.has(post.id)).length,
+    leftFor: open.map(({ post }) => post.platform ?? null),
     next: next ? { title: next.post.title, href: next.view.href } : null,
     over: plan.posts.length > 0 && plan.posts.every(passed),
   };
+}
+
+/**
+ * Of these posts, how many are meant for a channel that is not connected, most first. A post for no channel, or for
+ * one the app cannot connect, is left out: connecting something would not help it.
+ */
+export function withoutChannel(platforms: readonly (string | null)[], connected: readonly string[]): { channel: string; posts: number }[] {
+  const have = new Set(connected.map(normalizePlatform));
+  const missing = new Map<string, number>();
+  for (const raw of platforms) {
+    const platform = normalizePlatform(raw);
+    if (platform && !have.has(platform)) missing.set(PLATFORM_LIMITS[platform].label, (missing.get(PLATFORM_LIMITS[platform].label) ?? 0) + 1);
+  }
+  return [...missing].map(([channel, posts]) => ({ channel, posts })).sort((a, b) => b.posts - a.posts || a.channel.localeCompare(b.channel));
 }

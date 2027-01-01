@@ -3,8 +3,8 @@ import { hasScreen } from "./screens";
 import { journeySteps, nextStep, type JourneyFacts } from "../src/journey";
 
 const path = (href: string) => href.split("?")[0]!;
-const nothing: JourneyFacts = { hasBusinessProfile: false, reports: 0, trends: 0, making: null, planToApprove: null, planWaiting: null, plan: null, posts: 0, toDecide: 0, toSend: 0, ready: 0, approved: 0, sent: 0, results: 0, channels: 0 };
-const plan = { id: "p1", planned: 3, made: 0, left: 3, next: { title: "First", href: "/studio?planned=a1" }, over: false };
+const nothing: JourneyFacts = { hasBusinessProfile: false, reports: 0, trends: 0, making: null, planToApprove: null, planWaiting: null, plan: null, posts: 0, toDecide: 0, toSend: 0, ready: 0, readyFor: [], approved: 0, sent: 0, results: 0, channels: 0, channelPlatforms: [] };
+const plan = { id: "p1", planned: 3, made: 0, left: 3, missed: 0, leftFor: [], next: { title: "First", href: "/studio?planned=a1" }, over: false };
 const planned: JourneyFacts = { ...nothing, hasBusinessProfile: true, reports: 1, trends: 4, plan };
 const step = (f: Partial<JourneyFacts>, role = "owner", features: { feature: string; level: string }[] = []) => nextStep({ ...nothing, ...f }, role, features);
 

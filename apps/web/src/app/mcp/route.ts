@@ -71,7 +71,7 @@ async function serve(req: Request): Promise<Response> {
       // the tool itself says which brands there are
     }
     return await inSeat({ supabase, orgId: c.org_id, brandId, twoFactor: c.two_factor }, async () => {
-      const handler = createMcpHandler(() => mcpServerFor(caller), { responseMode: "json", onerror: (e) => log.warn("an AI app's request was refused", { error: e.message }) });
+      const handler = createMcpHandler(() => mcpServerFor(caller), { onerror: (e) => log.warn("an AI app's request was refused", { error: e.message }) });
       const res = await handler.fetch(req, { parsedBody: body });
       // Read to the end here, so that the work is over while this call is still this person's.
       const out = await res.arrayBuffer();

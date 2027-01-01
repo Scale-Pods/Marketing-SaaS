@@ -466,7 +466,7 @@ const blog: Lookup = {
 const status: Lookup = {
   features: ["strategy", "brand"],
   says: "where the brand is on its journey",
-  tool: { name: "journey_status", description: "Where the brand is on the way from business profile to results: what is done, being made or waiting for this person, the credits left, and the next step. Look here first when they ask what to do next, or for a plan, posts or a whole campaign.", parameters: none },
+  tool: { name: "journey_status", description: "Where the brand is on the way from business profile to results: what is done, being made or waiting for this person, the credits left, and the next step. Say it when planned posts were not finished before their day passed, or when posts are for a channel that is not connected: those cannot go out there until it is connected. Look here first when they ask what to do next, or for a plan, posts or a whole campaign.", parameters: none },
   run: (c) => journeyStatus(c),
 };
 

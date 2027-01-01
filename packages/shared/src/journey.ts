@@ -40,6 +40,8 @@ export interface JourneyFacts {
   toSend: number;
   /** Posts that may go out and have no date yet. */
   ready: number;
+  /** The channel of each of those, where one was chosen. */
+  readyFor: (string | null)[];
   /** Posts that were ever approved. */
   approved: number;
   /** Posts scheduled or published. */
@@ -48,6 +50,8 @@ export interface JourneyFacts {
   results: number;
   /** Working channel connections. */
   channels: number;
+  /** Which platforms those are. */
+  channelPlatforms: string[];
 }
 
 export interface NextStep {

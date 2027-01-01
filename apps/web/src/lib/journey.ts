@@ -36,6 +36,7 @@ function must<T extends { error: { message: string } | null }>(res: T): T {
 async function read({ supabase, org, user, role, features }: Ctx, brandId: string): Promise<JourneyFacts> {
   const head = { count: "exact", head: true } as const;
   const posts = () => supabase.from("content_items").select("id", head).eq("org_id", org.id).eq("brand_id", brandId);
+  const standing = (status: "ready" | "approved") => supabase.from("content_items").select("platform", { count: "exact" }).eq("org_id", org.id).eq("brand_id", brandId).eq("status", status).limit(200);
   const newest = { ascending: false } as const;
 
   const [profile, reports, report, trends, run, approvedPlan, latestPlan, all, unapproved, ready, approved, waiting, sent, results, channels, access] = (
@@ -48,18 +49,19 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
       supabase.from("strategies").select("id, created_at, content_calendar").eq("org_id", org.id).eq("brand_id", brandId).eq("status", "approved").limit(1),
       supabase.from("strategies").select("id, status, created_at").eq("org_id", org.id).eq("brand_id", brandId).in("status", ["processing", "completed"]).order("created_at", newest).limit(1),
       posts().neq("status", "archived"),
-      posts().eq("status", "ready"),
-      posts().eq("status", "approved"),
+      standing("ready"),
+      standing("approved"),
       posts().in("status", ["approved", "scheduled", "published"]),
       supabase.from("content_items").select("id, status, created_by, edited_by, submitted_by").eq("org_id", org.id).eq("brand_id", brandId).in("status", ["ready", "in_review"]).limit(100),
       supabase.from("scheduled_posts").select("id", head).eq("org_id", org.id).eq("brand_id", brandId).in("status", ["scheduled", "published"]),
       supabase.from("post_analytics").select("id", head).eq("org_id", org.id).eq("brand_id", brandId),
-      supabase.from("social_accounts").select("id", head).eq("org_id", org.id).eq("brand_id", brandId).eq("status", "active"),
+      supabase.from("social_accounts").select("platform", { count: "exact" }).eq("org_id", org.id).eq("brand_id", brandId).eq("status", "active"),
       supabase.rpc("my_review_access", { p_org: org.id }),
     ])
   ).map(must);
 
   const rows = <T>(res: { data: unknown } | undefined) => (res?.data ?? []) as T[];
+  const platforms = (res: { data: unknown } | undefined) => rows<{ platform: string | null }>(res).map((p) => p.platform);
   const busy = (status: string | undefined, ...states: string[]) => Boolean(status && states.includes(status));
   const plan = rows<{ id: string; created_at: string; content_calendar: CalendarItem[] | null }>(approvedPlan)[0];
   const latest = rows<{ id: string; status: string; created_at: string }>(latestPlan)[0];
@@ -101,10 +103,12 @@ async function read({ supabase, org, user, role, features }: Ctx, brandId: strin
     toDecide: decide.length,
     toSend: inReview.filter((i) => i.status === "ready" && !decide.includes(i)).length,
     ready: (ready?.count ?? 0) + (free ? (unapproved?.count ?? 0) : 0),
+    readyFor: [...platforms(ready), ...(free ? platforms(unapproved) : [])],
     approved: approved?.count ?? 0,
     sent: sent?.count ?? 0,
     results: results?.count ?? 0,
     channels: channels?.count ?? 0,
+    channelPlatforms: rows<{ platform: string }>(channels).map((c) => c.platform),
   };
 }
 

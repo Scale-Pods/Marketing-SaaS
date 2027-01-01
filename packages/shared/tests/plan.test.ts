@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { hasScreen } from "./screens";
-import { PLAN_POST_LABEL, planPostView, planProgress, plannedPostHref, startedPostHref, studioFor, type PlanWork } from "../src/plan";
+import { PLAN_POST_LABEL, planPostView, planProgress, plannedPostHref, startedPostHref, studioFor, withoutChannel, type PlanWork } from "../src/plan";
 
 const path = (href: string) => href.split("?")[0]!;
 
@@ -43,7 +43,7 @@ const posts = [
   { id: "today", title: "Today", content_type: "Short video", scheduled_date: today },
 ];
 const at = (day: string, work: [string, PlanWork][] = []) => planProgress({ id: "p", posts }, new Map(work), day);
-assert.deepEqual(at(today), { id: "p", planned: 4, made: 0, left: 3, next: { title: "Today", href: "/video-studio?planned=today" }, over: false });
+assert.deepEqual(at(today), { id: "p", planned: 4, made: 0, left: 3, missed: 1, leftFor: [null, null, null], next: { title: "Today", href: "/video-studio?planned=today" }, over: false });
 assert.equal(at(today, [["today", saved("ready")]]).next?.title, "Later");
 assert.equal(at(today, [["today", saved("ready")]]).made, 1);
 assert.equal(at(today, [["today", begun]]).next?.href, "/video-studio?job=v1", "a post already begun is carried on, not made twice");
@@ -54,5 +54,18 @@ assert.equal(at("2027-02-01").over, false, "a post for any day keeps a plan open
 const dated = planProgress({ id: "p", posts: posts.filter((p) => p.scheduled_date) }, new Map(), "2027-02-01");
 assert.ok(dated.over && dated.left === 0 && dated.next === null);
 assert.equal(planProgress({ id: "p", posts: [] }, new Map(), today).over, false);
+
+// ---- a passed day with no finished post is said, not left out of the sum ----
+assert.equal(at(today, [["past", begun]]).missed, 1, "begun is not finished");
+assert.equal(at(today, [["past", saved("published")]]).missed, 0);
+assert.equal(planProgress({ id: "p", posts }, new Map(), today, undefined, new Set(["past"])).missed, 0, "the app is still making it");
+for (const p of [at(today), at(today, [["today", saved("ready")]]), at("2027-02-01")]) assert.equal(p.made + p.left + p.missed, p.planned, "every planned post is counted once");
+
+// ---- posts with nowhere to go ----
+const on = ["LinkedIn", "Instagram", "YouTube", "LinkedIn", "X", "Facebook", null, "Newsletter"];
+assert.deepEqual(withoutChannel(on, ["x", "youtube"]), [{ channel: "LinkedIn", posts: 2 }, { channel: "Facebook", posts: 1 }, { channel: "Instagram", posts: 1 }]);
+assert.deepEqual(withoutChannel(on, ["x", "youtube", "linkedin_page", "facebook", "instagram"]), [], "a LinkedIn page takes LinkedIn posts");
+assert.deepEqual(withoutChannel([null], []), []);
+assert.deepEqual(planProgress({ id: "p", posts: [{ ...posts[1]!, platform: "LinkedIn" }, { ...posts[0]!, platform: "X" }] }, new Map(), today).leftFor, ["LinkedIn"], "only posts still to make");
 
 console.log("plan rules OK");

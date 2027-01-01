@@ -1,9 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import {
-  AI_CHOICE_IDS, AppError, GOAL_METRICS, PLAN_REPEAT_MAX_LIMIT, STRATEGY_GOALS, STRATEGY_GOAL_IDS, STUDIO_STYLES, addDays, aiChoice, creditsText, getStudioStyle, nextStep,
+  AI_CHOICE_IDS, AppError, GOAL_METRICS, PLAN_REPEAT_MAX_LIMIT, STRATEGY_GOALS, STRATEGY_GOAL_IDS, STUDIO_STYLES, addDays, PLATFORM_LIMITS, aiChoice, creditsText, getStudioStyle, nextStep, withoutChannel,
   planEnd, planMadeOn, planPostView, planRunCovered, planRunWords, plannedSlotsIn, repeatEvery, repeatPrice, suggestedFirstStart, suggestedLimit, firstStartProblem,
-  type AskActionResult, type AskProposal, type AskSource, type JourneyActionKind, type MediaKindKey, type PlannedPost,
+  type AskActionResult, type AskProposal, type AskSource, type JourneyActionKind, type MediaKindKey, type PlannedPost, type PlatformKey,
 } from "@growth-os/shared";
 import type { ChatTool } from "@growth-os/ai";
 import type { CalendarItem } from "@growth-os/db";
@@ -406,6 +406,10 @@ export async function journeyStatus(c: Pick<JourneyContext, "supabase" | "orgId"
   const again = need(repeat, "the repeating plans");
   const run = facts.plan ? await loadPlanRun(facts.plan.id) : null;
   const coming = run?.posts.filter((p) => p.state === "waiting" || p.state === "making") ?? [];
+  const nowhere = (platforms: (string | null)[]) => {
+    const posts = withoutChannel(platforms, facts.channelPlatforms);
+    return posts.length ? { posts, connect_them_at: "/settings/channels" } : null;
+  };
   return {
     data: {
       business_profile_filled_in: facts.hasBusinessProfile,
@@ -415,11 +419,12 @@ export async function journeyStatus(c: Pick<JourneyContext, "supabase" | "orgId"
       last_plan_made_in_one_go: build ? { state: build.state, problem: build.message } : null,
       plan_waiting_for_this_person_to_approve: facts.planToApprove ? `/strategy/${facts.planToApprove}` : null,
       plan_waiting_for_someone_else: facts.planWaiting ? `/strategy/${facts.planWaiting}` : null,
-      approved_plan: facts.plan ? { link: `/strategy/${facts.plan.id}`, posts_planned: facts.plan.planned, posts_made: facts.plan.made, posts_to_make: facts.plan.left, finished: facts.plan.over } : null,
+      approved_plan: facts.plan ? { link: `/strategy/${facts.plan.id}`, posts_planned: facts.plan.planned, posts_made: facts.plan.made, posts_to_make: facts.plan.left, posts_not_finished_before_their_day_passed: facts.plan.missed, posts_to_make_for_channels_not_connected: nowhere(facts.plan.leftFor), finished: facts.plan.over } : null,
       app_is_making_the_posts: run ? { state: run.status, still_to_make: coming.length, next_one_on: run.status === "running" ? (coming[0]?.make_on ?? null) : null, problem: run.stop_reason } : false,
       posts_waiting_for_their_decision: facts.toDecide ? { count: facts.toDecide, link: "/review" } : null,
       posts_ready_to_schedule: facts.ready,
-      connected_channels: facts.channels,
+      ready_posts_for_channels_not_connected: nowhere(facts.readyFor),
+      connected_channels: [...new Set(facts.channelPlatforms.map((p) => PLATFORM_LIMITS[p as PlatformKey]?.label ?? p))],
       plans_make_themselves: again?.status === "on" ? { every: again.scope, next_starts: again.next_start } : false,
       credits: (need(balance, "the credits")?.balance ?? 0) + (c.held ?? 0),
       next_step: next ? { do: next.title, why: next.text, link: next.href } : "Nothing needs this person right now.",
