@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { format } from "date-fns";
-import { Activity, Bell, Building2, CreditCard, Database, Share2, ShieldCheck, Users } from "lucide-react";
+import { Activity, Bell, Bot, Building2, CreditCard, Database, Share2, ShieldCheck, Users } from "lucide-react";
 import { getAppContext } from "@/lib/app-context";
 import { postLabels } from "@/lib/server-only/post-labels";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -62,6 +62,7 @@ export default async function SettingsPage() {
 
   const more = [
     { href: "/settings/notifications", label: "Notifications", hint: "Which alerts you get, in the app and by email.", icon: Bell, show: true },
+    { href: "/settings/ai-apps", label: "AI apps", hint: "Use Growth OS from Claude or another AI app.", icon: Bot, show: true },
     { href: "/settings/team", label: "Team & access", hint: "Invite people and set what each can do.", icon: Users, show: manager },
     { href: "/settings/billing", label: "Credits & billing", hint: "Balance, usage, plans and invoices.", icon: CreditCard, show: manager },
     { href: "/settings/security", label: "Security & audit log", hint: "Sign-ins, role changes and other activity.", icon: ShieldCheck, show: manager },

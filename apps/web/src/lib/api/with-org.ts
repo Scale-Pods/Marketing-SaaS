@@ -17,6 +17,7 @@ import {
 import type { Database, OrgRole } from "@growth-os/db";
 import { createClient } from "@/lib/supabase/server";
 import { mfaStatusFor } from "@/lib/mfa";
+import { currentSeat } from "@/lib/server-only/seat";
 
 /** What every handler receives. orgId is derived on the server, never from the request. */
 export interface OrgContext {
@@ -75,8 +76,10 @@ async function buildContext(feature: string, level: FeatureLevelName, write: boo
   // A locked workspace is hidden from everyone but its owner: never pick one the person cannot open.
   const memberships = ((rows ?? []) as unknown as { org_id: string; organization: { id: string } | null }[]).filter((m) => m.organization);
 
-  const preferred = (await cookies()).get(ACTIVE_ORG_COOKIE)?.value;
-  const orgId = memberships.find((m) => m.org_id === preferred)?.org_id ?? memberships[0]?.org_id;
+  const seat = currentSeat();
+  const preferred = seat?.orgId ?? (await cookies()).get(ACTIVE_ORG_COOKIE)?.value;
+  // An AI app was connected to one workspace. It never falls back to another one.
+  const orgId = memberships.find((m) => m.org_id === preferred)?.org_id ?? (seat ? undefined : memberships[0]?.org_id);
   if (!orgId) throw new AppError("FORBIDDEN", "You are not a member of any active workspace.", 403);
 
   const { data: role, error: roleErr } = await supabase.rpc("my_role", { p_org: orgId });

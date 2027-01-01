@@ -520,6 +520,12 @@ insert into public.ai_chat_files (org_id, chat_id, message_id, user_id, path, na
   select m.org_id, m.chat_id, m.id, m.user_id, 'org/' || m.org_id || '/brand/none/chat-file/fixture.png', 'secret.png', 'image/png', 10 from public.ai_chat_messages m;
 insert into public.ai_chat_settings (org_id) select isolation_test.id('org_' || x) from unnest(array['a', 'b']) as x;
 
+-- Other AI apps: one connected by each workspace's owner, with a key
+insert into public.ai_app_connections (org_id, user_id, client_id, app_name, app_host, rights, connected_at)
+  select isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'https://secret.test/app', 'Org ' || x || ' secret app', 'secret.test', 'look', now() from unnest(array['a', 'b']) as x;
+insert into public.ai_app_tokens (org_id, connection_id, kind, hash, expires_at)
+  select c.org_id, c.id, 'access', md5(c.id::text) || md5(c.org_id::text), now() + interval '1 hour' from public.ai_app_connections c;
+
 -- Saved Board views: one of each workspace owner's
 insert into public.board_views (org_id, user_id, name, settings)
   select isolation_test.id('org_' || x), isolation_test.id(x || '_owner'), 'secret view', '{}'::jsonb from unnest(array['a', 'b']) as x;
@@ -636,7 +642,8 @@ begin
     -- positive control: org A's owner CAN see the fixture (so "0 rows" elsewhere is meaningful)
     v_n := isolation_test.count_as('a_owner',
       format('select count(*) from public.%I where org_id = %L', t, v_org_a));
-    perform isolation_test.record('matrix', t, 'a_owner', 'positive control: select', v_n >= 1,
+    -- the keys of AI apps are for the server alone: not even the owner reads them
+    perform isolation_test.record('matrix', t, 'a_owner', case when t = 'ai_app_tokens' then 'no select for anyone' else 'positive control: select' end, case when t = 'ai_app_tokens' then v_n = -1 else v_n >= 1 end,
       'owner of org A could not read own fixture (count=' || v_n || ')');
 
     -- fixture row as JSON, read as superuser, used to build cross-tenant inserts
@@ -7157,6 +7164,141 @@ begin
   update public.jobs set status = 'done' where id = v_job;
   select count(*) into v_n from public.plan_build_next(v_job);
   perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'only a report when only a report was asked for', v_n = 0 and (select state from public.plan_builds where id = v_b) = 'done' and exists (select 1 from public.notifications where org_id = v_g and link = '/intelligence'));
+end;
+$$;
+
+-- Other AI apps: own sign-in, own rights, never more than the person's --------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_owner uuid; v_mate uuid; v_view uuid; v_c uuid; v_c2 uuid; v_s uuid; v_k text; v_q text; res record; r record; v_n int; v_sess uuid := '75000000-0000-0000-0000-00000000aaaa'; v_ok boolean;
+  h text[] := array(select encode(sha256(('key' || n)::bytea), 'hex') from generate_series(1, 20) n);
+begin
+  insert into isolation_test.ids values ('app_owner', '75000000-0000-0000-0000-000000000001'), ('app_mate', '75000000-0000-0000-0000-000000000002'), ('app_view', '75000000-0000-0000-0000-000000000003');
+  v_owner := isolation_test.id('app_owner'); v_mate := isolation_test.id('app_mate'); v_view := isolation_test.id('app_view');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  select x.u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', x.e, '', now(), '{}', '{}', now(), now() from (values (v_owner, 'app_owner@isolation.test'), (v_mate, 'app_mate@isolation.test'), (v_view, 'app_view@isolation.test')) x(u, e);
+  select * into res from isolation_test.try('app_owner', $q$select public.create_organization('Org Apps','iso-org-apps')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-apps';
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_mate, 'editor'), (v_g, v_view, 'viewer');
+
+  -- ---- only the server -----------------------------------------------------------------------------------------------------------
+  foreach v_q in array array[
+    format('select public.ai_app_connect(%L, %L, ''c'', ''n'', ''h'', ''act'', false, ''UTC'', %L, ''x'', ''y'')', v_g, v_mate, h[1]), format('select public.ai_app_exchange(%L, ''c'', ''y'', ''x'', %L, %L)', h[1], h[2], h[3]),
+    format('select public.ai_app_renew(%L, ''c'', %L, %L)', h[1], h[2], h[3]), format('select * from public.ai_app_open(%L)', h[1]), format('select public.ai_app_give_back(%L)', h[1]), 'select public.ai_app_session_save(gen_random_uuid(), ''s'', gen_random_uuid())',
+    'select public.ai_app_step_add(gen_random_uuid(), ''save_business'', ''{}'', ''{}'')', 'select public.ai_app_step_take(gen_random_uuid(), gen_random_uuid())', 'select * from public.ai_app_tokens',
+    format('insert into public.ai_app_connections (org_id, user_id, client_id, app_name, app_host, rights) values (%L, %L, ''c'', ''n'', ''h'', ''act'')', v_g, v_mate), 'select client_id from public.ai_app_connections', 'select session_secret_id from public.ai_app_connections',
+    'update public.ai_app_connections set rights = ''act'''] loop
+    foreach v_k in array array['app_owner', 'app_mate'] loop
+      select * into res from isolation_test.try(v_k, v_q);
+      perform isolation_test.record('ai_apps', 'server only', v_k, 'browsers cannot make, read or use keys', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || v_q));
+    end loop;
+  end loop;
+
+  -- ---- connecting ----------------------------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_connect(%L, %L, ''c'', ''n'', ''h'', ''look'', false, ''UTC'', %L, ''x'', ''y'')', v_g, isolation_test.id('b_owner'), h[1]));
+  perform isolation_test.record('ai_apps', 'ai_app_connect', 'postgres', 'not for a workspace the person is not in', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_connect(%L, %L, ''c'', ''n'', ''h'', ''prepare'', false, ''UTC'', %L, ''x'', ''y'')', v_g, v_view, h[1]));
+  perform isolation_test.record('ai_apps', 'ai_app_connect', 'postgres', 'a viewer can only give the right to look', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  v_c := public.ai_app_connect(v_g, v_mate, 'https://claude.test/app', 'Claude', 'claude.test', 'act', false, 'Asia/Kolkata', h[1], 'chal', 'https://claude.test/back');
+  perform isolation_test.record('ai_apps', 'ai_app_exchange', 'postgres', 'a code needs the same app, address and secret',
+    not public.ai_app_exchange(h[1], 'https://other.test/app', 'https://claude.test/back', 'chal', h[2], h[3]) and not public.ai_app_exchange(h[1], 'https://claude.test/app', 'https://evil.test/back', 'chal', h[2], h[3])
+    and not public.ai_app_exchange(h[1], 'https://claude.test/app', 'https://claude.test/back', 'wrong', h[2], h[3]) and not exists (select 1 from public.ai_app_tokens where connection_id = v_c and kind <> 'code'));
+  perform isolation_test.record('ai_apps', 'ai_app_open', 'postgres', 'a code is not a key', not exists (select 1 from public.ai_app_open(h[1])));
+  v_ok := public.ai_app_exchange(h[1], 'https://claude.test/app', 'https://claude.test/back', 'chal', h[2], h[3]);
+  select * into r from public.ai_app_open(h[2]);
+  perform isolation_test.record('ai_apps', 'ai_app_open', 'postgres', 'positive control: the key opens this connection, for this person and workspace', v_ok and r.connection_id = v_c and r.org_id = v_g and r.user_id = v_mate and r.rights = 'act' and r.time_zone = 'Asia/Kolkata' and r.session is null);
+  perform isolation_test.record('ai_apps', 'ai_app_open', 'postgres', 'the renewal key does not open anything', not exists (select 1 from public.ai_app_open(h[3])));
+  perform isolation_test.record('ai_apps', 'ai_app_tokens', 'postgres', 'keys are kept as hashes', not exists (select 1 from public.ai_app_tokens where hash !~ '^[0-9a-f]{64}$'));
+
+  -- ---- who sees it ---------------------------------------------------------------------------------------------------------------
+  perform isolation_test.record('ai_apps', 'ai_app_connections', 'app_owner', 'the owner sees what a teammate connected', isolation_test.count_as('app_owner', format('select count(*)::int from public.ai_app_connections where id = %L', v_c)) = 1);
+  perform isolation_test.record('ai_apps', 'ai_app_connections', 'app_view', 'another teammate does not', isolation_test.count_as('app_view', format('select count(*)::int from public.ai_app_connections where id = %L', v_c)) = 0);
+
+  -- ---- the stored sign-in --------------------------------------------------------------------------------------------------------
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (v_sess, v_mate, now(), now());
+  perform public.ai_app_session_save(v_c, 'secret-sign-in', v_sess);
+  select * into r from public.ai_app_open(h[2]);
+  perform isolation_test.record('ai_apps', 'ai_app_session_save', 'postgres', 'the sign-in is kept encrypted and only the server gets it', r.session = 'secret-sign-in' and not exists (select 1 from vault.secrets where secret like '%secret-sign-in%'));
+
+  -- ---- steps ---------------------------------------------------------------------------------------------------------------------
+  v_s := public.ai_app_step_add(v_c, 'save_business', '{"a":1}', '{"title":"Save"}');
+  perform isolation_test.record('ai_apps', 'ai_app_step_add', 'app_mate', 'the person sees the step, in their own workspace', isolation_test.count_as('app_mate', format('select count(*)::int from public.ai_chat_actions where id = %L and org_id = %L and app_name = ''Claude''', v_s, v_g)) = 1);
+  perform isolation_test.record('ai_apps', 'ai_app_step_add', 'app_owner', 'nobody else does, not even the owner', isolation_test.count_as('app_owner', format('select count(*)::int from public.ai_chat_actions where id = %L', v_s)) = 0);
+  select * into res from isolation_test.try('postgres', format('select public.ai_chat_action_claim(%L, %L)', v_s, v_owner));
+  perform isolation_test.record('ai_apps', 'ai_chat_action_claim', 'postgres', 'and nobody else can press it', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'positive control: with the right to act the app may do an ordinary step', public.ai_app_step_take(v_c, v_s) = 'save_business');
+  select count(*) into v_n from public.ai_chat_action_claim(v_s, v_mate); perform public.ai_chat_action_settle(v_s, v_mate, '{"text":"Saved."}');
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_take(%L, %L)', v_c, v_s));
+  perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'once', v_n = 1 and res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  foreach v_q in array array['schedule_posts|{}', 'repeat_plans|{}', 'make_posts|{"approve":true}', 'make_posts|{}'] loop
+    v_s := public.ai_app_step_add(v_c, split_part(v_q, '|', 1), split_part(v_q, '|', 2)::jsonb, '{"title":"T"}');
+    select * into res from isolation_test.try('postgres', format('select public.ai_app_step_take(%L, %L)', v_c, v_s));
+    perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'going public, repeating and approving a plan always need the button: ' || v_q, res.state = '42501' and res.msg like '%NEEDS_BUTTON%', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select count(*) into v_n from public.ai_chat_action_claim(v_s, v_mate);
+  perform isolation_test.record('ai_apps', 'ai_chat_action_claim', 'postgres', 'positive control: the person can press that button', v_n = 1);
+  v_s := public.ai_app_step_add(v_c, 'build_plan', '{}', '{"title":"T"}'); update public.ai_chat_actions set created_at = now() - interval '2 hours' where id = v_s;
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_take(%L, %L)', v_c, v_s));
+  perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'an old step is not carried out by the app', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  v_s := public.ai_app_step_add(v_c, 'create_task', '{"title":"From Claude"}', '{"title":"T"}');
+  select * into res from isolation_test.try('app_mate', format('select public.ai_chat_action_confirm(%L)', v_s));
+  perform isolation_test.record('ai_apps', 'ai_chat_action_confirm', 'app_mate', 'a board step works with the person''s own rights', res.state is null and exists (select 1 from public.tickets where org_id = v_g and title = 'From Claude' and reporter_id = v_mate), coalesce(res.msg, '-'));
+  v_c2 := public.ai_app_connect(v_g, v_mate, 'https://other.test/app', 'Other', 'other.test', 'prepare', false, 'UTC', h[4], 'chal', 'https://other.test/back'); v_ok := public.ai_app_exchange(h[4], 'https://other.test/app', 'https://other.test/back', 'chal', h[5], h[6]);
+  v_s := public.ai_app_step_add(v_c, 'save_business', '{}', '{"title":"T"}');
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_take(%L, %L)', v_c2, v_s));
+  perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'an app cannot carry out another app''s step', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  v_s := public.ai_app_step_add(v_c2, 'save_business', '{}', '{"title":"T"}');
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_take(%L, %L)', v_c2, v_s));
+  perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'with the right to prepare the button is always needed', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  insert into public.ai_chat_actions (org_id, user_id, kind, params, show, connection_id, app_name, by_app, status, decided_at) select v_g, v_mate, 'save_business', '{}', '{}', v_c, 'Claude', true, 'done', now() from generate_series(1, 30);
+  v_s := public.ai_app_step_add(v_c, 'save_business', '{}', '{"title":"T"}');
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_take(%L, %L)', v_c, v_s));
+  perform isolation_test.record('ai_apps', 'ai_app_step_take', 'postgres', 'at most 30 in a day', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  insert into public.ai_chat_actions (org_id, user_id, kind, params, show, connection_id, app_name) select v_g, v_mate, 'save_business', '{}', '{}', v_c, 'Claude' from generate_series(1, 100);
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_add(%L, ''save_business'', ''{}'', ''{}'')', v_c));
+  perform isolation_test.record('ai_apps', 'ai_app_step_add', 'postgres', 'and at most 100 prepared', res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('insert into public.ai_chat_actions (org_id, user_id, kind, params, show) values (%L, %L, ''save_business'', ''{}'', ''{}'')', v_g, v_mate));
+  perform isolation_test.record('ai_apps', 'ai_chat_actions', 'postgres', 'a card always says where it came from', res.state = '23514', coalesce(res.msg, 'ACCEPTED'));
+
+  -- ---- renewing ------------------------------------------------------------------------------------------------------------------
+  perform isolation_test.record('ai_apps', 'ai_app_renew', 'postgres', 'not by another app, and not with the wrong kind of key', not public.ai_app_renew(h[3], 'https://other.test/app', h[7], h[8]) and not public.ai_app_renew(h[2], 'https://claude.test/app', h[7], h[8]));
+  v_ok := public.ai_app_renew(h[3], 'https://claude.test/app', h[7], h[8]);
+  perform isolation_test.record('ai_apps', 'ai_app_renew', 'postgres', 'positive control: a new pair, and once more within a minute for a lost answer', v_ok and exists (select 1 from public.ai_app_open(h[7])) and public.ai_app_renew(h[3], 'https://claude.test/app', h[9], h[10]));
+  update public.ai_app_tokens set expires_at = now() - interval '1 second' where hash = h[7];
+  perform isolation_test.record('ai_apps', 'ai_app_open', 'postgres', 'a key that ran out opens nothing', not exists (select 1 from public.ai_app_open(h[7])));
+
+  -- ---- taking it away --------------------------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('app_mate', format('select public.ai_apps_allow(%L, false)', v_g));
+  perform isolation_test.record('ai_apps', 'ai_apps_allow', 'app_mate', 'only the owner and admins have the switch', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('app_owner', format('select public.ai_apps_allow(%L, false)', v_g));
+  select * into r from isolation_test.try('postgres', format('select public.ai_app_connect(%L, %L, ''c'', ''n'', ''h'', ''look'', false, ''UTC'', %L, ''x'', ''y'')', v_g, v_owner, h[11]));
+  perform isolation_test.record('ai_apps', 'ai_apps_allow', 'app_owner', 'switched off, no key works and nothing new is connected', res.state is null and not exists (select 1 from public.ai_app_open(h[9])) and r.state = '42501', coalesce(r.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('app_owner', format('select public.ai_apps_allow(%L, true)', v_g));
+  update public.memberships set role = 'viewer' where org_id = v_g and user_id = v_mate; select * into r from public.ai_app_open(h[9]);
+  perform isolation_test.record('ai_apps', 'ai_app_open', 'postgres', 'someone made a viewer can only look, whatever the app was given', r.rights = 'look');
+  update public.memberships set status = 'suspended' where org_id = v_g and user_id = v_mate;
+  perform isolation_test.record('ai_apps', 'ai_app_open', 'postgres', 'someone suspended has no app either', not exists (select 1 from public.ai_app_open(h[9])));
+  update public.memberships set status = 'active', role = 'editor' where org_id = v_g and user_id = v_mate;
+  select * into res from isolation_test.try('app_view', format('select public.ai_app_remove(%L)', v_c));
+  perform isolation_test.record('ai_apps', 'ai_app_remove', 'app_view', 'a teammate cannot remove it', exists (select 1 from public.ai_app_connections where id = v_c), coalesce(res.msg, 'nothing removed'));
+  update public.ai_app_tokens set used_at = now() - interval '5 minutes' where hash = h[3];
+  v_ok := public.ai_app_renew(h[3], 'https://claude.test/app', h[12], h[13]);
+  perform isolation_test.record('ai_apps', 'ai_app_renew', 'postgres', 'an old renewal key used again ends the connection, its keys and its sign-in', not v_ok and not exists (select 1 from public.ai_app_connections where id = v_c) and not exists (select 1 from public.ai_app_tokens where connection_id = v_c)
+    and not exists (select 1 from auth.sessions where id = v_sess) and not exists (select 1 from vault.secrets where name = 'ai_app:' || v_c));
+  perform isolation_test.record('ai_apps', 'ai_chat_actions', 'postgres', 'what it did stays on record', exists (select 1 from public.ai_chat_actions where org_id = v_g and app_name = 'Claude' and connection_id is null));
+  select * into res from isolation_test.try('app_owner', format('select public.ai_app_remove(%L)', v_c2));
+  perform isolation_test.record('ai_apps', 'ai_app_remove', 'app_owner', 'the owner can remove a teammate''s', res.state is null and not exists (select 1 from public.ai_app_connections where id = v_c2), coalesce(res.msg, ''));
+  v_c := public.ai_app_connect(v_g, v_mate, 'https://claude.test/app', 'Claude', 'claude.test', 'look', false, 'UTC', h[14], 'chal', 'https://claude.test/back'); v_ok := public.ai_app_exchange(h[14], 'https://claude.test/app', 'https://claude.test/back', 'chal', h[15], h[16]);
+  select * into res from isolation_test.try('postgres', format('select public.ai_app_step_add(%L, ''save_business'', ''{}'', ''{}'')', v_c));
+  perform isolation_test.record('ai_apps', 'ai_app_step_add', 'postgres', 'with the right to look nothing is prepared', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  v_ok := v_ok and not public.ai_app_exchange(h[14], 'https://claude.test/app', 'https://claude.test/back', 'chal', h[17], h[18]);
+  perform isolation_test.record('ai_apps', 'ai_app_exchange', 'postgres', 'a code shown twice ends the connection', v_ok and not exists (select 1 from public.ai_app_connections where id = v_c));
+  v_c := public.ai_app_connect(v_g, v_mate, 'c', 'Mine', 'h', 'look', false, 'UTC', h[19], 'x', 'y'); v_c2 := public.ai_app_connect(v_g, v_owner, 'c', 'Theirs', 'h', 'look', false, 'UTC', h[20], 'x', 'y');
+  v_ok := public.ai_app_exchange(h[19], 'c', 'y', 'x', h[17], h[18]); perform public.ai_app_give_back(h[20]); v_n := (select count(*) from public.ai_app_connections where id in (v_c, v_c2)); perform public.ai_app_give_back(h[17]);
+  perform isolation_test.record('ai_apps', 'ai_app_give_back', 'postgres', 'an app can give its key back, which ends its connection; a code cannot do that', v_ok and v_n = 2 and not exists (select 1 from public.ai_app_connections where id = v_c));
+  v_c := public.ai_app_connect(v_g, v_mate, 'c', 'Mine', 'h', 'look', false, 'UTC', encode(sha256('last'), 'hex'), 'x', 'y');
+  select * into res from isolation_test.try('app_mate', 'select public.ai_apps_remove_mine()');
+  perform isolation_test.record('ai_apps', 'ai_apps_remove_mine', 'app_mate', 'after a password change all of one''s own go, and nobody else''s', not exists (select 1 from public.ai_app_connections where id = v_c) and exists (select 1 from public.ai_app_connections where id = v_c2), coalesce(res.msg, ''));
 end;
 $$;
 

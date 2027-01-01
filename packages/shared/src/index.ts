@@ -48,6 +48,7 @@ export * from "./plan-run";
 export * from "./plan-repeat";
 export * from "./learn";
 export * from "./ask-actions";
+export * from "./ai-apps";
 export * from "./task-rules";
 export * from "./workspace-data";
 export * from "./manual";

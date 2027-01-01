@@ -1,8 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { Database } from "@growth-os/db";
+import { currentSeat } from "@/lib/server-only/seat";
 
 export async function createClient() {
+  const seat = currentSeat();
+  if (seat) return seat.supabase;
   const cookieStore = await cookies();
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

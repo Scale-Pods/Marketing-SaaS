@@ -75,6 +75,11 @@ export default function PrivacyPage() {
                   Anthropic, OpenAI or Google. OpenAI also checks each question and answer for harmful content.
                 </li>
                 <li>
+                  <strong>AI apps you connect.</strong> If you connect another AI app, such as Claude, we keep its name, what you allowed it to do and when
+                  it was last used. What you ask it to read or prepare in Growth OS (only what you can open yourself) is sent to the company behind that app,
+                  under your own agreement with it. You can remove the app at any time in Settings.
+                </li>
+                <li>
                   <strong>Reports and strategies.</strong> To write an Intelligence report or a strategy, your business profile, the text of your website and
                   public social pages, your competitors’ names and the trends you picked are sent to the company whose AI you chose for it: Anthropic,
                   OpenAI or Google. Each report and strategy shows which AI wrote it.

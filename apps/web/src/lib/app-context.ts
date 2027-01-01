@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createLogger } from "@growth-os/shared";
 import { createClient } from "@/lib/supabase/server";
+import { currentSeat } from "@/lib/server-only/seat";
 import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
 import { mfaStatusFor } from "@/lib/mfa";
 import { VIEW_AS_COOKIE } from "@/lib/view-as";
@@ -44,8 +45,11 @@ async function loadAppContext() {
     redirect(client ? "/client" : "/onboarding");
   }
 
-  const preferred = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
-  const active = memberships.find((m) => m.organization!.id === preferred) ?? memberships[0]!;
+  const seat = currentSeat();
+  const preferred = seat?.orgId ?? cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
+  const active = memberships.find((m) => m.organization!.id === preferred) ?? (seat ? undefined : memberships[0]!);
+  // An AI app was connected to one workspace. It never falls back to another one.
+  if (!active) redirect("/workspace-unavailable");
   const org = active.organization!;
 
   // "Last active" on the Team screen. The database also limits it to once in 15 minutes.
@@ -62,7 +66,7 @@ async function loadAppContext() {
     supabase.rpc("my_feature_levels", { p_org: org.id }),
   ]);
   const brands = (brandsData ?? []) as Brand[];
-  const brandCookie = cookieStore.get("active_brand_id")?.value;
+  const brandCookie = seat?.brandId ?? cookieStore.get("active_brand_id")?.value;
   const brand = brands.find((b) => b.id === brandCookie) ?? brands[0] ?? null;
 
   // An owner can preview the app as a teammate. It changes only what is shown (role and feature levels for the

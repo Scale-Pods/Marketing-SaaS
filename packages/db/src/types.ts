@@ -630,6 +630,8 @@ export type PlanRepeat = {
   created_at: string;
   updated_at: string;
 };
+/** What a person lets a connected AI app do. */
+export type AiAppRights = "look" | "prepare" | "act";
 /** The kinds of card Ask AI can show. */
 type AskActionKind = "create_task" | "change_task" | "send_for_check" | "save_business" | "build_plan" | "make_posts" | "schedule_posts" | "repeat_plans";
 
@@ -1814,13 +1816,21 @@ export type Database = {
         Relationships: [];
       };
       ai_chat_actions: {
-        Row: { id: string; org_id: string; chat_id: string; message_id: string; user_id: string; seq: number; kind: AskActionKind; params: Record<string, unknown>; show: Record<string, unknown>; status: "pending" | "running" | "done" | "dismissed"; ticket_number: number | null; result: { text: string; href?: string; say?: string; build?: string } | null; claimed_at: string | null; created_at: string; decided_at: string | null };
+        Row: { id: string; org_id: string; chat_id: string | null; message_id: string | null; user_id: string; seq: number; kind: AskActionKind; params: Record<string, unknown>; show: Record<string, unknown>; status: "pending" | "running" | "done" | "dismissed"; ticket_number: number | null; result: { text: string; href?: string; say?: string; build?: string } | null; claimed_at: string | null; created_at: string; decided_at: string | null; connection_id: string | null; app_name: string | null; by_app: boolean };
+        Insert: never;
+        /** server only */
+        Update: { by_app?: boolean };
+        Relationships: [];
+      };
+      ai_app_connections: {
+        /** session and client columns exist but only the server can read them */
+        Row: { id: string; org_id: string; user_id: string; app_name: string; app_host: string; rights: AiAppRights; connected_at: string | null; last_used_at: string | null; created_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
       };
       ai_chat_settings: {
-        Row: { org_id: string; models: string[] | null; updated_at: string };
+        Row: { org_id: string; models: string[] | null; apps_on: boolean; updated_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -2237,6 +2247,17 @@ export type Database = {
       plan_run_next: { Args: { p_run?: string; p_job?: string }; Returns: { kind: string; job_id: string }[] };
       ai_chat_action_claim: { Args: { p_action: string; p_user: string }; Returns: { kind: AskActionKind; params: Record<string, unknown> }[] };
       ai_chat_action_settle: { Args: { p_action: string; p_user: string; p_result: Json | null }; Returns: boolean };
+      ai_apps_allow: { Args: { p_org: string; p_on: boolean }; Returns: undefined };
+      ai_app_connect: { Args: { p_org: string; p_user: string; p_client: string; p_name: string; p_host: string; p_rights: AiAppRights; p_two_factor: boolean; p_time_zone: string; p_code: string; p_challenge: string; p_redirect: string }; Returns: string };
+      ai_app_exchange: { Args: { p_code: string; p_client: string; p_redirect: string; p_challenge: string; p_access: string; p_refresh: string }; Returns: boolean };
+      ai_app_renew: { Args: { p_old: string; p_client: string; p_access: string; p_refresh: string }; Returns: boolean };
+      ai_app_open: { Args: { p_access: string }; Returns: { connection_id: string; org_id: string; user_id: string; app_name: string; rights: AiAppRights; two_factor: boolean; time_zone: string; session: string | null }[] };
+      ai_app_give_back: { Args: { p_key: string }; Returns: undefined };
+      ai_app_session_save: { Args: { p_connection: string; p_session: string; p_session_id: string }; Returns: undefined };
+      ai_app_remove: { Args: { p_connection: string }; Returns: string | null };
+      ai_apps_remove_mine: { Args: Record<string, never>; Returns: number };
+      ai_app_step_add: { Args: { p_connection: string; p_kind: AskActionKind; p_params: Json; p_show: Json }; Returns: string };
+      ai_app_step_take: { Args: { p_connection: string; p_step: string }; Returns: AskActionKind };
       start_plan_build: { Args: { p_org: string; p_brand: string; p_user: string; p_settings: Json }; Returns: string };
       plan_build_next: { Args: { p_job?: string; p_build?: string }; Returns: { kind: string; job_id: string }[] };
       set_plan_repeat: { Args: { p_org: string; p_brand: string; p_user: string; p_settings: Json | null }; Returns: string | null };

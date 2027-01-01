@@ -100,6 +100,8 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   // Which Ask AI models the workspace allows. The chats themselves are private to each person (below).
   { table: "ai_chat_settings", omit: ["carry_credits"] },
   { table: "ai_chat_actions" },
+  // Which other AI apps were connected, by whom and with what rights. The keys stay out.
+  { table: "ai_app_connections", omit: ["client_id", "session_secret_id", "session_id"] },
   { table: "board_views" },
   { table: "client_people", omit: ["token_hash", "token_expires_at"] },
   { table: "client_projects" },
@@ -121,6 +123,7 @@ export const EXPORT_EXCLUDED: Readonly<Record<string, string>> = {
   social_connect_states: "one-time secrets used while connecting a channel",
   social_account_credentials: "pointers to the stored logins of connected channels",
   oauth_pending_pages: "pointers to a login held for a few minutes while connecting a channel",
+  ai_app_tokens: "hashes of the keys given to connected AI apps",
   billing_events: "raw payment-provider events; invoices and the subscription are exported",
   notifications: "each person's own inbox, not workspace data",
   notification_prefs: "each person's own settings",

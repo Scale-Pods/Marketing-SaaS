@@ -121,6 +121,16 @@ export async function fetchRawText(address: string, d: FetchDeps = defaultFetchD
   return body;
 }
 
+/** A small JSON document at a fixed https address, with the same protections as page fetching, and no redirects. */
+export async function fetchPublicJson(address: string, d: FetchDeps = defaultFetchDeps, maxBytes = 64_000): Promise<unknown> {
+  const url = new URL(address);
+  if (url.protocol !== "https:") throw refuse();
+  await assertPublic(url, d);
+  const res = await d.fetch(url.toString(), { redirect: "manual", signal: AbortSignal.timeout(5_000), headers: { "user-agent": "GrowthOS-Connect/1.0", accept: "application/json" } });
+  if (!res.ok || !(res.headers.get("content-type") ?? "").toLowerCase().includes("json")) throw new AppError("PROVIDER_ERROR", "That address did not answer with a JSON document.", 502);
+  return JSON.parse(await readCapped(res, maxBytes));
+}
+
 /**
  * POST JSON to a customer-supplied address (a Slack or webhook target). https only, public addresses only, and redirects are
  * NOT followed. Returns the outcome instead of throwing for an unreachable or failing endpoint.

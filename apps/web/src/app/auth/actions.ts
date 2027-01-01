@@ -263,6 +263,10 @@ export async function updatePassword(prevState: AuthActionResult | null, formDat
     createLogger({ user_id: user.id }).error("audit write failed", { error: e instanceof Error ? e.message : String(e) });
   }
 
+  // Someone who had the old password may have connected an AI app with it.
+  const { error: appsError } = await supabase.rpc("ai_apps_remove_mine", {});
+  if (appsError) createLogger({ user_id: user.id }).error("AI apps were not removed after a password change", { error: appsError.message });
+
   // The password changed: every session, including this one, has to sign in again.
   const { error: signOutError } = await supabase.auth.signOut();
   if (signOutError) createLogger({ user_id: user.id }).error("sign-out after password change failed", { error: signOutError.message });

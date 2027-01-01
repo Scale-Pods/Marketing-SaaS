@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { OrgRole } from "@growth-os/db";
 import { mfaRequiredFor } from "@growth-os/shared";
+import { currentSeat } from "@/lib/server-only/seat";
 
 export type MfaStatus = "ok" | "enroll" | "verify";
 
@@ -13,6 +14,9 @@ export type MfaStatus = "ok" | "enroll" | "verify";
  */
 export async function mfaStatusFor(supabase: SupabaseClient, role: OrgRole): Promise<MfaStatus> {
   if (!mfaRequiredFor(role, process.env.MFA_ENFORCEMENT)) return "ok";
+  // A connected AI app has no second factor of its own: what counts is whether its person had passed it when they allowed the app.
+  const seat = currentSeat();
+  if (seat) return seat.twoFactor ? "ok" : "verify";
   const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (error || !data) return "verify"; // fail closed
   if (data.currentLevel === "aal2") return "ok";
