@@ -501,7 +501,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Sign in with your email and password, or press “Email me a code instead” and type the code we send you.",
           "“Forgot password?” on the sign-in page sends a reset link.",
           "To join a team, open the invitation link you were given and sign in or create an account.",
-          "In the menu, Team and Settings open and close when you press their names.",
+          "In the menu, press a heading such as Research or Team to open or close it. The group of the screen you are on is already open.",
           "Screens you have no access to are not in the menu. An owner or admin can change that in Team & access.",
           "The bell at the top holds your notifications.",
           "For help at any time, press the round button at the bottom right: ask the assistant, or “Talk to our team”.",

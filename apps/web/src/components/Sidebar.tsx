@@ -52,16 +52,14 @@ interface NavItemConfig {
 }
 
 interface NavGroupConfig {
-  header: string;
-  /** Closed until someone opens it, so a new person is not met by every screen at once. */
-  folds?: boolean;
+  /** A group with a heading opens and closes, and starts closed. One without is always shown. */
+  header?: string;
   items: NavItemConfig[];
 }
 
 /** In the order of the journey, then the team's own tools, then settings. The manual has the same groups. */
 const NAV_GROUPS: NavGroupConfig[] = [
   {
-    header: "Overview",
     items: [
       { key: "dashboard", label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     ],
@@ -104,7 +102,6 @@ const NAV_GROUPS: NavGroupConfig[] = [
   },
   {
     header: "Team",
-    folds: true,
     items: [
       { key: "ask", label: "Ask AI", href: "/ask", icon: Sparkles },
       { key: "projects", label: "Projects", href: "/projects", icon: FolderKanban },
@@ -116,7 +113,6 @@ const NAV_GROUPS: NavGroupConfig[] = [
   },
   {
     header: "Settings",
-    folds: true,
     items: [
       { key: "settings", label: "Settings", href: "/settings", icon: Settings },
       { key: "channels", label: "Channels", href: "/settings/channels", icon: Share2 },
@@ -175,6 +171,10 @@ export function Sidebar({
   const [hovered, setHovered] = useState(false);
   const [ready, setReady] = useState(false);
   const [unfolded, setUnfolded] = useState<string[]>([]);
+  /** The group of the open screen, when someone closed it. It opens again on the next screen. */
+  const [shut, setShut] = useState<string | null>(null);
+
+  useEffect(() => setShut(null), [pathname]);
 
   useEffect(() => {
     const saved = localStorage.getItem("sp-sidebar-pinned");
@@ -205,11 +205,15 @@ export function Sidebar({
         ? pathname.startsWith("/settings") && !/^\/settings\/(channels|team|platform)/.test(pathname)
         : pathname.startsWith(href);
 
-  // The group of the open screen stays open, so its name is a plain heading there and not a button that does nothing.
-  const canFold = (g: NavGroupConfig) => Boolean(g.folds) && !g.items.some((i) => isActive(i.href));
-  const isOpen = (g: NavGroupConfig) => !canFold(g) || unfolded.includes(g.header);
-  const toggleGroup = (header: string) => {
-    const next = unfolded.includes(header) ? unfolded.filter((h) => h !== header) : [...unfolded, header];
+  // The group of the open screen is open on arriving. The others are as they were last left on this device.
+  const holdsScreen = (g: NavGroupConfig) => g.items.some((i) => isActive(i.href));
+  const isOpen = (g: NavGroupConfig) => !g.header || (holdsScreen(g) ? shut !== g.header : unfolded.includes(g.header));
+  const toggleGroup = (g: NavGroupConfig & { header: string }) => {
+    const open = isOpen(g);
+    if (holdsScreen(g)) setShut(open ? g.header : null);
+    // Looking at a screen of a group is not the same as asking for it to stay open, so only a press on another is kept.
+    if (!open && holdsScreen(g)) return;
+    const next = open ? unfolded.filter((h) => h !== g.header) : [...unfolded, g.header];
     setUnfolded(next);
     localStorage.setItem("sp-sidebar-open", next.join("|"));
   };
@@ -278,26 +282,25 @@ export function Sidebar({
       </div>
 
       {/* Scrolling Nav Groups */}
-      <nav className="relative flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
+      <nav className="relative flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-1.5">
         <ActiveGlider place={`${pathname}|${isExpanded}|${filteredGroups.map((g) => (isOpen(g) ? g.items.length : 0)).join()}`} />
         {filteredGroups.map((group) => (
-          <div key={group.header}>
-            {isExpanded &&
-              (canFold(group) ? (
-                <button
-                  type="button"
-                  aria-expanded={isOpen(group)}
-                  onClick={() => toggleGroup(group.header)}
-                  className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  {group.header}
-                  <ChevronDown aria-hidden className={clsx("h-3.5 w-3.5 transition-transform", isOpen(group) && "rotate-180")} />
-                </button>
-              ) : (
-                <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                  {group.header}
-                </div>
-              ))}
+          <div key={group.header ?? "top"}>
+            {isExpanded && group.header && (
+              <button
+                type="button"
+                aria-expanded={isOpen(group)}
+                onClick={() => toggleGroup({ ...group, header: group.header! })}
+                className={clsx(
+                  "flex w-full items-center justify-between rounded-lg px-3 py-2 text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap hover:bg-fill-tertiary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  holdsScreen(group) ? "text-foreground" : "text-muted-foreground",
+                  isOpen(group) && "mb-1",
+                )}
+              >
+                {group.header}
+                <ChevronDown aria-hidden className={clsx("h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none", isOpen(group) && "rotate-180")} />
+              </button>
+            )}
             <div className="space-y-1">
               {(isOpen(group) ? group.items : []).map((item) => {
                 const Icon = item.icon;
