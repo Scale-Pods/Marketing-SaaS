@@ -46,7 +46,8 @@ import { intelligenceHandler } from "./research/intelligence";
 import { socialReaderFromEnv } from "./research/social-profiles";
 import { strategyHandler, strategySectionHandler } from "./research/strategy";
 import { trendScanHandler } from "./research/trends";
-import { fetchPageText, safePostJson } from "./web-text";
+import { fetchPage, fetchPageText, safePostJson } from "./web-text";
+import { brandNameFrom, websiteProfileHandler } from "./website-profile";
 import { supabaseStudioChain, supabaseStudioStore } from "./studio/store";
 import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
@@ -202,6 +203,7 @@ async function main() {
       "video.storyboard": videoStoryboardHandler({ store: videos, gateway, model, log }),
       "content.revise": contentReviseHandler({ store: supabaseReviseStore(db), gateway, model, log }),
       "blog.draft": blogDraftHandler({ store: supabaseBlogStore(db), gateway, model, log }),
+      "brand.website": websiteProfileHandler({ brandName: brandNameFrom(db), gateway, model, fetchPage: (u) => fetchPage(u), log }),
       "analytics.insights": analyticsInsightsHandler({ store: supabaseInsightsStore(db), gateway, model, log }),
     }),
     [QUEUE_NAMES.RENDER_CAROUSEL]: byKind({

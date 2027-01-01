@@ -266,7 +266,7 @@ export function ReviewView({ brands, defaultBrandId, items, signedUrls, me, acce
           }
         />
       ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+        <div className="arrive grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
           {visible.map((item) => (
             <ReviewTile
               key={item.id}

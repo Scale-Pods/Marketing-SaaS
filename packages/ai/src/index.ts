@@ -21,6 +21,7 @@ export * from "./prompts/video";
 export * from "./prompts/revise";
 export * from "./prompts/blog";
 export * from "./prompts/analytics";
+export * from "./prompts/website";
 export * from "./support";
 export * from "./prompts/help";
 export * from "./chat/types";

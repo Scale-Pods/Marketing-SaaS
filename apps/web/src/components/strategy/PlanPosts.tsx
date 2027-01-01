@@ -111,7 +111,7 @@ export function PlanPosts({ posts, today, canSchedule }: { posts: PlanPostCard[]
         )}
       </div>
       {view === "cards" || weeks.length === 0 ? (
-        <ul className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))" }}>
+        <ul className="arrive grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))" }}>
           {posts.map((p) => (
             <PostCard key={p.id} post={p} today={today} canSchedule={canSchedule} />
           ))}

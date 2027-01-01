@@ -228,6 +228,8 @@ export function BrandManagementView({
               profile={profile}
               competitors={initialCompetitors}
               assets={assets}
+              hasLogo={Boolean(logoUrl)}
+              onOpenLogo={() => setActiveTab("kit")}
               onSaved={({ name, profile: saved }) => {
                 setBrandName(name);
                 setProfile(saved);

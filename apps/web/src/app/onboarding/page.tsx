@@ -6,6 +6,8 @@ import { ACTIVE_ORG_COOKIE } from "@/lib/api/with-org";
 import { SetupSteps } from "./SetupSteps";
 import { WorkspaceCreationCard } from "./WorkspaceCreationCard";
 import type { OrgRole } from "@growth-os/db";
+import { reportExtras } from "@growth-os/shared";
+import { loadAiOptions } from "@/lib/api/ai-options";
 
 interface Membership {
   role: OrgRole;
@@ -14,7 +16,7 @@ interface Membership {
 
 /**
  * Three cases: no workspace yet, or "New Workspace" was pressed (?new=1) — create one. A workspace that has not been
- * set up, seen by an owner or admin — the two setup steps. Anything else belongs on the Dashboard.
+ * set up, seen by an owner or admin — the three setup steps, from the website to the first report. Anything else belongs on the Dashboard.
  */
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {
   const supabase = await createClient();
@@ -55,13 +57,16 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
 
   const { data: brand } = await supabase.from("brands").select("id, name").eq("org_id", org.id).order("created_at", { ascending: true }).limit(1).maybeSingle();
   if (!brand) redirect("/clients");
-  const { data: profile } = await supabase.from("brand_profiles").select("website_url, products_services, target_audience").eq("brand_id", brand.id).maybeSingle();
+  const { data: profile } = await supabase.from("brand_profiles").select("website_url, description, products_services, target_audience, social_urls").eq("brand_id", brand.id).maybeSingle();
+
+  const [ai] = await loadAiOptions(supabase, "report", [reportExtras((profile?.social_urls ?? {}) as Record<string, string>)]);
 
   return (
     <SetupSteps
       workspaceName={org.name}
       brandId={brand.id}
-      initial={{ name: brand.name, website: profile?.website_url ?? "", sells: profile?.products_services ?? "", buyers: profile?.target_audience ?? "" }}
+      ai={ai!}
+      initial={{ name: brand.name, website: profile?.website_url ?? "", about: profile?.description ?? "", sells: profile?.products_services ?? "", buyers: profile?.target_audience ?? "" }}
     />
   );
 }

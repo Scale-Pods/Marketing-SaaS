@@ -96,8 +96,9 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         href: "/clients",
         what: "The brand knowledge every other screen writes from. A workspace can hold more than one brand.",
         steps: [
-          "Fill in the business details, the audience and your goals, then press “Save business profile”.",
-          "Add the companies you compete with using “Add competitor”, and upload guidelines or product pictures with “Upload asset”.",
+          "Press “Read my website” to have most answers suggested from it (about 1 credit). Tick the ones to use; nothing you wrote is replaced unless you tick it.",
+          "Check “The basics”, then press “Save business profile”. “Profile strength” shows which answer would help most next.",
+          "Open “Competitors” and use “Add competitor” for the companies you compete with. Guidelines and product pictures go under “Contact, files and notes”, with “Upload asset”.",
           "On “Logo & Visual Kit” add your logos and colours, then press “Save Brand Kit”.",
           "On “Voice & Tone” set tone words, banned phrases, calls to action and hashtags, then press “Save Voice & Guardrails”.",
           "Under “Approved facts” on the same tab, list the numbers and claims the AI may quote, with “Add fact”.",

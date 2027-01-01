@@ -168,7 +168,7 @@ export function SignalList({ query, businessName, showDate, selectedIds, onToggl
         <EmptyState icon={<TrendingUp className="h-5 w-5" />} title="No signals for this source" />
       ) : (
         <>
-          <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
+          <div className="arrive grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
             {items.map((s) => (
               <SignalCard key={s.id} sig={s} businessName={businessName} showDate={showDate} selected={selectedIds.has(s.id)} onToggleSelect={() => onToggleSelect(s)} />
             ))}

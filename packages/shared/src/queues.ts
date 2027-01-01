@@ -62,6 +62,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "content.revise": QUEUE_NAMES.AI_TEXT,
   "blog.draft": QUEUE_NAMES.AI_TEXT,
   "analytics.insights": QUEUE_NAMES.AI_TEXT,
+  "brand.website": QUEUE_NAMES.AI_TEXT,
   // Shares the queue for uploads: neither uses AI, and a queue of its own would cost database traffic all day.
   "blog.publish": QUEUE_NAMES.MEDIA_NORMALIZE,
   "comments.read": QUEUE_NAMES.MEDIA_NORMALIZE,
@@ -72,7 +73,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
 export const SPENDING_JOB_KINDS: ReadonlySet<string> = new Set([
   "ai.text", "ai.image", "ai.video", "intelligence.generate", "strategy.generate", "strategy.regenerate_section",
   "trends.scan", "alerts.run", "studio.brief", "studio.generate", "carousel.outline", "video.storyboard",
-  "video.generate", "content.revise", "blog.draft", "analytics.insights",
+  "video.generate", "content.revise", "blog.draft", "analytics.insights", "brand.website",
 ]);
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -107,6 +108,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "content.revise": 15,
   "blog.draft": 40,
   "analytics.insights": 20,
+  "brand.website": 15,
   "blog.publish": 20,
   "comments.read": 20,
 };
@@ -133,4 +135,6 @@ export const ESTIMATED_CREDITS: Record<string, number> = {
   "blog.draft": 1,
   /** Advice on a brand's recent posts. */
   "analytics.insights": 1,
+  /** Reading a website into the business profile. */
+  "brand.website": 1,
 };

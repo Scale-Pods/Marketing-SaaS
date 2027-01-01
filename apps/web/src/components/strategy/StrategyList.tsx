@@ -52,7 +52,7 @@ export function StrategyList({ brands, defaultBrandId, strategies, signalsByBran
       {strategies.length === 0 ? (
         <EmptyState icon={<Target className="h-6 w-6" />} title="No strategies yet" hint="Use Generate strategy to build your first plan. It builds on your Business profile, Intelligence report and any trends you pick." />
       ) : (
-        <div className="space-y-2">
+        <div className="arrive space-y-2">
           {strategies.map((s, i) => {
             const topics = (s.source_signals_snapshot ?? []).map((t) => t.topic).join(", ");
             return (

@@ -36,12 +36,38 @@ async function assertPublic(url: URL, d: FetchDeps) {
   if (addresses.length === 0 || addresses.some(isPrivateAddress)) throw refuse();
 }
 
+/**
+ * Removes everything from each `open` to the next `close`. Written as one walk through the page: a pattern that looks
+ * for the end again from every start takes minutes on a broken page, and holds up everything else on the server.
+ */
+function without(html: string, open: RegExp, close: (found: RegExpExecArray) => string): string {
+  const starts = new RegExp(open.source, "gi");
+  const ends = new Map<string, RegExp | null>();
+  const kept: string[] = [];
+  let from = 0;
+  for (let m = starts.exec(html); m; m = starts.exec(html)) {
+    const end = close(m).toLowerCase();
+    if (!ends.has(end)) ends.set(end, new RegExp(end, "gi"));
+    const find = ends.get(end);
+    if (!find) continue; // there is no such end further on
+    find.lastIndex = starts.lastIndex;
+    const stop = find.exec(html);
+    if (!stop) {
+      ends.set(end, null);
+      continue;
+    }
+    kept.push(html.slice(from, m.index));
+    from = find.lastIndex;
+    starts.lastIndex = from;
+  }
+  return kept.length ? [...kept, html.slice(from)].join(" ") : html;
+}
+
 /** Plain text from HTML: scripts, styles, comments and tags removed, entities decoded, whitespace collapsed. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
+  const noComments = without(html, /<!--/, () => "-->");
+  const noCode = without(noComments, /<(script|style|noscript|svg|template)/, (m) => `</${m[1]}>`);
+  return without(noCode, /<(?=[^>])/, () => ">")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -75,7 +101,7 @@ interface BodyOptions {
   typeMessage: string;
 }
 
-async function fetchBody(address: string, d: FetchDeps, o: BodyOptions): Promise<{ body: string; type: string }> {
+async function fetchBody(address: string, d: FetchDeps, o: BodyOptions): Promise<{ body: string; type: string; url: string }> {
   let url: URL;
   try {
     url = new URL(address);
@@ -104,7 +130,7 @@ async function fetchBody(address: string, d: FetchDeps, o: BodyOptions): Promise
     if (!res.ok) throw new AppError("PROVIDER_ERROR", `We could not read that website (it answered ${res.status}).`, 502);
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
     if (!o.types.some((t) => type.includes(t))) throw new AppError("VALIDATION_ERROR", o.typeMessage, 400);
-    return { body: await readCapped(res, o.maxBytes), type };
+    return { body: await readCapped(res, o.maxBytes), type, url: url.toString() };
   }
   throw new AppError("PROVIDER_ERROR", "The website redirected too many times.", 502);
 }
@@ -113,6 +139,51 @@ export async function fetchPageText(address: string, d: FetchDeps = defaultFetch
   const { body, type } = await fetchBody(address, d, { maxBytes: MAX_BYTES, types: ["text/html", "text/plain"], accept: "text/html,text/plain", typeMessage: "That address is not a text or HTML page." });
   const text = type.includes("text/html") ? htmlToText(body) : body.replace(/\s+/g, " ").trim();
   return text.slice(0, MAX_TEXT);
+}
+
+export interface WebPage {
+  /** Where the page really was, after any redirects. */
+  url: string;
+  title: string;
+  description: string;
+  text: string;
+  /** Every link on the page as a full address (mailto: and tel: included), in order, each once. */
+  links: string[];
+}
+
+const MAX_LINKS = 400;
+
+/** The words and links of a page. Tags are matched with a length limit, so a broken page cannot keep the server busy. */
+export function parsePage(html: string, url: string): WebPage {
+  const attr = (tag: string, name: string) => {
+    const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(tag);
+    return m ? htmlToText(m[1] ?? m[2] ?? m[3] ?? "") : "";
+  };
+  const links = new Set<string>();
+  for (const m of html.matchAll(/<a\s([^<>]{1,2000})>/gi)) {
+    if (links.size >= MAX_LINKS) break;
+    const href = attr(m[1]!, "href");
+    if (!href || href.startsWith("#")) continue;
+    try {
+      const to = new URL(href, url);
+      if (["https:", "http:", "mailto:", "tel:"].includes(to.protocol)) links.add(to.toString().slice(0, 500));
+    } catch {
+      // not an address
+    }
+  }
+  let description = "";
+  for (const m of html.matchAll(/<meta\s([^<>]{1,2000})>/gi)) {
+    if (!/^(og:)?description$/i.test(attr(m[1]!, "name") || attr(m[1]!, "property"))) continue;
+    description = attr(m[1]!, "content").slice(0, 500);
+    if (description) break;
+  }
+  return { url, title: htmlToText(/<title[^>]{0,200}>([^<]{0,500})/i.exec(html)?.[1] ?? "").slice(0, 300), description, text: htmlToText(html).slice(0, MAX_TEXT), links: [...links] };
+}
+
+/** A web page with its links, with the same protections as page fetching. */
+export async function fetchPage(address: string, d: FetchDeps = defaultFetchDeps): Promise<WebPage> {
+  const { body, url } = await fetchBody(address, d, { maxBytes: MAX_BYTES, types: ["text/html"], accept: "text/html", typeMessage: "That address is not a web page." });
+  return parsePage(body, url);
 }
 
 /** A feed (RSS or Atom) as raw XML, with the same protections as page fetching. */

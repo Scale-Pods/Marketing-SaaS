@@ -146,6 +146,7 @@ export const JOB_KIND_LABELS: Record<string, { label: string; href: string }> = 
   "content.revise": { label: "AI revision", href: "/review" },
   "blog.draft": { label: "Blog draft", href: "/blog" },
   "blog.publish": { label: "Sending a blog post", href: "/blog" },
+  "brand.website": { label: "Reading your website", href: "/clients" },
   "analytics.insights": { label: "Analytics advice", href: "/analytics" },
   "comments.read": { label: "Reading comments", href: "/leads" },
   "media.normalize": { label: "File upload", href: "/dashboard" },
