@@ -5,6 +5,9 @@ import type { Logger } from "./runner";
 export const POST_STEPS: ReadonlySet<string> = new Set([QUEUE_NAMES.AI_TEXT, QUEUE_NAMES.AI_IMAGE, QUEUE_NAMES.RENDER_CAROUSEL, QUEUE_NAMES.RENDER_VIDEO]);
 export const REPEAT_STEPS: ReadonlySet<string> = new Set([QUEUE_NAMES.TRENDS_SCAN, QUEUE_NAMES.AI_TEXT]);
 
+/** And of a post made from an idea on the Create screen. */
+export const CREATE_STEPS: ReadonlySet<string> = new Set([QUEUE_NAMES.AI_TEXT, QUEUE_NAMES.AI_IMAGE, QUEUE_NAMES.RENDER_CAROUSEL]);
+
 interface Deps {
   steps: ReadonlySet<string>;
   /** The jobs to queue now: for what this finished job belongs to, or for everything. */

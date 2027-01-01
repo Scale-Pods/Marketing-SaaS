@@ -23,6 +23,7 @@ export * from "./prompts/revise";
 export * from "./prompts/blog";
 export * from "./prompts/analytics";
 export * from "./prompts/website";
+export * from "./prompts/create";
 export * from "./support";
 export * from "./prompts/help";
 export * from "./chat/types";

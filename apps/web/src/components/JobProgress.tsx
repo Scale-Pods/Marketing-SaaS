@@ -16,7 +16,8 @@ function eta(kind: string, percent: number): string | null {
 
 interface JobProgressProps {
   jobId: string;
-  label?: string;
+  /** What is being done; or, for work of several jobs, what each kind of job does. */
+  label?: string | Record<string, string>;
   onRetry?: () => void;
 }
 
@@ -38,7 +39,7 @@ export function JobProgress({ jobId, label, onRetry }: JobProgressProps) {
         {job.status === "failed" && <AlertCircle className="h-4 w-4 text-destructive" />}
         {job.status === "running" && <Spinner className="h-4 w-4 text-primary" />}
         {job.status === "queued" && <Clock className="h-4 w-4 text-muted-foreground" />}
-        <span>{label ?? job.kind}</span>
+        <span>{(typeof label === "object" ? label[job.kind] : label) ?? job.kind}</span>
         <span className="ml-auto text-xs font-normal text-muted-foreground capitalize">{job.status}</span>
       </div>
 

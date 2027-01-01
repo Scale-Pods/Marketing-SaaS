@@ -24,8 +24,10 @@ export interface OrgContext {
   user: User;
   orgId: string;
   role: OrgRole;
-  /** Level (0-3) the caller holds for the required feature. */
+  /** Level (0-3) the caller holds for the required feature; the highest, when one of several is enough. */
   level: number;
+  /** The level for each feature that was asked for. */
+  levels: Record<string, number>;
   /** User-scoped client: row-level security applies. */
   supabase: SupabaseClient<Database>;
   log: Logger;
@@ -33,8 +35,8 @@ export interface OrgContext {
 }
 
 export interface WithOrgOptions<S extends z.ZodTypeAny | undefined> {
-  /** Feature key from feature_access (e.g. "team", "brand", "studio"). */
-  feature: string;
+  /** Feature key from feature_access (e.g. "team", "brand", "studio"). Of a list, one is enough: the handler then checks `levels`. */
+  feature: string | readonly string[];
   /** Minimum level required. */
   level: FeatureLevelName;
   /** zod schema for the input (JSON body, or the argument of a server action). */
@@ -53,7 +55,7 @@ export async function requireOrgContext(feature: string, level: FeatureLevelName
   return buildContext(feature, level, write);
 }
 
-async function buildContext(feature: string, level: FeatureLevelName, write: boolean): Promise<OrgContext> {
+async function buildContext(feature: string | readonly string[], level: FeatureLevelName, write: boolean): Promise<OrgContext> {
   const requestId = (await headers()).get("x-request-id") ?? crypto.randomUUID();
   const supabase = await createClient();
 
@@ -90,22 +92,24 @@ async function buildContext(feature: string, level: FeatureLevelName, write: boo
     throw new AppError("MFA_REQUIRED", "Two-factor authentication is required for owners and admins. Complete it at /security/mfa.", 403);
   }
 
-  const { data: levelNum, error: levelErr } = await supabase.rpc("my_feature_level", {
-    p_org: orgId,
-    p_feature: feature,
-  });
-  if (levelErr) throw new AppError("INTERNAL_ERROR", "Could not check your access.", 500, levelErr.message);
+  const wanted = typeof feature === "string" ? [feature] : feature;
+  const levels: Record<string, number> = {};
+  for (const r of await Promise.all(wanted.map(async (f) => ({ f, ...(await supabase.rpc("my_feature_level", { p_org: orgId, p_feature: f })) })))) {
+    if (r.error) throw new AppError("INTERNAL_ERROR", "Could not check your access.", 500, r.error.message);
+    levels[r.f] = r.data ?? 0;
+  }
+  const levelNum = Math.max(0, ...Object.values(levels));
 
-  const needed = FEATURE_LEVELS[level];
-  if ((levelNum ?? 0) < needed) {
-    throw new AppError("FORBIDDEN", `You need ${level} access to ${feature}. An admin can grant it in Team & access.`, 403);
+  if (levelNum < FEATURE_LEVELS[level]) {
+    throw new AppError("FORBIDDEN", `You need ${level} access to ${wanted.join(" or ")}. An admin can grant it in Team & access.`, 403);
   }
 
   return {
     user,
     orgId,
     role,
-    level: levelNum ?? 0,
+    level: levelNum,
+    levels,
     supabase,
     requestId,
     log: createLogger({ request_id: requestId, org_id: orgId, user_id: user.id }),

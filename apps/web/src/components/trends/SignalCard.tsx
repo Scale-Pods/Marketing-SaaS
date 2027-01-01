@@ -74,9 +74,9 @@ export function SignalCard({ sig, businessName, showDate, selected, onToggleSele
           {isKeyword ? "Search this keyword" : "View source"} <ExternalLink className="h-3 w-3" />
         </a>
         <Link
-          href={`/studio?signal=${sig.id}`}
+          href={`/create?signal=${sig.id}`}
           className="btn-ghost w-full justify-center !py-2 text-xs !text-secondary"
-          title="One picture post about this trend, made in AI Studio without a plan"
+          title="One post about this trend, without a plan"
         >
           <Wand2 className="h-3 w-3" /> Create Post
         </Link>

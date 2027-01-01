@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, ESTIMATED_CREDITS, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS, otherPlatforms, shapeFor } from "@growth-os/shared";
+import { AppError, ESTIMATED_CREDITS, HASHTAG, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS, otherPlatforms, shapeFor } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { StudioCopy, StudioJob, StudioSlide } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
@@ -117,7 +117,7 @@ export const updateStudioDraftAction = withOrgAction(
           .object({
             hook: z.string().max(300).optional(),
             body: z.string().max(3000).optional(),
-            hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]{1,60}$/u, "Hashtags start with # and have no spaces")).max(30).optional(),
+            hashtags: z.array(z.string().regex(HASHTAG, "Hashtags start with # and have no spaces")).max(30).optional(),
             cta: z.string().max(300).optional(),
           })
           .strict()

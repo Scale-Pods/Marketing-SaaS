@@ -99,7 +99,7 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
   return (
     <Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-foreground">{carousel ? "Slides" : "Pick one"}</h3>
+        <h3 className="text-sm font-semibold text-foreground">{carousel ? "Slides" : (studioJob.outputs ?? []).length > 1 ? "Pick one" : "Your post"}</h3>
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground">This post cost {studioJob.cost_credits} credits</span>
           {!carousel && (

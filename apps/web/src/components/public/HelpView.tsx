@@ -28,8 +28,8 @@ const GETTING_STARTED_STEPS = [
   },
   {
     title: "4. Your first post",
-    body: "Start in AI Studio or Carousel Studio, review the brief before spending image credits, approve it in Creative Review, and schedule on the Calendar.",
-    href: "/studio",
+    body: "Open Create, say in one sentence what you want to post and pick one of three ideas. Approve the result in Creative Review, and schedule it on the Calendar.",
+    href: "/create",
   },
   {
     title: "5. Credits & budgets",

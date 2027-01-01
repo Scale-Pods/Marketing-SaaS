@@ -1,12 +1,9 @@
 // The shape every chat model is spoken to in. Each provider keeps its own transcript behind `ChatSession`, adding only
 // to the end of it, so whatever the model needs sent back (thinking, reasoning, signatures) goes back untouched.
 import type { AskLevel } from "@growth-os/shared";
+import type { TextFile } from "../ports";
 
-export interface ChatAttachment {
-  name: string;
-  contentType: string;
-  base64: string;
-}
+export type ChatAttachment = TextFile;
 
 export interface ChatHistoryTurn {
   role: "user" | "assistant";

@@ -49,6 +49,10 @@ class MemStore implements CarouselStore {
   async sourceText() {
     return null;
   }
+  asked: Awaited<ReturnType<CarouselStore["request"]>> = null;
+  async request() {
+    return this.asked;
+  }
   async logoKey() {
     return this.logo;
   }
@@ -128,6 +132,13 @@ async function main() {
     const g = gateway({ caption: "Swipe.", hashtags: [], slides: outline, versions: { linkedin: { body: "We grew 300% last year. A longer story.", hashtags: ["a"] } } });
     await carouselOutlineHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(job());
     assert.deepEqual(store.r.versions, [{ platform: "linkedin", body: "A longer story.", hashtags: ["#a"] }], "its text for LinkedIn, checked the same way");
+  }
+  {
+    const store = new MemStore(row());
+    store.asked = { text: "They asked for: 20% off", given: "20% off" };
+    const g = gateway({ caption: "Now 20% off. We grew 300% last year.", hashtags: [], slides: outline });
+    await carouselOutlineHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(job());
+    assert.equal((store.copy as { body: string }).body, "Now 20% off.", "a number from the Create screen is theirs to use");
   }
   {
     const store = new MemStore(row());

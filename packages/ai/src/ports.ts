@@ -21,10 +21,18 @@ export interface UsageRecorder {
   record(usage: UsageRecord): Promise<void>;
 }
 
+/** A picture or a PDF that goes along with the words. */
+export interface TextFile {
+  name: string;
+  contentType: string;
+  base64: string;
+}
+
 export interface TextRequest {
   model: string;
   system: string;
   user: string;
+  files?: readonly TextFile[];
   maxOutputTokens: number;
   temperature?: number;
   jsonMode?: boolean;

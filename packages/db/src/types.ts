@@ -636,6 +636,43 @@ export type AiAppRights = "look" | "prepare" | "act";
 type AskActionKind = "create_task" | "change_task" | "send_for_check" | "save_business" | "build_plan" | "make_posts" | "schedule_posts" | "repeat_plans";
 
 /** A report, a trend scan and a plan made in one go. Written by the server only. */
+/** A request on the Create screen: what was asked, the ideas, and the post made from one of them. */
+export type CreateDraft = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  status: "thinking" | "ready" | "making" | "done" | "failed";
+  ask: string;
+  notes: string[];
+  source_kind: "topic" | "trend" | "strategy" | "post";
+  signal_id: string | null;
+  plan_post_id: string | null;
+  source_post_id: string | null;
+  platforms: StudioPlatform[];
+  formats: ("picture" | "slides")[];
+  /** "brand", "own", or a look from the gallery or a saved one. */
+  style_id: string;
+  look_text: string | null;
+  file_path: string | null;
+  file_name: string | null;
+  file_kind: "picture" | "pdf" | null;
+  file_use: "look" | "show";
+  ideas: { format: "picture" | "slides"; title: string; what: string; opening: string; look: string; slides: number | null }[];
+  question: { text: string; answers: string[] } | null;
+  material: string | null;
+  picked: number | null;
+  settings: { model?: string; aspect_ratio?: StudioAspectRatio; variant_count?: number; slide_count?: number; also?: Json };
+  studio_job_id: string | null;
+  carousel_job_id: string | null;
+  job_id: string | null;
+  sent_at: string | null;
+  tries: number;
+  error_message: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlanBuild = {
   id: string;
   org_id: string;
@@ -786,6 +823,8 @@ export type StudioJob = {
   variant_count: number;
   slide_count: number | null;
   reference_media_path: string | null;
+  /** What that picture is: the look to copy, or the thing to show. */
+  reference_use: "look" | "show";
   copy: StudioCopy;
   /** The other platforms it is made for. */
   versions: PostVersion[];
@@ -2069,6 +2108,7 @@ export type Database = {
       plan_run_posts: { Row: PlanRunPostRow; Insert: never; Update: never; Relationships: [] };
       plan_repeats: { Row: PlanRepeat; Insert: never; Update: never; Relationships: [] };
       plan_builds: { Row: PlanBuild; Insert: never; Update: never; Relationships: [] };
+      create_drafts: { Row: CreateDraft; Insert: never; Update: Partial<CreateDraft>; Relationships: [] };
       plan_repeat_runs: { Row: PlanRepeatRun; Insert: never; Update: never; Relationships: [] };
       strategy_signals: {
         Row: { id: string; org_id: string; strategy_id: string; signal_id: string; created_at: string };
@@ -2270,6 +2310,9 @@ export type Database = {
       approve_strategy: { Args: { p_strategy: string }; Returns: undefined };
       start_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_style: string; p_model: string; p_posts: Json }; Returns: string };
       set_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_running: boolean }; Returns: string | null };
+      start_create_ideas: { Args: { p_org: string; p_brand: string; p_user: string; p_input: Json }; Returns: { job_id: string; row_id: string }[] };
+      start_create_post: { Args: { p_org: string; p_user: string; p_draft: string; p_idea: number; p_settings: Json }; Returns: { kind: string | null; job_id: string | null; row_id: string }[] };
+      create_next: { Args: { p_job?: string }; Returns: { kind: string; job_id: string }[] };
       plan_run_next: { Args: { p_run?: string; p_job?: string }; Returns: { kind: string; job_id: string }[] };
       ai_chat_action_claim: { Args: { p_action: string; p_user: string }; Returns: { kind: AskActionKind; params: Record<string, unknown> }[] };
       ai_chat_action_settle: { Args: { p_action: string; p_user: string; p_result: Json | null }; Returns: boolean };

@@ -4,14 +4,15 @@ import { PLAN_POST_LABEL, planPostView, planProgress, plannedPostHref, startedPo
 
 const path = (href: string) => href.split("?")[0]!;
 
-// ---- a planned post opens in the studio that makes it ----
+// ---- a planned post opens where it is made ----
 assert.equal(studioFor("Carousel"), "carousel");
 assert.equal(studioFor("Short video"), "video");
 assert.equal(studioFor("Instagram Reel"), "video");
 assert.equal(studioFor("Video carousel"), "carousel");
 for (const t of ["Single image", "Text post", "", null, undefined]) assert.equal(studioFor(t), "picture");
-assert.equal(plannedPostHref("a", "Carousel"), "/carousel-studio?planned=a");
-assert.equal(plannedPostHref("a", "Short video", (s) => s !== "video_studio"), "/studio?planned=a");
+assert.equal(plannedPostHref("a", "Carousel"), "/create?planned=a");
+assert.equal(plannedPostHref("a", "Short video"), "/video-studio?planned=a");
+assert.equal(plannedPostHref("a", "Short video", (s) => s !== "video_studio"), "/create?planned=a");
 for (const s of ["picture", "carousel", "video"] as const) assert.ok(hasScreen(path(startedPostHref(s, "j"))));
 
 // ---- where a planned post stands comes from the real post ----

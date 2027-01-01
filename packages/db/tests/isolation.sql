@@ -401,6 +401,7 @@ begin
     insert into public.plan_repeats (org_id, brand_id, status, scope, next_start, start_day, plan_credits, monthly_limit) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'off', 'week', current_date, 1, 5, 50) returning id into v_r;
     insert into public.plan_repeat_runs (org_id, repeat_id, starts_on, state, message) values (isolation_test.id('org_' || v_o), v_r, current_date, 'skipped', 'Secret reason');
     insert into public.plan_builds (org_id, brand_id, want_report, want_trends, want_plan, starts_on, state, message) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), true, true, true, current_date, 'failed', 'Secret reason');
+    insert into public.create_drafts (org_id, brand_id, status, ask, platforms, formats, ideas) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'ready', 'Secret ask', '{x}', '{picture}', '[{"format":"picture","title":"Secret idea"}]');
   end loop;
 end;
 $$;
@@ -1212,6 +1213,9 @@ begin
     values (v_a, v_brand, v_acct, 'future one', 'scheduled', now() + interval '2 hours');
   select count(*) into v_n from public.claim_due_posts(2);
   perform isolation_test.record('engine', 'claim_due_posts', 'postgres', 'claims at most the requested number', v_n = 2, 'claimed=' || v_n);
+  select string_agg(p.proname, ', ') into v_msg from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public', 'private') and p.prosrc ~* 'in \(\s*select[^;]*(skip locked[^;]*limit|limit[^;]*skip locked)';
+  perform isolation_test.record('engine', 'claim functions', '-', 'the rows to take are chosen once, not once per row', v_msg is null, v_msg);
   select count(*) into v_n from public.claim_due_posts(10);
   perform isolation_test.record('engine', 'claim_due_posts', 'postgres', 'second call gets only the rest (no duplicates)', v_n = 1, 'claimed=' || v_n);
   select count(*) into v_n from public.claim_due_posts(10);
@@ -7001,6 +7005,144 @@ begin
   select id into v_row from public.video_jobs where org_id = v_g;
   select * into res from isolation_test.try('b_owner', format('select public.save_video_to_content(%L)', v_row));
   perform isolation_test.record('plan_run', 'save_video_to_content', 'b_owner', 'another workspace''s video is refused', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
+-- The Create screen: one sentence, three ideas, a finished post -----------------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_k text; v_q text; res record; r record; v_n int; v_t text; v_job uuid; v_d uuid; v_d2 uuid; v_row uuid; v_s uuid; v_p uuid; v_sig uuid;
+  v_ask jsonb := '{"ask":"We open on Sundays now, 20% off","platforms":["instagram","x"],"formats":["picture","slides"]}';
+  v_ideas jsonb := '[{"format":"picture","title":"Sunday bread","look":"Warm film photo"},{"format":"slides","title":"Five reasons","slides":4},{"format":"picture","title":"The queue","look":"Flat drawing"}]';
+  v_set jsonb := '{"model":"gpt-image-2.6-flare","aspect_ratio":"4:5","variant_count":2,"also":[{"platform":"x","aspect_ratio":"1:1"}]}';
+  v_ideas_sql text := 'select * from public.start_create_ideas(%L, %L, %L, %L::jsonb)';
+  v_post_sql text := 'select * from public.start_create_post(%L, %L, %L, %s, %L::jsonb)';
+begin
+  insert into isolation_test.ids values ('cr_owner', '71000000-0000-0000-0000-000000000077');
+  v_owner := isolation_test.id('cr_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'cr_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('cr_owner', $q$select public.create_organization('Org Create','iso-org-create')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-create';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+
+  -- ---- who may use it, and what is refused ------------------------------------------------------------------------------------
+  foreach v_k in array array['cr_owner','b_owner','anon'] loop
+    foreach v_q in array array[format(v_ideas_sql, v_g, v_brand, v_owner, v_ask), format(v_post_sql, v_g, v_owner, gen_random_uuid(), 0, v_set), 'select * from public.create_next()',
+      format('insert into public.create_drafts (org_id, brand_id, ask, platforms, formats) values (%L, %L, ''a'', ''{x}'', ''{picture}'')', v_g, v_brand)] loop
+      select * into res from isolation_test.try(v_k, v_q);
+      perform isolation_test.record('create', 'server only', v_k, 'browsers cannot start, pick or move it', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || v_q));
+    end loop;
+  end loop;
+  insert into public.media_assets (org_id, brand_id, kind, path, content_type, size_bytes) values (isolation_test.id('org_b'), isolation_test.id('brand_b'), 'reference-image', 'org/' || isolation_test.id('org_b') || '/iso-create.jpg', 'image/jpeg', 10);
+  insert into public.media_assets (org_id, brand_id, kind, path, content_type, size_bytes) values (v_g, v_brand, 'reference-image', 'org/' || v_g || '/thing.jpg', 'image/jpeg', 10), (v_g, v_brand, 'ticket-file', 'org/' || v_g || '/chat.pdf', 'application/pdf', 10), (v_g, v_brand, 'pdf', 'org/' || v_g || '/menu.pdf', 'application/pdf', 10);
+  for r in select * from (values
+      ('another workspace''s brand', v_ask, isolation_test.id('brand_b')),
+      ('an empty request', v_ask || '{"ask":"  "}', v_brand),
+      ('a platform that takes no pictures', v_ask || '{"platforms":["youtube"]}', v_brand),
+      ('the same platform twice', v_ask || '{"platforms":["x","x"]}', v_brand),
+      ('no platform', v_ask || '{"platforms":[]}', v_brand),
+      ('a format nobody offers', v_ask || '{"formats":["video"]}', v_brand),
+      ('another workspace''s file', v_ask || jsonb_build_object('file_path', 'org/' || isolation_test.id('org_b') || '/iso-create.jpg'), v_brand),
+      ('a file from a task', v_ask || jsonb_build_object('file_path', 'org/' || v_g || '/chat.pdf'), v_brand),
+      ('another workspace''s trend', v_ask || jsonb_build_object('source_kind', 'trend', 'signal_id', (select id from public.trend_signals where org_id = isolation_test.id('org_b') limit 1)), v_brand),
+      ('another workspace''s planned post', v_ask || jsonb_build_object('source_kind', 'strategy', 'plan_post_id', (select id from public.plan_posts where org_id = isolation_test.id('org_b') limit 1)), v_brand),
+      ('another workspace''s published post', v_ask || jsonb_build_object('source_kind', 'post', 'post_id', (select id from public.scheduled_posts where org_id = isolation_test.id('org_b') limit 1)), v_brand),
+      ('another workspace''s draft', jsonb_build_object('draft_id', (select id from public.create_drafts where org_id = isolation_test.id('org_b'))), v_brand)) as t(what, input, brand) loop
+    select * into res from isolation_test.try('postgres', format(v_ideas_sql, v_g, r.brand, v_owner, r.input));
+    perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'refused: ' || r.what, res.state = 'P0001', coalesce(res.state || ' ' || res.msg, 'ACCEPTED'));
+  end loop;
+  perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'nothing refused leaves a draft or a job', not exists (select 1 from public.create_drafts where org_id = v_g) and not exists (select 1 from public.jobs where org_id = v_g and kind = 'create.ideas'));
+
+  -- ---- asking, and the three ideas ----------------------------------------------------------------------------------------------
+  select job_id, row_id into v_job, v_d from public.start_create_ideas(v_g, v_brand, v_owner, v_ask || jsonb_build_object('file_path', 'org/' || v_g || '/thing.jpg', 'file_name', 'thing.jpg'));
+  perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'one job that carries only the id', (select kind || status || input_ref::text from public.jobs where id = v_job) = 'create.ideasqueued' || jsonb_build_object('draft_id', v_d)::text
+    and (select status || file_kind || style_id || platforms[1] from public.create_drafts where id = v_d) = 'thinkingpicturebrandinstagram');
+  perform isolation_test.record('create', 'create_drafts', 'cr_owner', 'positive control: a member sees it', isolation_test.count_as('cr_owner', format('select count(*)::int from public.create_drafts where id = %L', v_d)) = 1);
+  perform isolation_test.record('create', 'create_drafts', 'b_owner', 'a stranger sees nothing', isolation_test.count_as('b_owner', format('select count(*)::int from public.create_drafts where org_id = %L', v_g)) in (0, -1));
+  select * into res from isolation_test.try('postgres', format(v_ideas_sql, v_g, v_brand, v_owner, jsonb_build_object('draft_id', v_d)));
+  perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'a second click while it thinks pays for nothing', res.state = 'P0001' and (select count(*) from public.jobs where org_id = v_g) = 1, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_post_sql, v_g, v_owner, v_d, 0, v_set));
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'nothing can be picked before the ideas are there', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  -- a worker that died
+  update public.jobs set status = 'running', started_at = now() - interval '1 hour', heartbeat_at = now() - interval '1 hour', created_at = now() - interval '1 hour' where id = v_job;
+  perform public.rescue_stuck_jobs(10);
+  perform isolation_test.record('create', 'rescue_stuck_jobs', 'postgres', 'a worker that died while thinking is told', (select status || error_message from public.create_drafts where id = v_d) like 'failed%try again%');
+  select job_id, row_id into v_job, v_d2 from public.start_create_ideas(v_g, v_brand, v_owner, jsonb_build_object('draft_id', v_d));
+  perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'trying again uses the same draft', v_d2 = v_d and (select status = 'thinking' and error_message is null from public.create_drafts where id = v_d));
+  update public.jobs set status = 'done' where id = v_job; update public.create_drafts set status = 'ready', ideas = v_ideas where id = v_d;
+  select job_id, row_id into v_job, v_d2 from public.start_create_ideas(v_g, v_brand, v_owner, jsonb_build_object('draft_id', v_d, 'note', 'Shorter please'));
+  perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'a change asked for before picking stays with the draft', v_d2 = v_d and (select notes from public.create_drafts where id = v_d) = '["Shorter please"]');
+  update public.jobs set status = 'done' where id = v_job; update public.create_drafts set status = 'ready' where id = v_d;
+
+  -- ---- a picture, step by step ------------------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('postgres', format(v_post_sql, isolation_test.id('org_b'), v_owner, v_d, 0, v_set));
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'another workspace cannot pick from it', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format(v_post_sql, v_g, v_owner, v_d, 3, v_set));
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'an idea that is not there is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select kind, job_id, row_id into v_k, v_job, v_d2 from public.start_create_post(v_g, v_owner, v_d, 0, v_set);
+  select * into r from public.studio_jobs where org_id = v_g;
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'the words come first, with the idea''s look, every platform and the picture to show', v_k = 'studio.brief' and v_d2 = v_d and r.topic = 'Sunday bread' and r.style_id = 'own' and r.look->>'text' = 'Warm film photo'
+    and r.platform = 'instagram' and r.variant_count = 2 and jsonb_array_length(r.versions) = 1 and r.reference_media_path = 'org/' || v_g || '/thing.jpg' and r.reference_use = 'show' and r.created_by = v_owner, v_k || ' ' || r.topic || ' ' || r.style_id);
+  select * into res from isolation_test.try('postgres', format(v_post_sql, v_g, v_owner, v_d, 0, v_set));
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'a second click pays for nothing', res.state = 'P0001' and (select count(*) from public.studio_jobs where org_id = v_g) = 1, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('create', 'create_next', 'postgres', 'while a step runs nothing is started', not exists (select 1 from public.create_next()));
+  update public.create_drafts set sent_at = now() - interval '11 minutes' where id = v_d;
+  select count(*), min(kind) into v_n, v_t from public.create_next();
+  perform isolation_test.record('create', 'create_next', 'postgres', 'a job the queue lost is handed over again, once', v_n = 1 and v_t = 'studio.brief' and not exists (select 1 from public.create_next()));
+  update public.jobs set status = 'done' where id = v_job; update public.studio_jobs set status = 'draft_ready', image_prompt = 'Bread' where org_id = v_g;
+  select string_agg(kind, '|') into v_t from public.create_next(v_job);
+  perform isolation_test.record('create', 'create_next', 'postgres', 'after the words comes the picture', v_t = 'studio.generate', coalesce(v_t, '-'));
+  -- a hiccup once by itself, then the reason
+  select job_id into v_job from public.create_drafts where id = v_d;
+  update public.jobs set status = 'failed', error_code = 'PROVIDER_ERROR' where id = v_job; update public.studio_jobs set status = 'failed', error_message = 'The service was down.' where org_id = v_g;
+  select string_agg(kind, '|') into v_t from public.create_next(v_job);
+  perform isolation_test.record('create', 'create_next', 'postgres', 'a hiccup is tried once more by itself, from the step that failed', v_t = 'studio.generate' and (select count(*) from public.studio_jobs where org_id = v_g) = 1, coalesce(v_t, '-'));
+  select job_id into v_job from public.create_drafts where id = v_d;
+  update public.jobs set status = 'failed', error_code = 'PROVIDER_ERROR' where id = v_job; update public.studio_jobs set status = 'failed', error_message = 'The picture was refused.' where org_id = v_g;
+  select count(*) into v_n from public.create_next(v_job);
+  perform isolation_test.record('create', 'create_next', 'postgres', 'the second time it stops and gives the reason', v_n = 0 and (select status || error_message from public.create_drafts where id = v_d) = 'failedThe picture was refused.');
+  select kind, job_id, row_id into v_k, v_job, v_d2 from public.start_create_post(v_g, v_owner, v_d, 0, v_set);
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'trying again does not pay for the words twice', v_k = 'studio.generate' and v_d2 = v_d and (select count(*) from public.studio_jobs where org_id = v_g) = 1, v_k);
+  update public.jobs set status = 'done' where id = v_job; update public.studio_jobs set status = 'done' where org_id = v_g;
+  select count(*) into v_n from public.create_next(v_job);
+  perform isolation_test.record('create', 'create_next', 'postgres', 'then it is done', v_n = 0 and (select status from public.create_drafts where id = v_d) = 'done');
+
+  -- ---- a second idea is a second post ------------------------------------------------------------------------------------------------
+  select kind, job_id, row_id into v_k, v_job, v_d2 from public.start_create_post(v_g, v_owner, v_d, 1, v_set);
+  select id, slide_count into v_row, v_n from public.carousel_jobs where org_id = v_g;
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'slides begin with their outline, in a draft of their own', v_k = 'carousel.outline' and v_n = 4 and v_d2 <> v_d and (select status = 'done' and picked = 0 from public.create_drafts where id = v_d)
+    and (select status = 'making' and picked = 1 and studio_job_id is null and carousel_job_id = v_row from public.create_drafts where id = v_d2), v_k || ' ' || v_n);
+  update public.jobs set status = 'done' where id = v_job; update public.carousel_jobs set status = 'draft_ready', outline = '[{"type":"cover"},{"type":"step"},{"type":"cta"}]' where id = v_row;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform) values (v_g, v_brand, 'rendering', 'One', 'x'), (v_g, v_brand, 'rendering', 'Two', 'x');
+  select count(*) into v_n from public.create_next(v_job);
+  perform isolation_test.record('create', 'create_next', 'postgres', 'with two carousels being drawn it waits its turn', v_n = 0 and (select status from public.create_drafts where id = v_d2) = 'making');
+  delete from public.carousel_jobs where org_id = v_g and status = 'rendering';
+  select string_agg(kind, '|') into v_t from public.create_next();
+  perform isolation_test.record('create', 'create_next', 'postgres', 'then the slides are drawn, also as a PDF', v_t = 'carousel.render' and (select exports @> '{png,pdf}' from public.carousel_jobs where id = v_row), coalesce(v_t, '-'));
+  delete from public.carousel_jobs where id = v_row; update public.jobs set status = 'done' where org_id = v_g;
+  perform public.create_next();
+  perform isolation_test.record('create', 'create_next', 'postgres', 'work that was deleted is said, not waited for', (select status || error_message from public.create_drafts where id = v_d2) like 'failed%deleted%');
+
+  -- ---- from a plan and from a trend -----------------------------------------------------------------------------------------------------
+  insert into public.strategies (org_id, brand_id, status, scope, created_by, content_calendar) values (v_g, v_brand, 'approved', 'month', v_owner, '[{"title":"A","platform":"x"},{"title":"B","platform":"linkedin"}]') returning id into v_s;
+  select id into v_p from public.plan_posts where strategy_id = v_s and position = 1;
+  select row_id into v_d from public.start_create_ideas(v_g, v_brand, v_owner, v_ask || jsonb_build_object('source_kind', 'strategy', 'plan_post_id', v_p));
+  update public.create_drafts set status = 'ready', ideas = v_ideas where id = v_d;
+  perform public.start_create_post(v_g, v_owner, v_d, 2, v_set);
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'a planned post is ticked off in the plan', (select plan_post_id from public.studio_jobs where topic = 'The queue') = v_p and private.plan_post_begun(v_p));
+  insert into public.trend_runs (org_id, brand_id, status) values (v_g, v_brand, 'completed') returning id into v_row;
+  insert into public.trend_signals (org_id, brand_id, run_id, source, topic, relevance_score) values (v_g, v_brand, v_row, 'Reddit', 'Sourdough', 60) returning id into v_sig;
+  select row_id into v_d from public.start_create_ideas(v_g, v_brand, v_owner, v_ask || jsonb_build_object('source_kind', 'trend', 'signal_id', v_sig, 'style_id', 'own', 'look_text', 'Mine', 'file_path', 'org/' || v_g || '/menu.pdf'));
+  update public.create_drafts set status = 'ready', ideas = v_ideas where id = v_d;
+  delete from public.studio_jobs where org_id = v_g;
+  perform public.start_create_post(v_g, v_owner, v_d, 0, v_set);
+  select * into r from public.studio_jobs where org_id = v_g;
+  perform isolation_test.record('create', 'start_create_post', 'postgres', 'a trend goes along, a look in own words wins, and a PDF is never sent as a picture', r.source_kind = 'trend' and r.source_ref->>'signal_id' = v_sig::text and r.look->>'text' = 'Mine' and r.reference_media_path is null, r.source_kind);
+  update public.organizations set status = 'suspended' where id = v_g;
+  select * into res from isolation_test.try('postgres', format(v_ideas_sql, v_g, v_brand, v_owner, v_ask));
+  perform isolation_test.record('create', 'start_create_ideas', 'postgres', 'a suspended workspace makes nothing', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.organizations set status = 'active' where id = v_g;
 end;
 $$;
 

@@ -68,7 +68,7 @@ export function parseFeed(xml: string, source: string): RawMention[] {
 function safeTerm(raw: string): string {
   // Letters, numbers, spaces, hyphen, apostrophe and dot only: no quotes, colons or ampersands, so user text cannot
   // add search operators or extra parameters.
-  return raw.replace(/[^\p{L}\p{N}\s\-'.]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return raw.replace(/[^\p{L}\p{M}\p{N}\s\-'.]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
 export function buildGoogleNewsUrl(w: { keywords: string[]; excludes: string[]; region: string; lookbackHours: number }): string {

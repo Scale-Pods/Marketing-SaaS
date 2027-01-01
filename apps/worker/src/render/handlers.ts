@@ -3,7 +3,7 @@ import { AppError, CAROUSEL_SIZE, carouselOutlineSchema, fitWords, type Carousel
 import { VERSION_TOKENS, buildCarouselOutlinePrompt, findUnapprovedStatistics, generateJson, validateCarouselOutline, type GatewayDeps } from "@growth-os/ai";
 import type { Handler, Logger } from "../runner";
 import type { ObjectStore } from "../r2";
-import { removeUnapprovedStatistics } from "../research/clean";
+import { removeUnapprovedStatistics, stripTokens } from "../research/clean";
 import { alsoFor, writtenVersions } from "../versions";
 import type { CarouselRenderer } from "./carousel";
 import type { CarouselOutputs, CarouselStore } from "./store";
@@ -24,13 +24,6 @@ interface RenderDeps {
   log: Logger;
 }
 
-/** Remove invented figures from one short slide line (a headline cannot lose a whole sentence, so only the token goes). */
-function stripTokens(text: string, bad: string[]): string {
-  let t = text;
-  for (const b of bad) t = t.split(b).join("");
-  return t.replace(/[ \t]{2,}/g, " ").replace(/ +([.,!?])/g, "$1").trim();
-}
-
 /**
  * carousel.outline (about 1 credit): the AI drafts the slides and the caption. A big-number slide survives only when
  * its number is an approved fact; other invented figures are removed. The customer reviews and edits before rendering.
@@ -42,9 +35,10 @@ export function carouselOutlineHandler(d: OutlineDeps): Handler {
     if (!c || c.brand_id !== job.brand_id) throw new AppError("NOT_FOUND", "The carousel could not be found.", 404);
     if (c.status !== "drafting") return { output: { carouselJobId: c.id, skipped: true } };
     try {
-      const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
+      const request = await d.store.request(c);
+      const ctx = { ...(await d.store.loadBrandContext(job.org_id, job.brand_id)), given: request?.given };
       const also = alsoFor(c.versions ?? []);
-      const prompt = buildCarouselOutlinePrompt(ctx, { topic: c.topic, platform: c.platform, also, slideCount: c.slide_count, sourceText: await d.store.sourceText(c) });
+      const prompt = buildCarouselOutlinePrompt(ctx, { topic: c.topic, platform: c.platform, also, slideCount: c.slide_count, sourceText: await d.store.sourceText(c), request: request?.text });
       const res = await generateJson(d.gateway, {
         orgId: job.org_id,
         userId: job.created_by,

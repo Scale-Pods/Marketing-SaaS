@@ -7,7 +7,6 @@ import { PLATFORM_LIMITS } from "./publishing";
 
 export type StudioName = "picture" | "carousel" | "video";
 const STUDIO_HREF: Record<StudioName, string> = { picture: "/studio", carousel: "/carousel-studio", video: "/video-studio" };
-const STUDIO_SCREEN: Record<StudioName, string> = { picture: "studio", carousel: "carousel_studio", video: "video_studio" };
 
 /** Which studio makes a planned post, from the type written in the plan. */
 export function studioFor(contentType: string | null | undefined): StudioName {
@@ -15,10 +14,10 @@ export function studioFor(contentType: string | null | undefined): StudioName {
   return isVideoPost(contentType) ? "video" : "picture";
 }
 
-/** Opens a planned post, filled in, in the studio that makes it. Someone without that studio gets the picture one. */
+/** Opens a planned post, filled in: a video in Video Studio, anything else (or for someone without it) on Create. */
 export function plannedPostHref(postId: string, contentType: string | null | undefined, canOpen: (screen: string) => boolean = () => true): string {
-  const studio = studioFor(contentType);
-  return `${STUDIO_HREF[canOpen(STUDIO_SCREEN[studio]) ? studio : "picture"]}?planned=${postId}`;
+  const video = studioFor(contentType) === "video" && canOpen("video_studio");
+  return `${video ? STUDIO_HREF.video : "/create"}?planned=${postId}`;
 }
 
 /** Opens a post that was started earlier. */

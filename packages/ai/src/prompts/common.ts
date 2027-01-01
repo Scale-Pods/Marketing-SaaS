@@ -1,4 +1,5 @@
-import { renderPromptHeader, type BrandContext } from "@growth-os/shared";
+import { PLATFORM_LIMITS, renderPromptHeader, type BrandContext, type StudioPlatformId } from "@growth-os/shared";
+import { wrapUntrusted } from "../gateway";
 
 export interface Prompt {
   system: string;
@@ -24,5 +25,30 @@ export function systemFor(role: string, ctx: BrandContext, extraRules: string[] 
   ];
   return `${role}\n\n${renderPromptHeader(ctx)}\nWORKING RULES:\n${rules.map((r) => `- ${r}`).join("\n")}`;
 }
+
+/** What someone asked for on the Create screen, for the step that writes the post. */
+export const requestPart = (request: string | null | undefined): string => (request ? `What the customer asked for and the idea they picked. Write that post:\n${wrapUntrusted("request", cap(request, 7000))}` : "");
+
+/** They know their own prices and dates: those need no approved fact. */
+export const requestRule = (request: string | null | undefined): string[] =>
+  request
+    ? [
+        "Names, dates, prices, offers and numbers in the customer's own request are theirs: use them exactly as given, also when they are not in the approved facts. Leave out nothing a reader needs, such as where or when. Keep the meaning exact: something that is now so every week is not something for this week only.",
+        'Fill in "language" first: the language the customer wrote the request in and its letters, such as "English", "Hindi in Hindi letters" or "Hindi in English letters" ("Kal dukaan band hai"). When they ask for a language, it is that one. Then write every word that people will read in exactly that language and those letters, for every platform, also when the topic or the notes about the brand are in another language.',
+      ]
+    : [];
+
+/** Said last, by the step that writes the post: models slip back to English, or from Hindi in English letters to Hindi letters. */
+export const sameLanguageRule = (request: string | null | undefined, also: readonly StudioPlatformId[]): string[] => {
+  if (!request) return [];
+  const otherLetters = /[^\p{Script=Latin}\P{L}]/u.test(request);
+  return [
+    ...(also.length ? [`Write every version, also the one for ${also.map((p) => PLATFORM_LIMITS[p].label).join(" and ")}, in the language you named.`] : []),
+    ...(otherLetters ? [] : ["The request uses only Latin letters (a to z), so use only Latin letters, also for Hindi or another language that has its own."]),
+  ];
+};
+
+/** The start of the answer when there is a request: a model that has named the language keeps to it. */
+export const languageShape = (request: string | null | undefined): string => (request ? '"language":"",' : "");
 
 export const JSON_ONLY = "Reply with ONLY valid JSON in exactly the shape described. No commentary and no code fences.";

@@ -66,6 +66,11 @@ export const uploadPostFile = (file: File, brandId: string) =>
 /** Upload a file for a task on the team board. Returns where it was stored, which is what gets attached. A video can only be part of a version. */
 export const uploadTicketFile = (file: File, brandId: string) => uploadChecked(file, brandId, file.type.startsWith("video/") ? "ticket-video" : "ticket-file", true);
 
+/** A picture or a PDF to make a post from, on the Create screen. Returns where it was stored. */
+export async function uploadCreateFile(file: File, brandId: string): Promise<string> {
+  return file.type === "application/pdf" ? uploadChecked(file, brandId, "pdf", true) : (await uploadBrandFile("reference-image", file, brandId)).key;
+}
+
 /** Upload a picture for a blog post. Returns the id of the checked upload. */
 export const uploadBlogImage = (file: File, brandId: string) => uploadChecked(file, brandId, "blog-image");
 

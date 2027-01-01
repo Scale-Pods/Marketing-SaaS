@@ -310,6 +310,7 @@ const STARTERS: readonly { path: string; questions: string[] }[] = [
   { path: "/settings/channels", questions: ["How do I connect Instagram?", "Why does a channel need reconnecting?"] },
   { path: "/settings/billing", questions: ["What are credits used for?", "What happens when my trial ends?"] },
   { path: "/settings/team", questions: ["How do I invite someone?", "What can each role do?"] },
+  { path: "/create", questions: ["How do I make my first post?", "What does a post cost?"] },
   { path: "/studio", questions: ["How do I make my first post?", "Why did generating fail?"] },
   { path: "/carousel-studio", questions: ["How do I make a carousel?", "Is rendering free?"] },
   { path: "/video-studio", questions: ["How do I make a video?", "What does a video cost?"] },

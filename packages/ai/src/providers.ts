@@ -1,10 +1,20 @@
-import { ProviderFailure, type Embedder, type TextProvider, type TextRequest, type TextResponse } from "./ports";
+import { ProviderFailure, type Embedder, type TextFile, type TextProvider, type TextRequest, type TextResponse } from "./ports";
 import type { ChatProvider, ChatRequest } from "./support";
 
 function failure(provider: string, status: number, body: string): ProviderFailure {
   // Short, with anything that looks like a key removed: this text goes into the worker log.
   const snippet = body.replace(/(sk-|AIza)[A-Za-z0-9_*.-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 160);
   return new ProviderFailure(`${provider} returned ${status}: ${snippet}`, status, status === 429 || status >= 500);
+}
+
+/** The words alone, or the files and then the words. */
+function openAiContent(user: string, files: readonly TextFile[] = []): unknown {
+  if (files.length === 0) return user;
+  const parts = files.map((f) => {
+    const data = `data:${f.contentType};base64,${f.base64}`;
+    return f.contentType === "application/pdf" ? { type: "file", file: { filename: f.name, file_data: data } } : { type: "image_url", image_url: { url: data } };
+  });
+  return [...parts, { type: "text", text: user }];
 }
 
 export function openAiTextProvider(apiKey: string, fetchImpl: typeof fetch = fetch): TextProvider {
@@ -19,7 +29,7 @@ export function openAiTextProvider(apiKey: string, fetchImpl: typeof fetch = fet
             model: req.model,
             messages: [
               { role: "system", content: req.system },
-              { role: "user", content: req.user },
+              { role: "user", content: openAiContent(req.user, req.files) },
             ],
             max_completion_tokens: req.maxOutputTokens,
             // GPT-6 reasons by default, and hidden reasoning is billed and counts against the limit above.
@@ -54,7 +64,7 @@ export function googleTextProvider(apiKey: string, fetchImpl: typeof fetch = fet
           headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: req.system }] },
-            contents: [{ role: "user", parts: [{ text: req.user }] }],
+            contents: [{ role: "user", parts: [...(req.files ?? []).map((f) => ({ inlineData: { mimeType: f.contentType, data: f.base64 } })), { text: req.user }] }],
             generationConfig: {
               maxOutputTokens: req.maxOutputTokens,
               ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),

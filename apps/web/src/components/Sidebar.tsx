@@ -10,6 +10,7 @@ import {
   TrendingUp,
   BellRing,
   Target,
+  PenLine,
   Wand2,
   Clapperboard,
   Gauge,
@@ -77,6 +78,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
     header: "Plan & create",
     items: [
       { key: "strategy", label: "Strategy", href: "/strategy", icon: Target },
+      { key: "create", label: "Create", href: "/create", icon: PenLine },
       { key: "studio", label: "AI Studio", href: "/studio", icon: Wand2 },
       { key: "carousel_studio", label: "Carousel Studio", href: "/carousel-studio", icon: Clapperboard },
       { key: "video_studio", label: "Video Studio", href: "/video-studio", icon: Film },

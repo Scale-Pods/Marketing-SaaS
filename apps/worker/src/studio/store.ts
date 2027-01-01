@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BrandContext, OwnLook, PlatformVersion } from "@growth-os/shared";
 import type { StudioCopy, StudioJob, StudioOutput, StudioSlide } from "@growth-os/db";
+import { createRequest, type CreateRequest } from "../create/request";
 import { supabaseResearchStore } from "../research/store";
 
 export interface StudioLook {
@@ -21,6 +22,8 @@ export interface StudioStore {
   workspaceLook(orgId: string, key: string): Promise<StudioLook | null>;
   /** Text describing where the idea came from (trend signal or strategy calendar item). */
   sourceText(s: StudioJob): Promise<string | null>;
+  /** What was asked for on the Create screen, when it came from there. */
+  request(s: StudioJob): Promise<CreateRequest | null>;
   saveBrief(id: string, orgId: string, b: { copy: StudioCopy; subject: string; poster_line: string; image_prompt: string; slides: StudioSlide[]; versions: PlatformVersion[]; look: OwnLook }): Promise<void>;
   saveProgress(id: string, orgId: string, patch: { outputs?: StudioOutput[]; slides?: StudioSlide[] }): Promise<void>;
   finish(id: string, orgId: string, patch: { status: "done" | "failed"; outputs?: StudioOutput[]; slides?: StudioSlide[]; error_message?: string | null; add_credits: number }): Promise<void>;
@@ -111,6 +114,7 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
       return data ? { id: data.style_key, label: data.label, direction: data.direction, avoid: data.avoid, renders_text: data.renders_text, brand_colours: data.brand_colours } : null;
     },
     sourceText: (s) => describeSource(db, s.org_id, s.brand_id, { ...s.source_ref, plan_post_id: s.plan_post_id }),
+    request: (s) => createRequest(db, s.org_id, "studio_job_id", s.id),
     async saveBrief(id, orgId, b) {
       const { error } = await db
         .from("studio_jobs")

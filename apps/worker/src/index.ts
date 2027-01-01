@@ -59,7 +59,9 @@ import { emailSenderFromEnv } from "./notify/email";
 import { supabaseEmailStore, sweepEmails } from "./notify/send";
 import { join } from "node:path";
 import { BrowserPool } from "./render/browser";
-import { POST_STEPS, REPEAT_STEPS, planRunner } from "./plan-run";
+import { CREATE_STEPS, POST_STEPS, REPEAT_STEPS, planRunner } from "./plan-run";
+import { createIdeasHandler } from "./create/handler";
+import { supabaseCreateStore } from "./create/store";
 import { carouselRenderer } from "./render/carousel";
 import { supabaseCarouselStore } from "./render/store";
 import { carouselOutlineHandler, carouselRenderHandler } from "./render/handlers";
@@ -155,8 +157,8 @@ async function main() {
   const videoDeps = buildVideoDeps(db, process.env, mediaTools);
   const media = { store: videos, objects, pool: browsers, tools: mediaTools, fontsDir, video: videoDeps, log };
   // Making a plan's posts by itself: after each finished step, and once a minute, the database says what comes next.
-  // The next plan of a brand that repeats, and a plan made from nothing in one go, work the same way.
-  const planSteps = (steps: ReadonlySet<string>, fn: "plan_run_next" | "plan_repeat_next" | "plan_build_next") =>
+  // The next plan of a brand that repeats, a plan made from nothing in one go, and a post from the Create screen work the same way.
+  const planSteps = (steps: ReadonlySet<string>, fn: "plan_run_next" | "plan_repeat_next" | "plan_build_next" | "create_next") =>
     planRunner({
       steps,
       next: async (a) => {
@@ -169,7 +171,7 @@ async function main() {
       },
       log,
     });
-  const plans = [planSteps(POST_STEPS, "plan_run_next"), planSteps(REPEAT_STEPS, "plan_repeat_next"), planSteps(REPEAT_STEPS, "plan_build_next")];
+  const plans = [planSteps(POST_STEPS, "plan_run_next"), planSteps(REPEAT_STEPS, "plan_repeat_next"), planSteps(REPEAT_STEPS, "plan_build_next"), planSteps(CREATE_STEPS, "create_next")];
   const studioChain = supabaseStudioChain(db, async (queue, jobId) => {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");
@@ -204,6 +206,7 @@ async function main() {
       "content.revise": contentReviseHandler({ store: supabaseReviseStore(db), gateway, model, log }),
       "blog.draft": blogDraftHandler({ store: supabaseBlogStore(db), gateway, model, log }),
       "brand.website": websiteProfileHandler({ brandName: brandNameFrom(db), gateway, model, fetchPage: (u) => fetchPage(u), log }),
+      "create.ideas": createIdeasHandler({ store: supabaseCreateStore(db), objects, gateway, model, log }),
       "analytics.insights": analyticsInsightsHandler({ store: supabaseInsightsStore(db), gateway, model, log }),
     }),
     [QUEUE_NAMES.RENDER_CAROUSEL]: byKind({

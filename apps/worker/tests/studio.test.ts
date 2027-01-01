@@ -39,6 +39,7 @@ function studioRow(over: Partial<StudioJob> = {}): StudioJob {
     variant_count: 2,
     slide_count: null,
     reference_media_path: null,
+    reference_use: "look",
     copy: {},
     versions: [],
     look: {},
@@ -85,6 +86,10 @@ class MemStore implements StudioStore {
   }
   async sourceText() {
     return null;
+  }
+  asked: Awaited<ReturnType<StudioStore["request"]>> = null;
+  async request() {
+    return this.asked;
   }
   async saveBrief(id: string, _o: string, b: Parameters<StudioStore["saveBrief"]>[2]) {
     Object.assign(this.rows.get(id)!, { status: "draft_ready", ...b });
@@ -238,6 +243,17 @@ async function main() {
     await assert.rejects(studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({})));
     assert.equal(store.row().status, "failed", "a missing version is not passed over in silence");
     assert.ok(g.log.includes("release"));
+  }
+
+  // ---- from the Create screen: what was asked goes along, its numbers count, and the attached thing is shown ----
+  {
+    const store = new MemStore(studioRow({ reference_media_path: `org/${ORG}/thing.jpg`, reference_use: "show" }));
+    store.asked = { text: "They asked for: 20% off on Sunday", given: "20% off on Sunday" };
+    const g = textGateway(() => ({ hook: "20% off on Sunday. 90% love it.", body: "Body", hashtags: [], cta: "", subject: SUBJECT, poster_line: "", slides: [] }));
+    await studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
+    assert.equal(store.row().copy.hook, "20% off on Sunday.", "their own number stays, an invented one goes");
+    assert.match(store.row().image_prompt!, /Show the item from the attached picture as it is/);
+    assert.doesNotMatch(store.row().image_prompt!, /example of the look only/);
   }
 
   // ---- a look in their own words -----------------------------------------------------------------------------

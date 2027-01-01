@@ -114,7 +114,7 @@ export function validateSearchTopics(value: unknown): string[] {
   const out: string[] = [];
   for (const raw of r.data.topics) {
     const topic = raw
-      .replace(/[^\p{L}\p{N}\s\-'.]/gu, " ")
+      .replace(/[^\p{L}\p{M}\p{N}\s\-'.]/gu, " ")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 60)

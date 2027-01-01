@@ -1,4 +1,4 @@
-import { PLATFORM_LIMITS, YOUTUBE_TITLE_MAX, type BrandContext } from "@growth-os/shared";
+import { PLATFORM_LIMITS, YOUTUBE_TITLE_MAX, cleanHashtag, type BrandContext } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
 
@@ -61,8 +61,8 @@ export function validateRevision(value: unknown): Revision {
   const hashtags = Array.isArray(v.hashtags)
     ? v.hashtags
         .filter((h): h is string => typeof h === "string")
-        .map((h) => "#" + h.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, ""))
-        .filter((h) => h.length > 1)
+        .map(cleanHashtag)
+        .filter(Boolean)
         .slice(0, HASHTAG_LIMIT)
     : [];
   return { title: str(v.title, 300), body, hashtags, cta: str(v.cta, 300) };

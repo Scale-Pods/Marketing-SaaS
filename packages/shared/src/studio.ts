@@ -293,14 +293,15 @@ export function buildImagePrompt(a: {
   style: StudioStyle;
   colors: PaletteColors;
   posterLine?: string | null;
-  /** An example picture goes along with the prompt. */
-  reference?: boolean;
+  /** A picture goes along with the prompt: an example of the look, or the thing to show. */
+  reference?: "look" | "show" | null;
   /** The picture is also cut to another shape. */
   willBeCut?: boolean;
 }): string {
   const subject = [
     a.subject.replace(/\s+/g, " ").trim(),
-    a.reference && "The attached picture is an example of the look only: never copy its subject, people, words or logos.",
+    a.reference === "show" && "Show the item from the attached picture as it is: the same shape, colours, material and details. Everything around it is new.",
+    a.reference === "look" && "The attached picture is an example of the look only: never copy its subject, people, words or logos.",
     a.willBeCut && "Keep everything that matters near the middle, with calm space along every edge.",
   ]
     .filter(Boolean)
@@ -313,5 +314,7 @@ export function buildImagePrompt(a: {
       : "Use no words at all; let shapes carry the idea.";
     return [subject, a.style.direction, words, palette, `Avoid: ${a.style.avoid}.`].filter(Boolean).join(" ");
   }
-  return [subject, a.style.direction, palette, `Avoid: ${a.style.avoid}, any lettering or words, logos, watermarks.`].filter(Boolean).join(" ");
+  // what is printed on the item itself belongs to it
+  const added = a.reference === "show" ? "added " : "";
+  return [subject, a.style.direction, palette, `Avoid: ${a.style.avoid}, any ${added}lettering or words, ${added}logos, watermarks.`].filter(Boolean).join(" ");
 }

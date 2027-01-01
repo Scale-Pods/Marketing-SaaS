@@ -1,4 +1,4 @@
-import { MAX_HASHTAGS, PLATFORM_LIMITS, YOUTUBE_TITLE_MAX, type PostWords, type StudioPlatformId } from "@growth-os/shared";
+import { MAX_HASHTAGS, PLATFORM_LIMITS, YOUTUBE_TITLE_MAX, cleanHashtag, type PostWords, type StudioPlatformId } from "@growth-os/shared";
 
 /** "full": opening line, text, hashtags and call to action (pictures). "text": text and hashtags (carousels, videos). */
 type Parts = "full" | "text";
@@ -39,8 +39,8 @@ export function readHashtags(v: unknown, max: number): string[] {
   if (!Array.isArray(v)) return [];
   return v
     .filter((h): h is string => typeof h === "string")
-    .map((h) => "#" + h.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, ""))
-    .filter((h) => h.length > 1)
+    .map(cleanHashtag)
+    .filter(Boolean)
     .slice(0, max);
 }
 

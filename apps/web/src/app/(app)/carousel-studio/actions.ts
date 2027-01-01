@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, CAROUSEL_EXPORTS, CAROUSEL_RATIOS, CAROUSEL_SLIDE_LIMITS, ESTIMATED_CREDITS, STUDIO_PLATFORMS, carouselOutlineSchema, outlineProblem } from "@growth-os/shared";
+import { AppError, CAROUSEL_EXPORTS, CAROUSEL_RATIOS, CAROUSEL_SLIDE_LIMITS, ESTIMATED_CREDITS, HASHTAG, STUDIO_PLATFORMS, carouselOutlineSchema, outlineProblem } from "@growth-os/shared";
 import type { CarouselJob, Json } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
 import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
@@ -101,7 +101,7 @@ export const updateCarouselOutlineAction = withOrgAction(
         carouselJobId: uuid,
         outline: z.array(z.unknown()).max(CAROUSEL_SLIDE_LIMITS.max).optional(),
         copy: z
-          .object({ body: z.string().max(2200).optional(), hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]{1,60}$/u, "Hashtags start with # and have no spaces")).max(30).optional() })
+          .object({ body: z.string().max(2200).optional(), hashtags: z.array(z.string().regex(HASHTAG, "Hashtags start with # and have no spaces")).max(30).optional() })
           .strict()
           .optional(),
         aspectRatio: z.enum(CAROUSEL_RATIOS).optional(),

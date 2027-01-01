@@ -92,13 +92,13 @@ export function ContentLibrary({ items, signedUrls, approvalRequired }: ContentL
         <EmptyState
           icon={<Factory className="h-5 w-5" />}
           title="Nothing here yet."
-          hint="Make a post in AI Studio or make this week's posts below."
+          hint="Make a post or make this week's posts below."
           action={
             <Link
-              href="/studio"
+              href="/create"
               className="inline-flex min-h-[40px] items-center rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-ctaText hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              Open AI Studio
+              Create a post
             </Link>
           }
         />

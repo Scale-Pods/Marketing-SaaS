@@ -13,19 +13,25 @@ const CLAIM_PATTERNS: RegExp[] = [
   /\b\d[\d,.]*\s?(?:million|billion|thousand)\b/gi,
 ];
 
+/** Is this number in an approved fact, or in what the person wrote for this post? "20%" is not found in "120%". */
+export function isApprovedNumber(token: string, ctx: BrandContext): boolean {
+  const n = norm(token).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!n) return false;
+  const whole = new RegExp(`(?<![\\d.])${n}(?!\\d)`);
+  return [...ctx.facts.map((f) => f.statement), ctx.given ?? ""].some((t) => whole.test(norm(t)));
+}
+
 /**
  * Statistics in a model answer that are NOT in the brand's approved facts. Only enforced while
  * "Only cite approved facts" is on. A brand with no approved facts may state no statistics at all.
  */
 export function findUnapprovedStatistics(text: string, ctx: BrandContext): string[] {
   if (!ctx.onlyCiteApprovedFacts) return [];
-  const facts = ctx.facts.map((f) => norm(f.statement));
   const found = new Set<string>();
   for (const re of CLAIM_PATTERNS) {
     for (const m of text.matchAll(re)) {
       const token = m[0].trim();
-      const n = norm(token);
-      if (!facts.some((f) => f.includes(n))) found.add(token);
+      if (!isApprovedNumber(token, ctx)) found.add(token);
     }
   }
   return [...found];

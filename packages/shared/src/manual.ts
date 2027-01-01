@@ -5,6 +5,8 @@
 export interface ScreenAccess {
   /** The access switch on Team & access that controls the screen. */
   feature?: string;
+  /** Screens that serve several features: one of them is enough. */
+  anyOf?: readonly string[];
   /** Only the owner and admins. */
   managerOnly?: boolean;
 }
@@ -17,6 +19,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   trends: { feature: "trends" },
   trend_alerts: { feature: "trend_alerts" },
   strategy: { feature: "strategy" },
+  create: { anyOf: ["studio", "carousel_studio"] },
   studio: { feature: "studio" },
   carousel_studio: { feature: "carousel_studio" },
   video_studio: { feature: "video_studio" },
@@ -46,7 +49,8 @@ export type ScreenFeatures = readonly { feature: string; level: string }[];
 export function canOpenScreen(screen: string, role: string, features: ScreenFeatures): boolean {
   const access = SCREEN_ACCESS[screen] ?? {};
   if (access.managerOnly) return role === "owner" || role === "admin";
-  return !access.feature || features.find((f) => f.feature === access.feature)?.level !== "none";
+  const wanted = access.anyOf ?? (access.feature ? [access.feature] : []);
+  return wanted.length === 0 || wanted.some((w) => features.find((f) => f.feature === w)?.level !== "none");
 }
 
 export interface ManualEntry {
@@ -130,7 +134,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Scans run only when you start them.",
           "Look at the “Latest scan” or a longer period. Each card links to its source so you can check it.",
           "Tick the trends worth using, or press “Pick the strongest”, then “Generate Strategy”.",
-          "Or press “Create Post” on a single trend to build one post in AI Studio.",
+          "Or press “Create Post” on a single trend: Create opens with it filled in, and you get three ideas for a post about it.",
         ],
         tip: "The search topics come from your Intelligence report, so make that first.",
       },
@@ -167,16 +171,32 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Press “Approve” on the strategy you want to work from.",
           "“Make the posts” makes every post nobody has started, with one click: pictures, carousels and short videos of moving slides. You see the price first and can pick the look of the pictures. Posts more than a week away are made one week before they go out. “Stop” ends it after the step that is running, “Carry on” picks it up again. It also stops by itself, and tells you, when credits run out.",
           "If a post could not be made, its card says why and “Try again” tries only those. Everything that is made waits in Creative Review: nothing is published until someone approves it.",
-          "To make one yourself, click it: it opens, filled in, in the studio that makes it. AI film clips are only made there. Each one shows where it stands: to make, in review, approved, scheduled or published. “Back to the plan” brings you back.",
+          "To make one yourself, click it: it opens in Create, filled in, and you get three ideas for it. Videos open in Video Studio, the only place AI film clips are made. Each one shows where it stands: to make, in review, approved, scheduled or published. “Back to the plan” brings you back.",
           "“Next plans by themselves” makes the plan for the next week or month three days before it starts, if you want with fresh trends. An owner or admin turns it on and sets a monthly credit limit it cannot pass. You still approve each plan, and it stops by itself when nobody does.",
         ],
         tip: "Every strategy is kept. A new one never replaces the approved one until you approve it.",
       },
       {
+        id: "create",
+        label: "Create",
+        href: "/create",
+        what: "The quickest way to a post: say what you want, pick one of three ideas, get a finished post for every platform.",
+        steps: [
+          "Write one sentence about what you want to post, or attach a “Picture or PDF”. Under “Or start from” are the next post in your plan, this week's strongest trend and your post that did best, already filled in.",
+          "Tick every platform the post is for. Your brand's look is used; press “Look” to describe another, show an example picture or pick a ready one.",
+          "Press “Show me three ideas”. Each one is a picture or a set of slides, with its words, its look and its price. No picture is paid for yet.",
+          "If something important is missing you are asked one question. You can answer it, say what to change and press “New ideas”, or simply pick one.",
+          "Press “Make this one”. You get the finished post, with its own text and its own cut of the picture for each platform. “More settings” has the shape, the picture model and how many pictures to choose from.",
+          "“Save” keeps it and “Send to Review” asks for approval, as everywhere else. “The other ideas” stay under it, so you can make those too.",
+          "Everything you asked for is kept under “Recent”. If a step fails, the reason is shown and “Try again” carries on from that step.",
+        ],
+        tip: "Use the studios below when you want to edit the picture instructions or each slide yourself.",
+      },
+      {
         id: "studio",
         label: "AI Studio",
         href: "/studio",
-        what: "One idea at a time, picture and words together, for as many platforms as you tick.",
+        what: "Pictures in detail: one idea at a time, with the picture instructions to edit, for as many platforms as you tick.",
         steps: [
           "Press “New post” and choose what it is about: “A live trend”, “The strategy” or “My own topic”.",
           "Look: describe it in your own words, show an example picture, or leave it empty and we choose. “Examples” has ready looks; “Saved” has the ones you kept.",
@@ -191,7 +211,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         id: "carousel_studio",
         label: "Carousel Studio",
         href: "/carousel-studio",
-        what: "A topic in, a branded carousel out, as images, a PDF or videos.",
+        what: "Carousels in detail: edit every slide, and get images, a PDF or videos.",
         steps: [
           "Choose what it is about, tick every platform it is for, then press “Draft outline”.",
           "Edit the slides: the headlines, the steps, and the text for each platform. “Add step slide” adds one.",
@@ -518,7 +538,7 @@ export const MANUAL_QUICK_START: readonly { id: string; text: string }[] = [
   { id: "intelligence", text: "Generate the report and read what it says about you." },
   { id: "trends", text: "Run a scan to see what is worth talking about." },
   { id: "strategy", text: "Generate a plan, approve it and press “Make the posts”." },
-  { id: "studio", text: "Or make a post of your own and send it to review." },
+  { id: "create", text: "Or say in one sentence what you want to post, and pick one of three ideas." },
   { id: "review", text: "Approve it, or send it back with a note." },
   { id: "channels", text: "Connect the accounts you publish to." },
   { id: "publishing", text: "Post it now, or schedule it." },

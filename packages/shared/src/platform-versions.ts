@@ -74,6 +74,15 @@ function shorten(text: string, max: number): string {
  * Makes words the AI wrote fit a platform's limit: fewer hashtags first, then no call to action, then fewer sentences.
  * Only for the AI's own words: what a person typed is never shortened behind their back.
  */
+/** Letters of any language with their marks (the vowel signs of Hindi, for one), numbers and _. */
+export const HASHTAG = /^#[\p{L}\p{M}\p{N}_]{1,60}$/u;
+
+/** A hashtag made from what someone or the AI wrote, or "" when nothing is left. */
+export function cleanHashtag(raw: string): string {
+  const word = raw.replace(/[^\p{L}\p{M}\p{N}_]/gu, "").slice(0, 60);
+  return word ? `#${word}` : "";
+}
+
 export function fitWords(words: PostWords, platform: StudioPlatformId): PostWords {
   const w: PostWords = { ...words, hashtags: (words.hashtags ?? []).slice(0, MAX_HASHTAGS[platform]) };
   if (platform === "youtube") {

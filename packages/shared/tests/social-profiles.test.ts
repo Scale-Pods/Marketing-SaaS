@@ -44,6 +44,7 @@ console.log("✓ social profile address and estimate tests PASSED");
 // Search words typed by a customer: no search operators, no repeats, short words like "AI" kept.
 assert.equal(cleanSearchTerm('  "AI"  site:evil.com  '), "AI site evil.com");
 assert.equal(cleanSearchTerm("#"), null);
+assert.equal(cleanSearchTerm("दिवाळी बिस्किटे"), "दिवाळी बिस्किटे", "vowel signs stay");
 assert.equal(cleanSearchTerm("a"), null);
 assert.deepEqual(cleanSearchTerms(["AI", "ai", "CRM automation", "x".repeat(80), ""]), ["AI", "CRM automation", "x".repeat(60)]);
 assert.equal(cleanSearchTerms(["a1", "b2", "c3", "d4", "e5", "f6", "g7"]).length, 6);

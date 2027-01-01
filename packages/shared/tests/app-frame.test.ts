@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "./screens";
 
@@ -20,6 +20,20 @@ const listed = /const PROTECTED = new Set\(\[([\s\S]*?)\]\)/.exec(gate)?.[1] ?? 
 for (const page of pages) {
   const first = page.split(/[\\/]/)[0]!;
   assert.ok(listed.includes(`"${first}"`), `/${first} is not in the sign-in list in lib/supabase/middleware.ts`);
+}
+
+// A page runs on the server and can only show what a browser file exports, never call it: that breaks when the page opens,
+// and neither the type check nor the build notices.
+for (const page of pages) {
+  const code = readFileSync(join(appDir, "(app)", page), "utf8");
+  if (code.startsWith('"use client"')) continue;
+  for (const [, names, from] of code.matchAll(/import \{([^}]+)\} from "@\/(components\/[^"]+)"/g)) {
+    const file = [".tsx", ".ts"].map((ext) => join(appDir, "..", from + ext)).find((f) => existsSync(f));
+    if (!file || !/^"use client"/.test(readFileSync(file, "utf8"))) continue;
+    for (const name of names!.split(",").map((n) => n.trim())) {
+      assert.ok(!name || name.startsWith("type ") || /^[A-Z]/.test(name), `${page} calls ${name} from ${from}, which only runs in the browser`);
+    }
+  }
 }
 
 console.log("app frame rules OK");

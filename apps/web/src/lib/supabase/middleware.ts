@@ -4,7 +4,7 @@ import type { Database } from "@growth-os/db";
 
 const PROTECTED = new Set([
   "ask", "dashboard", "files", "onboarding", "settings", "invite", "review", "notifications", "security", "analytics", "automations", "blog", "board", "calendar",
-  "carousel-studio", "client", "clients", "content", "intelligence", "leads", "manual", "projects", "publishing", "strategy", "studio", "task-rules", "trend-alerts", "trends", "video-studio", "workload", "workspace-unavailable",
+  "carousel-studio", "client", "clients", "content", "create", "intelligence", "leads", "manual", "projects", "publishing", "strategy", "studio", "task-rules", "trend-alerts", "trends", "video-studio", "workload", "workspace-unavailable",
 ]);
 
 export async function updateSession(request: NextRequest) {

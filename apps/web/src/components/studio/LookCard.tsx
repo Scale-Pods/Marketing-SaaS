@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Image as ImageIcon, Trash2, Upload, X } from "lucide-react";
 import { clsx } from "clsx";
-import { LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_STYLES, type StudioRatio } from "@growth-os/shared";
+import { BRAND_LOOK_ID, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_STYLES, type StudioRatio } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
@@ -28,7 +28,7 @@ export interface LookChoice {
   reference: { key: string; preview: string } | null;
 }
 
-type Tab = "describe" | "examples" | "saved";
+type Tab = "brand" | "describe" | "examples" | "saved";
 
 interface LookCardProps {
   value: LookChoice;
@@ -42,12 +42,16 @@ interface LookCardProps {
   takesPicture: boolean;
   onBusy: (busy: boolean) => void;
   onDeleted: () => void;
+  /** Offer the brand's own look first. */
+  brandLook?: boolean;
+  /** Why no example picture can be added, when it is not the model. */
+  noPicture?: string;
 }
 
 /** How the picture should look: in your own words, from a picture you show, from the gallery, or a look you kept. */
-export function LookCard({ value, onChange, onShape, brandId, saved, canDelete, takesPicture, onBusy, onDeleted }: LookCardProps) {
+export function LookCard({ value, onChange, onShape, brandId, saved, canDelete, takesPicture, onBusy, onDeleted, brandLook, noPicture }: LookCardProps) {
   const { notify } = useToast();
-  const [tab, setTab] = useState<Tab>("describe");
+  const [tab, setTab] = useState<Tab>(value.styleId === BRAND_LOOK_ID ? "brand" : "describe");
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<SavedLook | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -55,6 +59,7 @@ export function LookCard({ value, onChange, onShape, brandId, saved, canDelete, 
   // The gallery and the saved looks start with nothing picked, so looking around changes nothing.
   const open = (next: Tab) => {
     setTab(next);
+    if (next === "brand") onChange({ ...value, styleId: BRAND_LOOK_ID, reference: null });
     if (next === "describe") onChange({ ...value, styleId: OWN_LOOK_ID });
   };
 
@@ -96,6 +101,11 @@ export function LookCard({ value, onChange, onShape, brandId, saved, canDelete, 
         {picked && <span className="text-xs text-muted-foreground">Picked: {picked}</span>}
       </div>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Look">
+        {brandLook && (
+          <Chip role="tab" active={tab === "brand"} onClick={() => open("brand")}>
+            Your brand
+          </Chip>
+        )}
         <Chip role="tab" active={tab === "describe"} onClick={() => open("describe")}>
           Describe it
         </Chip>
@@ -108,6 +118,8 @@ export function LookCard({ value, onChange, onShape, brandId, saved, canDelete, 
           </Chip>
         )}
       </div>
+
+      {tab === "brand" && <p className="text-xs text-muted-foreground">Your colours, your notes on pictures and the looks you approved before. Each idea says how its picture would look.</p>}
 
       {tab === "describe" && (
         <div className="space-y-3">
@@ -138,7 +150,7 @@ export function LookCard({ value, onChange, onShape, brandId, saved, canDelete, 
               <span className="text-xs text-muted-foreground">We copy its look, not what is in it.</span>
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">The model you picked cannot look at an example picture.</p>
+            <p className="text-xs text-muted-foreground">{noPicture ?? "The model you picked cannot look at an example picture."}</p>
           )}
         </div>
       )}

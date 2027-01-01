@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BrandContext, PlatformVersion, StudioPlatformId } from "@growth-os/shared";
 import type { StudioJob } from "@growth-os/db";
+import { createRequest, type CreateRequest } from "../create/request";
 import { supabaseStudioStore } from "../studio/store";
 
 export interface CarouselRow {
@@ -34,6 +35,8 @@ export interface CarouselStore {
   get(id: string, orgId: string): Promise<CarouselRow | null>;
   loadBrandContext(orgId: string, brandId: string): Promise<BrandContext>;
   sourceText(c: CarouselRow): Promise<string | null>;
+  /** What was asked for on the Create screen, when it came from there. */
+  request(c: CarouselRow): Promise<CreateRequest | null>;
   logoKey(orgId: string, brandId: string): Promise<string | null>;
   saveOutline(id: string, orgId: string, outline: unknown[], copy: { body?: string; hashtags?: string[] }, versions: PlatformVersion[]): Promise<void>;
   progress(id: string, orgId: string, p: { done: number; total: number; stage: string }): Promise<void>;
@@ -63,6 +66,7 @@ export function supabaseCarouselStore(db: SupabaseClient): CarouselStore {
     loadBrandContext: (o, b) => studio.loadBrandContext(o, b),
     // The studio's lookup only reads org_id, brand_id, source_ref and plan_post_id, which a carousel row has too.
     sourceText: (c) => studio.sourceText(c as unknown as StudioJob),
+    request: (c) => createRequest(db, c.org_id, "carousel_job_id", c.id),
     logoKey: (o, b) => studio.logoKey(o, b),
     async saveOutline(id, orgId, outline, copy, versions) {
       const { error } = await db.from("carousel_jobs").update({ status: "draft_ready", outline, copy, versions, error_message: null }).eq("id", id).eq("org_id", orgId).eq("status", "drafting");

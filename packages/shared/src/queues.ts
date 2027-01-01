@@ -63,6 +63,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "blog.draft": QUEUE_NAMES.AI_TEXT,
   "analytics.insights": QUEUE_NAMES.AI_TEXT,
   "brand.website": QUEUE_NAMES.AI_TEXT,
+  "create.ideas": QUEUE_NAMES.AI_TEXT,
   // Shares the queue for uploads: neither uses AI, and a queue of its own would cost database traffic all day.
   "blog.publish": QUEUE_NAMES.MEDIA_NORMALIZE,
   "comments.read": QUEUE_NAMES.MEDIA_NORMALIZE,
@@ -73,7 +74,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
 export const SPENDING_JOB_KINDS: ReadonlySet<string> = new Set([
   "ai.text", "ai.image", "ai.video", "intelligence.generate", "strategy.generate", "strategy.regenerate_section",
   "trends.scan", "alerts.run", "studio.brief", "studio.generate", "carousel.outline", "video.storyboard",
-  "video.generate", "content.revise", "blog.draft", "analytics.insights", "brand.website",
+  "video.generate", "content.revise", "blog.draft", "analytics.insights", "brand.website", "create.ideas",
 ]);
 
 /** Retry policy: provider errors retry with back-off; validation and credit failures never retry. */
@@ -109,6 +110,7 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "blog.draft": 40,
   "analytics.insights": 20,
   "brand.website": 15,
+  "create.ideas": 15,
   "blog.publish": 20,
   "comments.read": 20,
 };

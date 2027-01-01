@@ -24,18 +24,20 @@ interface PlatformTicksProps {
   /** The platform of the planned post being made: always allowed. */
   planned?: StudioPlatformId;
   disabled?: boolean;
+  /** Offer only these. */
+  only?: readonly StudioPlatformId[];
 }
 
 /** One idea, several platforms: tick each one the post is for. One that cannot take this kind of post says why. */
-export function PlatformTicks({ value, onChange, kind, count = 1, planned, disabled }: PlatformTicksProps) {
+export function PlatformTicks({ value, onChange, kind, count = 1, planned, disabled, only = STUDIO_PLATFORMS }: PlatformTicksProps) {
   const why = (p: StudioPlatformId) => (p === planned ? null : platformBlock(p, kind, count));
-  const notes = STUDIO_PLATFORMS.map(why).filter((x): x is string => Boolean(x));
+  const notes = only.map(why).filter((x): x is string => Boolean(x));
   const wrong = value.some(why);
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Platforms">
-        {STUDIO_PLATFORMS.map((p) => {
+        {only.map((p) => {
           const on = value.includes(p);
           return (
             <button

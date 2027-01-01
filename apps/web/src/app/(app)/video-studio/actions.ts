@@ -8,6 +8,7 @@ import {
   DEFAULT_RESOLUTION,
   ESTIMATED_CREDITS,
   FEATURE_LEVELS,
+  HASHTAG,
   MAX_SHOTS,
   ON_SCREEN_TEXT_MAX,
   SHOT_SECONDS,
@@ -159,7 +160,7 @@ export const updateVideoStoryboardAction = withOrgAction(
           .optional(),
         // The shots to keep, by number, first to last.
         order: z.array(z.number().int().min(0).max(MAX_SHOTS - 1)).min(1).max(MAX_SHOTS).optional(),
-        copy: z.object({ title: z.string().max(80).optional(), body: z.string().max(2200).optional(), hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]{1,60}$/u, "Hashtags start with # and have no spaces")).max(10).optional() }).strict().optional(),
+        copy: z.object({ title: z.string().max(80).optional(), body: z.string().max(2200).optional(), hashtags: z.array(z.string().regex(HASHTAG, "Hashtags start with # and have no spaces")).max(10).optional() }).strict().optional(),
         voiceover: z.boolean().optional(),
         voiceId: voiceId.optional(),
         voiceScript: z.string().max(1500).optional(),

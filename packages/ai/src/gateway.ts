@@ -1,9 +1,10 @@
-import { AppError, COST_CAPS, type AskTokens } from "@growth-os/shared";
+import { AppError, COST_CAPS, fileTokens, type AskTokens } from "@growth-os/shared";
 import { estimateTokens, textPrice, usdToCredits, type CostSource } from "./costs";
 import {
   ProviderFailure,
   type CreditLedger,
   type Moderator,
+  type TextFile,
   type TextProvider,
   type UsageRecorder,
 } from "./ports";
@@ -26,6 +27,8 @@ export interface TextArgs {
   model: string;
   system: string;
   user: string;
+  /** Pictures and PDFs the model looks at. `pages`: of a PDF, when they could be counted. */
+  files?: readonly (TextFile & { pages?: number | null })[];
   maxOutputTokens: number;
   temperature?: number;
 }
@@ -97,7 +100,8 @@ async function billed<T extends { text: string }>(
 ): Promise<T & { credits: number; costUsd: number }> {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const price = await textPrice(d.costs, a.model);
-  const inEstimate = estimateTokens(a.system + a.user) + 200;
+  const files = a.files ?? [];
+  const inEstimate = estimateTokens(a.system + a.user) + 200 + fileTokens(files.map((f) => ({ contentType: f.contentType, size: f.base64.length * 0.75, pages: f.pages })));
   const estimateUsd = price({ input: inEstimate * maxCalls, cached: 0, write: 0, output: a.maxOutputTokens * maxCalls });
   if (estimateUsd > COST_CAPS.JOB_USD_DEFAULT) {
     throw new AppError("VALIDATION_ERROR", "This request is too large. Please shorten the input or ask for a shorter answer.", 400);
@@ -125,6 +129,7 @@ async function billed<T extends { text: string }>(
           model: a.model,
           system,
           user: req.user,
+          ...(files.length ? { files } : {}),
           maxOutputTokens: a.maxOutputTokens,
           temperature: req.temperature ?? a.temperature,
           jsonMode: req.jsonMode,

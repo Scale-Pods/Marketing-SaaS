@@ -69,6 +69,7 @@ assert.equal(step({ ...planned, toDecide: 1 }, "reviewer", less("review", "full"
 assert.equal(step({ ...planned, ready: 1 }, "editor", editor)?.step, "create", "only owners and admins connect channels");
 assert.equal(step({ ...planned, ready: 1, channels: 1 }, "editor", less("publishing", "view"))?.step, "create");
 assert.equal(step(planned, "editor", less("studio", "none")), null);
+assert.equal(step(planned, "editor", [...less("studio", "none"), { feature: "carousel_studio", level: "edit" }])?.step, "create", "one of the two studios is enough");
 assert.equal(step({}, "editor", []), null, "an unknown level is not permission to change things");
 
 // ---- the bar shows the steps a person can open, and ticks only what is there ----
@@ -76,6 +77,7 @@ assert.deepEqual(journeySteps(null, "owner", []).map((s) => s.id), ["business", 
 assert.ok(journeySteps(null, "owner", []).every((s) => !s.done && hasScreen(s.href)));
 assert.deepEqual(journeySteps(planned, "owner", []).filter((s) => s.done).map((s) => s.id), ["business", "intelligence", "trends", "strategy"]);
 assert.ok(!journeySteps(null, "editor", [{ feature: "review", level: "none" }]).some((s) => s.id === "review"));
-assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }]).find((s) => s.id === "create")?.href, "/carousel-studio");
+assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }]).find((s) => s.id === "create")?.href, "/create");
+assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "none" }]).find((s) => s.id === "create")?.href, "/video-studio");
 
 console.log("journey rules OK");

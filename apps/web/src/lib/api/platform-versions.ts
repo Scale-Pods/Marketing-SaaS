@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { AppError, STUDIO_PLATFORMS, editVersions, otherPlatforms, platformBlock, versionShape, type PlatformVersion, type PostKind, type StudioPlatformId, type StudioRatio } from "@growth-os/shared";
+import { AppError, HASHTAG, STUDIO_PLATFORMS, editVersions, otherPlatforms, platformBlock, versionShape, type PlatformVersion, type PostKind, type StudioPlatformId, type StudioRatio } from "@growth-os/shared";
 import type { Json } from "@growth-os/db";
 import type { OrgContext } from "@/lib/api/with-org";
 
@@ -8,7 +8,7 @@ import type { OrgContext } from "@/lib/api/with-org";
 
 export const alsoInput = z.array(z.enum(STUDIO_PLATFORMS)).max(STUDIO_PLATFORMS.length).default([]);
 
-const hashtags = z.array(z.string().regex(/^#[\p{L}\p{N}_]{1,60}$/u, "Hashtags start with # and have no spaces")).max(30);
+const hashtags = z.array(z.string().regex(HASHTAG, "Hashtags start with # and have no spaces")).max(30);
 export const versionEditsInput = z
   .array(z.object({ platform: z.enum(STUDIO_PLATFORMS), hook: z.string().max(300).optional(), body: z.string().max(3000).optional(), cta: z.string().max(300).optional(), hashtags: hashtags.optional() }).strict())
   .max(STUDIO_PLATFORMS.length)

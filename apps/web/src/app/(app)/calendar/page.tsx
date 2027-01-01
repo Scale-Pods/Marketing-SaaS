@@ -53,8 +53,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         subtitle="Every post with a date: scheduled, published or failed. Click a day to see it or add to it, click a post to view or change it."
         actions={
           <>
-            {canDo("studio") && (
-              <Link href="/studio" className="btn-ghost inline-flex min-h-[40px] items-center gap-1.5 !px-3.5 text-xs">
+            {(canDo("studio") || canDo("carousel_studio")) && (
+              <Link href="/create" className="btn-ghost inline-flex min-h-[40px] items-center gap-1.5 !px-3.5 text-xs">
                 <Wand2 className="h-4 w-4" />
                 Create post
               </Link>

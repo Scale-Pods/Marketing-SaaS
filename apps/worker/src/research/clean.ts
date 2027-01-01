@@ -18,6 +18,13 @@ export function stripSentencesWith(text: string, tokens: string[]): string {
     .trim();
 }
 
+/** Take invented figures out of one short line: a headline cannot lose a whole sentence, so only the figure goes. */
+export function stripTokens(text: string, bad: string[]): string {
+  let t = text;
+  for (const b of bad) t = t.split(b).join("");
+  return t.replace(/[ \t]{2,}/g, " ").replace(/ +([.,!?])/g, "$1").trim();
+}
+
 /** Final safety net: if invented statistics survive the retry, cut the sentences that carry them. */
 export function removeUnapprovedStatistics(text: string, ctx: BrandContext): string {
   const bad = findUnapprovedStatistics(text, ctx);

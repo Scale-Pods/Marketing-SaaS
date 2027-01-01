@@ -1,0 +1,135 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import {
+  AppError, BRAND_LOOK_ID, CREATE_LIMITS, CREATE_NEEDS, ESTIMATED_CREDITS, FEATURE_LEVELS, OWN_LOOK_ID,
+  createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
+} from "@growth-os/shared";
+import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
+import type { CreateDraft, Json } from "@growth-os/db";
+import { refuseIfAiPaused } from "@/lib/api/jobs";
+import { askedVersions } from "@/lib/api/platform-versions";
+import { assertBalance, assertImageModel, assertLook, estimateStudioImages } from "@/lib/api/studio-jobs";
+import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
+import { enqueueJob } from "@/lib/server-only/queue";
+import { createAdminClient } from "@/lib/server-only/supabase-admin";
+
+// Access: pictures need Full on AI Studio and slides Full on Carousel Studio, the same as in the studios themselves.
+// One of the two is enough to ask for ideas; what someone may not make is never offered, and refused when picked.
+const CREATE = { feature: ["studio", "carousel_studio"], level: "full" } as const;
+const mine = (ctx: OrgContext) => createFormats((f) => (ctx.levels[f] ?? 0) >= FEATURE_LEVELS.full);
+
+async function loadDraft(ctx: OrgContext, id: string): Promise<CreateDraft> {
+  // RLS: only a draft of the caller's own workspace is visible here.
+  const { data } = await ctx.supabase.from("create_drafts").select("*").eq("id", id).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That was not found. Start again with what you want to post.", 404);
+  return data as CreateDraft;
+}
+
+/** What the database answered, or its reason in words. */
+function started<T>(ctx: OrgContext, res: { data: T[] | null; error: { code?: string; message: string } | null }): T {
+  const row = res.data?.[0];
+  if (!res.error && row) return row;
+  if (res.error?.code === "P0001") throw new AppError("VALIDATION_ERROR", res.error.message, 400);
+  ctx.log.error("could not start on a post", { error: res.error?.message });
+  throw new AppError("INTERNAL_ERROR", "Could not start this. Please try again.", 500);
+}
+
+/** Queue the job. If the queue is unreachable, everything that was started is failed with a reason straight away. */
+async function queue(ctx: OrgContext, kind: string, jobId: string, draftId: string) {
+  try {
+    await enqueueJob(kind, jobId);
+  } catch (e) {
+    ctx.log.error("could not enqueue a create job", { job_id: jobId, kind, error: e instanceof Error ? e.message : String(e) });
+    const message = "The job queue is not reachable right now. Nothing was charged. Please try again in a minute.";
+    const failed = { status: "failed", error_message: message } as const;
+    const admin = createAdminClient();
+    await admin.from("jobs").update({ ...failed, error_code: "QUEUE_UNAVAILABLE", finished_at: new Date().toISOString() }).eq("id", jobId);
+    await Promise.all([
+      admin.from("studio_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
+      admin.from("carousel_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "rendering"]),
+      admin.from("create_drafts").update({ ...failed, job_id: null }).eq("id", draftId).eq("status", "making"),
+      // ideas that were there before stay
+      admin.from("create_drafts").update({ status: "ready", error_message: message }).eq("id", draftId).eq("status", "thinking").neq("ideas", "[]" as never),
+    ]);
+    await admin.from("create_drafts").update(failed).eq("id", draftId).eq("status", "thinking");
+    throw new AppError("INTERNAL_ERROR", message, 503);
+  }
+}
+
+/** Three ideas for one sentence, a picture or a PDF (about 1 credit). Nothing is drawn yet. */
+export const askIdeasAction = withOrgAction({ ...CREATE, input: createAskSchema }, async (ctx, i) => {
+  if (i.styleId !== BRAND_LOOK_ID) await assertLook(ctx, i.styleId);
+  if (i.file && !i.file.path.startsWith(`org/${ctx.orgId}/`)) throw new AppError("VALIDATION_ERROR", "That file was not found in this workspace.", 400);
+  await assertBalance(ctx, ideasCredits());
+  await refuseIfAiPaused(ctx);
+
+  // A picture to copy the look of is the look, so none is described for it.
+  const styleId = i.file?.use === "look" && i.styleId === BRAND_LOOK_ID ? OWN_LOOK_ID : i.styleId;
+  const pdf = i.file?.path.toLowerCase().endsWith(".pdf");
+  const input: Record<string, Json | undefined> = {
+    ask: i.ask || (pdf ? "A post about the attached PDF" : "A post about what is in the attached picture"),
+    platforms: i.platforms,
+    formats: mine(ctx),
+    source_kind: i.source.kind,
+    signal_id: i.source.kind === "trend" ? i.source.id : undefined,
+    plan_post_id: i.source.kind === "strategy" ? i.source.id : undefined,
+    post_id: i.source.kind === "post" ? i.source.id : undefined,
+    style_id: styleId,
+    look_text: styleId === OWN_LOOK_ID ? i.lookText || undefined : undefined,
+    file_path: i.file?.path,
+    file_name: i.file?.name,
+    file_use: i.file?.use,
+  };
+  const r = started(ctx, await createAdminClient().rpc("start_create_ideas", { p_org: ctx.orgId, p_brand: i.brandId, p_user: ctx.user.id, p_input: input as Json }));
+  await queue(ctx, "create.ideas", r.job_id, r.row_id);
+  revalidatePath("/create");
+  return { draftId: r.row_id };
+});
+
+/** New ideas for the same request (about 1 credit): after a change or an answer, or simply once more. */
+export const newIdeasAction = withOrgAction(
+  { ...CREATE, input: z.object({ draftId: z.string().uuid(), note: z.string().trim().max(CREATE_LIMITS.noteChars).default("") }).strict() },
+  async (ctx, i) => {
+    const d = await loadDraft(ctx, i.draftId);
+    await assertBalance(ctx, ideasCredits());
+    await refuseIfAiPaused(ctx);
+    const r = started(ctx, await createAdminClient().rpc("start_create_ideas", { p_org: ctx.orgId, p_brand: d.brand_id, p_user: ctx.user.id, p_input: { draft_id: d.id, note: i.note } }));
+    await queue(ctx, "create.ideas", r.job_id, r.row_id);
+    revalidatePath("/create");
+    return { draftId: r.row_id };
+  },
+);
+
+/** Make one of the ideas: the words for every platform, then the picture or the slides. The price was shown with it. */
+export const makeIdeaAction = withOrgAction({ ...CREATE, input: createPickSchema }, async (ctx, i) => {
+  const d = await loadDraft(ctx, i.draftId);
+  const idea = d.ideas[i.idea];
+  if (!idea) throw new AppError("VALIDATION_ERROR", "Choose one of the ideas.", 400);
+  if (!mine(ctx).includes(idea.format)) throw new AppError("FORBIDDEN", CREATE_NEEDS[idea.format], 403);
+  const [main, ...also] = d.platforms;
+  if (!main) throw new AppError("VALIDATION_ERROR", "Choose at least one platform.", 400);
+
+  let credits: number;
+  let settings: Record<string, Json | undefined>;
+  if (idea.format === "picture") {
+    const look = d.style_id === BRAND_LOOK_ID ? null : await assertLook(ctx, d.style_id);
+    const model = i.model ?? DEFAULT_IMAGE_MODEL;
+    const ratio = i.aspectRatio ?? shapeFor(d.platforms);
+    assertImageModel(model, ratio, d.file_kind === "picture");
+    credits = (ESTIMATED_CREDITS["studio.brief"] ?? 1) + (await estimateStudioImages({ model, aspectRatio: ratio, count: i.variantCount })).credits;
+    settings = { model, aspect_ratio: ratio, variant_count: i.variantCount, also: askedVersions(main, also, { kind: "picture", count: 1, drawn: { ratio, madeOfWords: look?.rendersText ?? false } }) ?? [] };
+  } else {
+    const slides = Math.min(idea.slides ?? 5, mostSlides(d.platforms));
+    credits = ESTIMATED_CREDITS["carousel.outline"] ?? 1;
+    settings = { slide_count: slides, also: askedVersions(main, also, { kind: "slides", count: slides }) ?? [] };
+  }
+  await assertBalance(ctx, credits);
+  await refuseIfAiPaused(ctx);
+  const r = started(ctx, await createAdminClient().rpc("start_create_post", { p_org: ctx.orgId, p_user: ctx.user.id, p_draft: d.id, p_idea: i.idea, p_settings: settings as Json }));
+  // Without a job it waits its turn; the worker starts it.
+  if (r.kind && r.job_id) await queue(ctx, r.kind, r.job_id, r.row_id);
+  revalidatePath("/create");
+  return { draftId: r.row_id };
+});

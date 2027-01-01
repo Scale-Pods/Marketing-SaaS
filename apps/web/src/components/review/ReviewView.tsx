@@ -161,7 +161,7 @@ export function ReviewView({ brands, defaultBrandId, items, signedUrls, me, acce
                 Import
               </Button>
             )}
-            <Link href="/studio" className={link}>
+            <Link href="/create" className={link}>
               <Wand2 className="h-4 w-4" />
               Create post
             </Link>
@@ -256,12 +256,12 @@ export function ReviewView({ brands, defaultBrandId, items, signedUrls, me, acce
           title={ofBrand.length === 0 ? "Nothing to review yet" : "No posts match this view"}
           hint={
             ofBrand.length === 0
-              ? "Make a post in AI Studio, Carousel Studio or Video Studio and save it: it appears here."
+              ? "Make a post and save it: it appears here."
               : "Try another status or clear the filters."
           }
           action={
             ofBrand.length === 0 ? (
-              <Link href="/studio" className="btn-primary inline-flex min-h-[40px] items-center">Open AI Studio</Link>
+              <Link href="/create" className="btn-primary inline-flex min-h-[40px] items-center">Create a post</Link>
             ) : undefined
           }
         />

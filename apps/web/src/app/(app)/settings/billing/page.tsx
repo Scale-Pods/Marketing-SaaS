@@ -22,6 +22,7 @@ const KIND_LABEL: Record<string, string> = {
   "blog.draft": "Blog",
   "analytics.insights": "Analytics insights",
   "brand.website": "Reading your website",
+  "create.ideas": "Create",
 };
 
 function featureLabel(kind: string): string {

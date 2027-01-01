@@ -89,7 +89,7 @@ export function apifyTrendCollectors(run: RunActor): Map<string, TrendCollector>
     }),
     collector("Instagram", async ({ q, terms, count, charge, maxChargeUsd }) => {
       // The first topic that is made of letters we can turn into a hashtag.
-      const hashtag = [q, ...terms].map((t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 30)).find(Boolean) ?? "";
+      const hashtag = [q, ...terms].map((t) => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "").slice(0, 30)).find(Boolean) ?? "";
       if (!hashtag) throw new Error("Your industry has no letters we can turn into a hashtag.");
       const got = await run(ACTORS.instagram, { resultsType: "posts", directUrls: [`https://www.instagram.com/explore/tags/${hashtag}/`], resultsLimit: count }, { maxItems: count, maxChargeUsd });
       const posts = got.map(asItem).filter((it) => !it.error);

@@ -6,6 +6,7 @@ import type { ModelInfo } from "@growth-os/ai";
 import type { StudioJob } from "@growth-os/db";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { thumbPath } from "@/lib/studio-thumb";
 
 interface StudioHistoryProps {
   jobs: StudioJob[];
@@ -21,8 +22,6 @@ export const STUDIO_STATUS: Record<StudioJob["status"], { label: string; tone: B
   done: { label: "Done", tone: "green" },
   failed: { label: "Failed", tone: "orange" },
 };
-
-export const thumbPath = (job: StudioJob) => job.outputs?.[0]?.thumb_path ?? job.outputs?.[0]?.path ?? job.slides?.find((s) => s.output)?.output?.thumb_path ?? job.slides?.find((s) => s.output)?.output?.path;
 
 /** Recent posts as tiles. Opening one shows it over the page, so the setup form underneath is left as it was. */
 export function StudioHistory({ jobs, signedUrls, models, onSelect }: StudioHistoryProps) {

@@ -51,6 +51,8 @@ export interface BrandContext {
   };
   /** When true (default) prompts may cite ONLY the approved facts. */
   onlyCiteApprovedFacts: boolean;
+  /** What the person wrote for this one post. The numbers in it are theirs to use, so they count as approved. */
+  given?: string;
   /** How this brand's pictures should look, from the brand kit. */
   imageStyle: string;
   facts: Array<{

@@ -12,7 +12,7 @@ const JOURNEY: readonly { id: JourneyStepId; label: string; /** The first one th
   { id: "intelligence", label: "Intelligence", screens: [{ screen: "intelligence", href: "/intelligence" }] },
   { id: "trends", label: "Trends", screens: [{ screen: "trends", href: "/trends" }] },
   { id: "strategy", label: "Strategy", screens: [{ screen: "strategy", href: "/strategy" }] },
-  { id: "create", label: "Create", screens: [{ screen: "studio", href: "/studio" }, { screen: "carousel_studio", href: "/carousel-studio" }, { screen: "video_studio", href: "/video-studio" }] },
+  { id: "create", label: "Create", screens: [{ screen: "create", href: "/create" }, { screen: "video_studio", href: "/video-studio" }] },
   { id: "review", label: "Review", screens: [{ screen: "review", href: "/review" }] },
   { id: "publish", label: "Publish", screens: [{ screen: "publishing", href: "/publishing" }, { screen: "calendar", href: "/calendar" }] },
   { id: "results", label: "Results", screens: [{ screen: "analytics", href: "/analytics" }] },
@@ -77,6 +77,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
  */
 export function nextStep(f: JourneyFacts, role: string, features: ScreenFeatures): NextStep | null {
   const may = (feature: string, level: "edit" | "full" = "edit") => mayUse(feature, level, role, features);
+  const create = may("studio") || may("carousel_studio");
   const manager = role === "owner" || role === "admin";
   const connect: NextStep = { step: "publish", title: "Connect an account to publish", text: "Your posts need somewhere to go. It takes about a minute.", label: "Connect a channel", href: "/settings/channels" };
 
@@ -114,11 +115,11 @@ export function nextStep(f: JourneyFacts, role: string, features: ScreenFeatures
       : { step: "strategy", title: "Turn your trends into a plan", text: "Pick the trends you like and get posts with dates for every channel.", label: "Create a strategy", href: "/strategy" };
   }
 
-  if (f.making === "posts" && may("studio")) return { step: "create", title: "Your posts are being made", text: "You can leave the page. You are told when they are ready to check.", label: "See how it is going", href: `/strategy/${f.plan.id}` };
+  if (f.making === "posts" && create) return { step: "create", title: "Your posts are being made", text: "You can leave the page. You are told when they are ready to check.", label: "See how it is going", href: `/strategy/${f.plan.id}` };
   if (f.plan.next && f.plan.left > 1 && may("studio", "full") && may("strategy")) {
     return { step: "create", title: `${f.plan.left} planned posts still to make`, text: "Make them all with one click, or one at a time.", label: "Make the posts", href: `/strategy/${f.plan.id}` };
   }
-  if (f.plan.next && may("studio")) {
+  if (f.plan.next && create) {
     return { step: "create", title: `${count(f.plan.left, "planned post", "planned posts")} still to make`, text: `Next in your plan: ${f.plan.next.title}`, label: f.plan.made ? "Make the next post" : "Make the first post", href: f.plan.next.href };
   }
   // Made ahead of time, by itself or by hand, while this one still runs.

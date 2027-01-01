@@ -5,8 +5,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import type { NextStep } from "@growth-os/shared";
 
-/** A studio that is open on a post: making it is the step, so a button would only lead away. */
-const making = (path: string, query: URLSearchParams) => ["/studio", "/carousel-studio", "/video-studio"].includes(path) && (query.has("planned") || query.has("job"));
+/** Create or a studio that is open on a post: making it is the step, so a button would only lead away. */
+const making = (path: string, query: URLSearchParams) => ["/create", "/studio", "/carousel-studio", "/video-studio"].includes(path) && ["planned", "job", "draft"].some((k) => query.has(k));
 
 /** The words and the button of the next step. On the page the step leads to, only the words: a button there would do nothing. */
 export function JourneyNext({ next }: { next: NextStep | null }) {

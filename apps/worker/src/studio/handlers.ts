@@ -83,11 +83,13 @@ export function studioBriefHandler(d: BriefDeps): Handler {
     if (s.status !== "drafting") return { output: { studioJobId: s.id, skipped: true } };
 
     try {
-      const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
+      const request = await d.store.request(s);
+      const ctx = { ...(await d.store.loadBrandContext(job.org_id, job.brand_id)), given: request?.given };
       // A look of their own: the AI puts it into art direction, unless an example picture is all there is to go by.
       const own = s.style_id === OWN_LOOK_ID;
       const ratio = s.aspect_ratio as StudioRatio;
-      const hasPicture = Boolean(s.reference_media_path);
+      const picture = s.reference_media_path ? s.reference_use : null;
+      const hasPicture = picture === "look";
       const typed = s.look?.text?.trim() ?? "";
       const askLook = own && (typed !== "" || !hasPicture);
       const known = own ? ownLookStyle({}, hasPicture) : await lookFor(d.store, s);
@@ -103,6 +105,8 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         rendersText: known?.rendersText ?? false,
         ownLook: askLook ? { text: typed, hasPicture } : null,
         sourceText: await d.store.sourceText(s),
+        request: request?.text,
+        showsPicture: picture === "show",
       });
       const res = await generateJson(d.gateway, {
         orgId: job.org_id,
@@ -127,7 +131,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
       // A picture made of words is not cut: the words would be lost. For a described look that is known only now.
       const asked = (s.versions ?? []).map((v) => (v.aspect_ratio ? { ...v, aspect_ratio: versionShape(v.platform, ratio, style.rendersText) } : v));
       const prompted = (subject: string, line: string) =>
-        buildImagePrompt({ subject, style, colors: ctx.colors, posterLine: line, reference: hasPicture, willBeCut: otherShapes(asked, ratio).length > 0 });
+        buildImagePrompt({ subject, style, colors: ctx.colors, posterLine: line, reference: picture, willBeCut: otherShapes(asked, ratio).length > 0 });
 
       const studioSlides: StudioSlide[] = b.slides.map((sl, idx) => {
         const line = style.rendersText ? safeLine(sl.poster_line || sl.title) : "";

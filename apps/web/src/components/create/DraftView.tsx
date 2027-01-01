@@ -1,0 +1,218 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertCircle, ArrowRight, FileText, RefreshCw } from "lucide-react";
+import { CREATE_STEP_LABEL, type CreateFormat } from "@growth-os/shared";
+import type { CarouselJob, CreateDraft, StudioJob } from "@growth-os/db";
+import { makeIdeaAction, newIdeasAction } from "@/app/(app)/create/actions";
+import { CarouselRenderPanel } from "@/components/carousel/CarouselRenderPanel";
+import { BackToPlan } from "@/components/journey/BackToPlan";
+import { JobProgress } from "@/components/JobProgress";
+import type { SavedLook } from "@/components/studio/LookCard";
+import { StudioJobPanel } from "@/components/studio/StudioJobPanel";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { PlatformBadge } from "@/components/ui/PlatformBadge";
+import { useToast } from "@/components/ui/Toast";
+import { createClient } from "@/lib/supabase/client";
+import { useJob } from "@/lib/use-job";
+import { IdeaCards, type PictureOptions } from "./IdeaCards";
+
+const LOOK_AGAIN_MS = 3_000;
+
+/** The job that is running for a draft. A post takes two jobs, one after the other, so the draft itself is watched. */
+function useRunningJob(draft: CreateDraft): string | null {
+  const router = useRouter();
+  const [jobId, setJobId] = useState(draft.job_id);
+  const live = draft.status === "thinking" || draft.status === "making";
+  useEffect(() => setJobId(draft.job_id), [draft.job_id]);
+  useEffect(() => {
+    if (!live) return;
+    const supabase = createClient();
+    let stopped = false;
+    const timer = setInterval(async () => {
+      const { data } = await supabase.from("create_drafts").select("status, job_id").eq("id", draft.id).maybeSingle();
+      if (stopped || !data) return; // could not be read just now: the next look finds it
+      if (data.status !== draft.status) router.refresh();
+      else if (data.job_id) setJobId(data.job_id);
+    }, LOOK_AGAIN_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [live, draft.id, draft.status, router]);
+  return live ? jobId : null;
+}
+
+interface DraftViewProps {
+  draft: CreateDraft;
+  /** Of a planned post. */
+  strategyId?: string;
+  studioJob: StudioJob | null;
+  carousel: CarouselJob | null;
+  signedUrls: Record<string, string>;
+  formats: CreateFormat[];
+  pictures: PictureOptions;
+  savedLooks: SavedLook[];
+  canSaveLook: boolean;
+}
+
+/** One request, from three ideas to a finished post for every platform. */
+export function DraftView({ draft, strategyId, studioJob, carousel, signedUrls, formats, pictures, savedLooks, canSaveLook }: DraftViewProps) {
+  const router = useRouter();
+  const { notify } = useToast();
+  const [isPending, startTransition] = useTransition();
+  const jobId = useRunningJob(draft);
+  const picked = draft.picked === null ? null : draft.ideas[draft.picked];
+
+  /** From the step that failed: what was made before it is kept. */
+  function retry() {
+    startTransition(async () => {
+      const s = draft.settings;
+      const res =
+        draft.picked === null
+          ? await newIdeasAction({ draftId: draft.id })
+          : await makeIdeaAction({ draftId: draft.id, idea: draft.picked, ...(s.model && { model: s.model, aspectRatio: s.aspect_ratio, variantCount: s.variant_count }) });
+      if (!res.ok) notify(res.error.message, "error");
+      else router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-5">
+      <Card className="space-y-2.5 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {draft.platforms.map((p) => (
+            <PlatformBadge key={p} platform={p} />
+          ))}
+          {draft.file_path &&
+            (signedUrls[draft.file_path] && draft.file_kind === "picture" ? (
+              <img src={signedUrls[draft.file_path]} alt={draft.file_name ?? "The attached picture"} className="h-7 w-7 rounded-lg object-cover" />
+            ) : (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <FileText className="h-3.5 w-3.5" /> {draft.file_name}
+              </span>
+            ))}
+          <span className="ml-auto">
+            <BackToPlan strategyId={strategyId} />
+          </span>
+        </div>
+        <p className="whitespace-pre-line text-sm text-foreground">{draft.ask}</p>
+        {draft.notes.map((n, i) => (
+          <p key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {n}
+          </p>
+        ))}
+      </Card>
+
+      {picked && draft.status !== "done" && (
+        <p className="text-sm text-foreground">
+          <span className="font-semibold">{picked.title}</span> <span className="text-muted-foreground">{picked.what}</span>
+        </p>
+      )}
+
+      {(draft.status === "thinking" || draft.status === "making") && (
+        <div className="space-y-2">
+          {jobId ? <JobProgress jobId={jobId} label={CREATE_STEP_LABEL} /> : <p className="card p-4 text-sm text-muted-foreground">Waiting for its turn…</p>}
+          {draft.status === "making" && <p className="text-xs text-muted-foreground">You can leave this page. Your post is kept under “Recent” on this screen.</p>}
+        </div>
+      )}
+
+      {draft.error_message && (draft.status === "failed" || draft.status === "ready") && (
+        <div role="alert" className="panel flex flex-col justify-between gap-3 !bg-destructive/10 p-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-2.5 text-sm text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{draft.error_message}</span>
+          </div>
+          {draft.status === "failed" && (
+            <Button onClick={retry} loading={isPending} className="min-h-[40px] shrink-0">
+              <RefreshCw className="mr-1.5 h-4 w-4" /> Try again
+            </Button>
+          )}
+        </div>
+      )}
+
+      {draft.status === "ready" && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">Pick one</h2>
+          <IdeaCards draft={draft} formats={formats} pictures={pictures} />
+        </section>
+      )}
+
+      {draft.status === "done" && (studioJob || carousel) && (
+        <section className="space-y-3">
+          {studioJob && <PictureResult studioJob={studioJob} signedUrls={signedUrls} savedLooks={savedLooks} canSaveLook={canSaveLook} />}
+          {carousel && <SlidesResult carousel={carousel} signedUrls={signedUrls} />}
+          <p className="text-xs text-muted-foreground">
+            Want to change details?{" "}
+            <Link href={studioJob ? `/studio?job=${studioJob.id}` : `/carousel-studio?job=${carousel!.id}`} className="font-semibold text-primary hover:underline">
+              Open it in {studioJob ? "AI Studio" : "Carousel Studio"}
+            </Link>
+          </p>
+        </section>
+      )}
+      {draft.status === "done" && !studioJob && !carousel && <p className="card p-6 text-center text-sm text-muted-foreground">This post was deleted. The ideas are still here.</p>}
+
+      {picked && (draft.status === "done" || draft.status === "failed") && draft.ideas.length > 1 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">The other ideas</h2>
+          <IdeaCards draft={draft} formats={formats} pictures={pictures} rest />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function PictureResult({ studioJob, signedUrls, savedLooks, canSaveLook }: { studioJob: StudioJob; signedUrls: Record<string, string>; savedLooks: SavedLook[]; canSaveLook: boolean }) {
+  const router = useRouter();
+  const [started, setStarted] = useState<string | null>(null);
+  return (
+    <StudioJobPanel
+      studioJob={studioJob}
+      signedUrls={signedUrls}
+      savedLooks={savedLooks}
+      canSaveLook={canSaveLook}
+      startedJobId={started}
+      onStarted={(_id, jobId) => setStarted(jobId)}
+      onReplaced={(id) => router.push(`/studio?job=${id}`)}
+      bare
+    />
+  );
+}
+
+function SlidesResult({ carousel, signedUrls }: { carousel: CarouselJob; signedUrls: Record<string, string> }) {
+  const router = useRouter();
+  const [started, setStarted] = useState<string | null>(null);
+  const live = started ?? (carousel.status === "rendering" ? carousel.job_id : null);
+  const { finished } = useJob(live);
+  const refreshedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (live && finished && refreshedFor.current !== live) {
+      refreshedFor.current = live;
+      router.refresh();
+    }
+  }, [live, finished, router]);
+
+  if (live && !finished) return <JobProgress jobId={live} label={CREATE_STEP_LABEL} />;
+  return (
+    <>
+      {carousel.status === "failed" && carousel.error_message && (
+        <p role="alert" className="panel !bg-destructive/10 p-4 text-sm text-destructive">
+          {carousel.error_message}
+        </p>
+      )}
+      <CarouselRenderPanel
+        key={carousel.updated_at}
+        carousel={carousel}
+        signedUrls={signedUrls}
+        onRenderStarted={(jobId) => {
+          setStarted(jobId);
+          router.refresh();
+        }}
+        onSaved={() => router.refresh()}
+      />
+    </>
+  );
+}

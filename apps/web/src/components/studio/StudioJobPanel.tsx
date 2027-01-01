@@ -27,13 +27,15 @@ interface StudioJobPanelProps {
   onStarted: (studioJobId: string, jobId: string) => void;
   /** A retry that makes a new studio job (the brief had failed): show that one instead. */
   onReplaced: (studioJobId: string, jobId: string) => void;
+  /** Without the line of badges, where the page already says what this is. */
+  bare?: boolean;
 }
 
 const lookName = (job: StudioJob, saved: SavedLook[]) =>
   job.style_id === OWN_LOOK_ID ? (job.look.text || job.reference_media_path ? "Your own look" : "Look chosen for you") : (getStudioStyle(job.style_id)?.label ?? saved.find((s) => s.key === job.style_id)?.label ?? "Saved look");
 
 /** One studio post: its progress, then the brief to review, then the pictures. Used on the page and in the window. */
-export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook, startedJobId, onStarted, onReplaced }: StudioJobPanelProps) {
+export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook, startedJobId, onStarted, onReplaced, bare }: StudioJobPanelProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -90,7 +92,7 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={bare ? "hidden" : "flex flex-wrap items-center gap-2"}>
         <PlatformBadge platform={studioJob.platform} />
         {studioJob.versions.map((v) => (
           <PlatformBadge key={v.platform} platform={v.platform} />

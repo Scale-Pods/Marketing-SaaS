@@ -10,7 +10,7 @@ export function chatTextProvider(engine: ChatEngine, level: AskLevel): TextProvi
   return {
     timeoutMs: 150_000,
     async generate(req) {
-      const session = engine({ model: req.model, level, system: req.system, tools: [], once: true, history: [{ role: "user", text: req.user }] });
+      const session = engine({ model: req.model, level, system: req.system, tools: [], once: true, history: [{ role: "user", text: req.user, ...(req.files?.length ? { files: [...req.files] } : {}) }] });
       let text = "";
       const { stop, usage } = await session.turn({
         maxOutputTokens: req.maxOutputTokens + THINKING_ROOM,

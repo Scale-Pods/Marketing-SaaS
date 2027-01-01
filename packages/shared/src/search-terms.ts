@@ -9,7 +9,7 @@ export const MAX_CUSTOM_KEYWORDS = 5;
 
 export function cleanSearchTerm(raw: string): string | null {
   const term = raw
-    .replace(/[^\p{L}\p{N}\s\-'.]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s\-'.]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 60)

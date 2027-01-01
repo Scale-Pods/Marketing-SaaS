@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { editVersions, fitWords, fullCaption, otherPlatforms, platformBlock, shapeFor, versionShape, type PlatformVersion } from "../src/platform-versions";
+import { HASHTAG, cleanHashtag, editVersions, fitWords, fullCaption, otherPlatforms, platformBlock, shapeFor, versionShape, type PlatformVersion } from "../src/platform-versions";
 import { PLATFORM_LIMITS, validatePostContent } from "../src/publishing";
 import { STUDIO_PLATFORMS, STUDIO_RATIOS, RATIO_VALUE } from "../src/studio";
 
@@ -48,5 +48,13 @@ assert.deepEqual(otherPlatforms("linkedin", ["x", "linkedin", "instagram", "x", 
 const versions: PlatformVersion[] = [{ platform: "linkedin", aspect_ratio: "1:1", hook: "A", body: "B", hashtags: ["#c"], cta: "D", content_item_id: "item" }, { platform: "x", body: "X" }];
 assert.deepEqual(editVersions(versions, [{ platform: "linkedin", body: "New", cta: "", content_item_id: "another", aspect_ratio: "9:16" }]), [{ ...versions[0], body: "New", cta: "" }, versions[1]], "only words change, never the saved post or its shape");
 assert.throws(() => editVersions(versions, [{ platform: "facebook", body: "x" }]), /no version for Facebook/);
+
+// a hashtag keeps the vowel signs of languages that have them, and is still one plain word
+assert.equal(cleanHashtag("#रविवार की कॉफी"), "#रविवारकीकॉफी");
+assert.equal(cleanHashtag("##Sunday bread!"), "#Sundaybread");
+assert.equal(cleanHashtag("# <b>"), "#b");
+assert.equal(cleanHashtag("#!?"), "");
+for (const t of ["#रविवार", "#काफ़ी_2", "#Café", "#தமிழ்"]) assert.match(t, HASHTAG);
+for (const t of ["रविवार", "#two words", "#a#b", "#", "#x<y"]) assert.doesNotMatch(t, HASHTAG);
 
 console.log("platform versions: ok");
