@@ -1,7 +1,9 @@
 import "server-only";
-import { TICKET_PRIORITIES, TICKET_TYPES, ticketKey, type AskProposal, type AskSource } from "@growth-os/shared";
+import { ASK_ACTION_BUTTONS, TICKET_PRIORITIES, TICKET_TYPES, ticketKey, type AskProposal, type AskSource } from "@growth-os/shared";
 import type { ChatTool, ChatToolCall } from "@growth-os/ai";
+import { Refused } from "@/lib/server-only/ask-refused";
 import type { LookupContext } from "@/lib/server-only/ask-tools";
+import { journeyActionsFor } from "@/lib/server-only/journey-actions";
 
 /**
  * What Ask AI may suggest. Nothing here writes anything: it turns the model's words into one card, with every name and
@@ -68,9 +70,6 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slic
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 const dayWords = (v: string | null) => (v ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${v}T00:00:00Z`)) : "No date");
 const priorityWords = (v: string) => TICKET_PRIORITIES[v as keyof typeof TICKET_PRIORITIES] ?? v;
-
-/** A reason the card could not be made, told to the model so it can say it. */
-class Refused extends Error {}
 
 function findPerson(people: Person[], said: string, me: string): Person {
   const wanted = said.toLowerCase();
@@ -186,16 +185,21 @@ async function build(c: SuggestContext, name: string, args: Record<string, unkno
 }
 
 export function suggestionsFor(levels: ReadonlyMap<string, number>) {
-  const tools = (levels.get("board") ?? 0) >= 2 ? TOOLS : [];
+  const board = (levels.get("board") ?? 0) >= 2;
+  const journey = journeyActionsFor(levels);
+  const tools = [...(board ? TOOLS : []), ...journey.map((a) => a.tool)];
   return {
     tools,
+    board,
+    journey: journey.length > 0,
     has: (name: string) => tools.some((t) => t.name === name),
     async run(c: SuggestContext, call: ChatToolCall): Promise<{ content: string; sources: AskSource[]; proposal?: AskProposal }> {
       if (!tools.some((t) => t.name === call.name)) throw new Error(`no suggestion called ${call.name}`);
       try {
-        const proposal = await build(c, call.name, call.args ?? {});
+        const step = journey.find((a) => a.tool.name === call.name);
+        const proposal = step ? await step.propose(c, call.args ?? {}) : await build(c, call.name, call.args ?? {});
         return {
-          content: JSON.stringify({ card_shown: proposal.show, note: "Nothing has been done. It happens only if the person presses the button on the card. Do not say it was done." }),
+          content: JSON.stringify({ card_on_their_screen: proposal.show.title, its_button: proposal.show.button ?? ASK_ACTION_BUTTONS[proposal.kind], it_says: proposal.show.rows.map(([k, v]) => `${k}: ${v}`), note: "They can read the card, so do not copy it out. Nothing has been done: it happens only if they press its button. Do not say it was done." }),
           sources: [],
           proposal,
         };

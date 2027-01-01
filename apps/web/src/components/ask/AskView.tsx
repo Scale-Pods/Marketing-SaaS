@@ -142,7 +142,7 @@ export function AskView({ initialChats, initialChat, models, possible, allowed, 
   // keep the newest words in view (the braces matter: newer browsers return a value here, which React would take for a clean-up)
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, last?.body, looking]);
+  }, [messages.length, last?.body, last?.cards.length, looking]);
 
   const startNew = () => {
     visit.current += 1;
@@ -355,12 +355,12 @@ export function AskView({ initialChats, initialChat, models, possible, allowed, 
           {loading ? (
             <p className="py-8 text-center text-sm text-muted-foreground" role="status">Loading…</p>
           ) : messages.length ? (
-            <Messages messages={messages} looking={looking} onAskAgain={setDraft} />
+            <Messages messages={messages} looking={looking} onAskAgain={setDraft} onSay={setDraft} />
           ) : (
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center gap-4 text-center">
-              <p className="text-lg font-semibold text-foreground">What do you want to know?</p>
+              <p className="text-lg font-semibold text-foreground">What do you want to do?</p>
               <p className="text-sm text-muted-foreground">
-                It looks things up in your workspace, only what you are allowed to see, writes drafts and suggests tasks for you to confirm. This chat is private to you.
+                It can take you from your business details to a plan, its posts and the schedule, answer questions about your work, and write drafts. Each step is a card with its price, and nothing happens until you press it. This chat is private to you.
               </p>
               <ul className="grid w-full gap-2 sm:grid-cols-2">
                 {ASK_STARTERS.map((q) => (

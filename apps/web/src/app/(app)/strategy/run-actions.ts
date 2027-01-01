@@ -37,12 +37,12 @@ const readable = (error: { code?: string; message: string }, ctx: OrgContext, wh
 
 /**
  * Make every post of an approved plan that nobody has started, each on its day. With `approve` the plan is approved first,
- * by the same rules as the Approve button. With `retry` only the named posts, which failed before, are tried again.
+ * by the same rules as the Approve button. With `agreed`, what a card showed: refused when the plan or the price has changed since. With `retry` only the named posts, which failed before, are tried again.
  */
 export const makePlanPostsAction = withOrgAction(
   {
     ...OPTS,
-    input: z.object({ strategyId: uuid, styleId: z.string().regex(/^[a-z0-9-]{1,60}$/), model: z.string().max(80), approve: z.boolean().optional(), retry: z.array(uuid).min(1).max(60).optional() }).strict(),
+    input: z.object({ strategyId: uuid, styleId: z.string().regex(/^[a-z0-9-]{1,60}$/), model: z.string().max(80), approve: z.boolean().optional(), retry: z.array(uuid).min(1).max(60).optional(), agreed: z.object({ posts: z.number().int(), credits: z.number().int() }).strict().optional() }).strict(),
   },
   async (ctx, i) => {
     await assertLook(ctx, i.styleId);
@@ -61,6 +61,9 @@ export const makePlanPostsAction = withOrgAction(
     const model = offer?.models.find((m) => m.id === i.model);
     if (!offer || !model) throw new AppError("VALIDATION_ERROR", "That picture model cannot be used for this plan. Choose another.", 400);
     if (offer.picks.length === 0) throw new AppError("VALIDATION_ERROR", offer.skipped[0] ? `Nothing can be made: ${offer.skipped[0].reason}` : "There is nothing left to make in this plan.", 400);
+    if (i.agreed && (offer.picks.length !== i.agreed.posts || model.credits.reduce((a, b) => a + b, 0) > i.agreed.credits)) {
+      throw new AppError("VALIDATION_ERROR", "The plan or its price has changed since this card was shown. Ask again for a new one.", 409);
+    }
     if (offer.balance < model.credits[0]!) throw new AppError("INSUFFICIENT_CREDITS", `The first post needs about ${model.credits[0]} credits and you have ${offer.balance}. Add credits or wait for your monthly refill.`, 402);
 
     if (i.approve && s.status !== "approved") {

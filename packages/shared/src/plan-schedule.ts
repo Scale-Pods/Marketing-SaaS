@@ -42,3 +42,25 @@ export function plannedSlots(posts: readonly SchedulablePost[], channels: readon
   });
   return slots.sort((a, b) => a.when.getTime() - b.when.getTime());
 }
+
+// ---- the same, worked out on the server for someone in another time zone ----
+
+/** The wall clock of a moment in a time zone, as a Date whose LOCAL fields show it. */
+function wallClock(at: Date, timeZone: string): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(at);
+  const p = (type: string) => Number(parts.find((x) => x.type === type)?.value ?? 0);
+  return new Date(p("year"), p("month") - 1, p("day"), p("hour"), p("minute"), p("second"));
+}
+
+/** The moment at which a time zone's clock shows what `wall` shows here. */
+function momentOf(wall: Date, timeZone: string): Date {
+  let at = wall.getTime();
+  // Twice: the first step can land on the other side of a clock change.
+  for (let i = 0; i < 2; i++) at += wall.getTime() - wallClock(new Date(at), timeZone).getTime();
+  return new Date(at);
+}
+
+/** plannedSlots as the person's own browser would work it out. */
+export function plannedSlotsIn(timeZone: string, posts: Parameters<typeof plannedSlots>[0], channels: Parameters<typeof plannedSlots>[1], now: Date): PlannedSlot[] {
+  return plannedSlots(posts, channels, wallClock(now, timeZone)).map((s) => ({ ...s, when: momentOf(s.when, timeZone) }));
+}

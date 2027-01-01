@@ -630,6 +630,34 @@ export type PlanRepeat = {
   created_at: string;
   updated_at: string;
 };
+/** The kinds of card Ask AI can show. */
+type AskActionKind = "create_task" | "change_task" | "send_for_check" | "save_business" | "build_plan" | "make_posts" | "schedule_posts" | "repeat_plans";
+
+/** A report, a trend scan and a plan made in one go. Written by the server only. */
+export type PlanBuild = {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  want_report: boolean;
+  want_trends: boolean;
+  want_plan: boolean;
+  scope: "day" | "week" | "month";
+  starts_on: string;
+  goal: "" | "awareness" | "engagement" | "leads" | "sales";
+  goal_target: number | null;
+  ai: "fast" | "claude" | "gemini" | "openai";
+  trend_sources: string[];
+  state: "report" | "trends" | "writing" | "done" | "failed";
+  message: string | null;
+  report_job_id: string | null;
+  trend_job_id: string | null;
+  plan_job_id: string | null;
+  strategy_id: string | null;
+  sent_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  finished_at: string | null;
+};
 /** One time it was made, skipped or failed. */
 export type PlanRepeatRun = {
   id: string;
@@ -1786,7 +1814,7 @@ export type Database = {
         Relationships: [];
       };
       ai_chat_actions: {
-        Row: { id: string; org_id: string; chat_id: string; message_id: string; user_id: string; seq: number; kind: "create_task" | "change_task" | "send_for_check"; params: Record<string, unknown>; show: Record<string, unknown>; status: "pending" | "done" | "dismissed"; ticket_number: number | null; created_at: string; decided_at: string | null };
+        Row: { id: string; org_id: string; chat_id: string; message_id: string; user_id: string; seq: number; kind: AskActionKind; params: Record<string, unknown>; show: Record<string, unknown>; status: "pending" | "running" | "done" | "dismissed"; ticket_number: number | null; result: { text: string; href?: string; say?: string; build?: string } | null; claimed_at: string | null; created_at: string; decided_at: string | null };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -2004,6 +2032,7 @@ export type Database = {
       plan_runs: { Row: PlanRun; Insert: never; Update: never; Relationships: [] };
       plan_run_posts: { Row: PlanRunPostRow; Insert: never; Update: never; Relationships: [] };
       plan_repeats: { Row: PlanRepeat; Insert: never; Update: never; Relationships: [] };
+      plan_builds: { Row: PlanBuild; Insert: never; Update: never; Relationships: [] };
       plan_repeat_runs: { Row: PlanRepeatRun; Insert: never; Update: never; Relationships: [] };
       strategy_signals: {
         Row: { id: string; org_id: string; strategy_id: string; signal_id: string; created_at: string };
@@ -2206,6 +2235,10 @@ export type Database = {
       start_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_style: string; p_model: string; p_posts: Json }; Returns: string };
       set_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_running: boolean }; Returns: string | null };
       plan_run_next: { Args: { p_run?: string; p_job?: string }; Returns: { kind: string; job_id: string }[] };
+      ai_chat_action_claim: { Args: { p_action: string; p_user: string }; Returns: { kind: AskActionKind; params: Record<string, unknown> }[] };
+      ai_chat_action_settle: { Args: { p_action: string; p_user: string; p_result: Json | null }; Returns: boolean };
+      start_plan_build: { Args: { p_org: string; p_brand: string; p_user: string; p_settings: Json }; Returns: string };
+      plan_build_next: { Args: { p_job?: string; p_build?: string }; Returns: { kind: string; job_id: string }[] };
       set_plan_repeat: { Args: { p_org: string; p_brand: string; p_user: string; p_settings: Json | null }; Returns: string | null };
       make_next_plan_now: { Args: { p_org: string; p_brand: string; p_user: string }; Returns: string | null };
       plan_repeat_next: { Args: { p_job?: string; p_repeat?: string }; Returns: { kind: string; job_id: string }[] };

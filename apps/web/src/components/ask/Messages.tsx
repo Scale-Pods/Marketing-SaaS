@@ -38,9 +38,11 @@ interface Props {
   /** What is being looked up for the answer now being written. */
   looking: string | null;
   onAskAgain(question: string): void;
+  /** Puts words in the question box. */
+  onSay(words: string): void;
 }
 
-export function Messages({ messages, looking, onAskAgain }: Props) {
+export function Messages({ messages, looking, onAskAgain, onSay }: Props) {
   return (
     <ol className="mx-auto w-full max-w-3xl space-y-5">
       {messages.map((m, i) =>
@@ -61,7 +63,7 @@ export function Messages({ messages, looking, onAskAgain }: Props) {
         ) : (
           <li key={m.id} className="space-y-2" aria-busy={m.status === "pending"}>
             {m.body && <Markdown text={m.body} />}
-            {m.status !== "failed" && m.status !== "pending" && m.cards.map((c) => <ActionCard key={c.id} card={c} />)}
+            {m.status !== "failed" && m.status !== "pending" && m.cards.map((c) => <ActionCard key={`${c.id}:${c.status}`} card={c} onSay={onSay} />)}
             {m.status === "pending" && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
                 <Spinner />

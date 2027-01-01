@@ -400,6 +400,7 @@ begin
     insert into public.plan_run_posts (org_id, run_id, plan_post_id, kind, platform, aspect_ratio, make_on, credits, state) values (isolation_test.id('org_' || v_o), v_r, v_p, 'picture', 'x', '1:1', current_date, 7, 'failed');
     insert into public.plan_repeats (org_id, brand_id, status, scope, next_start, start_day, plan_credits, monthly_limit) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'off', 'week', current_date, 1, 5, 50) returning id into v_r;
     insert into public.plan_repeat_runs (org_id, repeat_id, starts_on, state, message) values (isolation_test.id('org_' || v_o), v_r, current_date, 'skipped', 'Secret reason');
+    insert into public.plan_builds (org_id, brand_id, want_report, want_trends, want_plan, starts_on, state, message) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), true, true, true, current_date, 'failed', 'Secret reason');
   end loop;
 end;
 $$;
@@ -7055,6 +7056,107 @@ begin
   select count(*) into v_n from public.plan_repeat_next();
   perform isolation_test.record('plan_repeat', 'plan_repeat_next', 'postgres', 'when the person who turned it on is no longer an owner or admin it stops, and the owner is told', v_n = 0 and (select status from public.plan_repeats where id = v_r) = 'off'
     and exists (select 1 from public.notifications where org_id = v_g and user_id = v_mate and body like 'The person who turned this on%'));
+end;
+$$;
+
+-- The assistant's journey cards work once, and a plan is made from nothing in one go -----------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_mate uuid; v_k text; v_q text; res record; v_n int; v_t text; v_job uuid; v_b uuid; v_s uuid; v_scan uuid; v_day date := current_date;
+  v_chat uuid; v_question uuid; v_answer uuid; v_card uuid; v_board uuid;
+  v_set jsonb := jsonb_build_object('report', true, 'trends', true, 'plan', true, 'scope', 'month', 'starts_on', v_day + 1, 'goal', 'leads', 'goal_target', 20, 'ai', 'gemini', 'trend_sources', '["Reddit"]'::jsonb);
+begin
+  insert into isolation_test.ids values ('jou_owner', '74000000-0000-0000-0000-000000000001'), ('jou_mate', '74000000-0000-0000-0000-000000000002');
+  v_owner := isolation_test.id('jou_owner'); v_mate := isolation_test.id('jou_mate');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  select x.u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', x.e, '', now(), '{}', '{}', now(), now() from (values (v_owner, 'jou_owner@isolation.test'), (v_mate, 'jou_mate@isolation.test')) x(u, e);
+  select * into res from isolation_test.try('jou_owner', $q$select public.create_organization('Org Journey','iso-org-journey')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-journey';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+  insert into public.memberships (org_id, user_id, role) values (v_g, v_mate, 'editor');
+  insert into public.credit_ledger (org_id, kind, amount, ref) values (v_g, 'grant', 1000, 'iso-journey');
+
+  -- ---- cards: once, by their own person ------------------------------------------------------------------------------------------
+  select chat_id, question_id, answer_id into v_chat, v_question, v_answer from public.ai_chat_start(v_g, v_owner, null, null, null, 'gpt-6-luna', 'low', 'build me a month', '[]', 5, 100, 10);
+  perform public.ai_chat_actions_add(v_answer, '[{"kind":"build_plan","params":{"scope":"month"},"show":{"title":"Make a plan"}},{"kind":"create_task","params":{"title":"T"},"show":{}}]');
+  select id into v_card from public.ai_chat_actions where message_id = v_answer and kind = 'build_plan';
+  select id into v_board from public.ai_chat_actions where message_id = v_answer and kind = 'create_task';
+  select * into res from isolation_test.try('postgres', format('select * from public.ai_chat_action_claim(%L, %L)', v_card, v_owner));
+  perform isolation_test.record('journey', 'ai_chat_action_claim', 'postgres', 'not before the answer is finished', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  perform public.ai_chat_finish(v_answer, 'done', 'Here.', null, '[]'::jsonb, 100, 0, 0, 20, 0, 100);
+  foreach v_k in array array['jou_owner','b_owner','anon'] loop
+    foreach v_q in array array[format('select * from public.ai_chat_action_claim(%L, %L)', v_card, v_owner), format('select public.ai_chat_action_settle(%L, %L, ''{}'')', v_card, v_owner), format('select public.start_plan_build(%L, %L, %L, %L)', v_g, v_brand, v_owner, v_set),
+      'select * from public.plan_build_next()', format('insert into public.plan_builds (org_id, brand_id, want_report, want_trends, want_plan, starts_on, state) values (%L, %L, true, true, true, current_date, ''report'')', v_g, v_brand)] loop
+      select * into res from isolation_test.try(v_k, v_q);
+      perform isolation_test.record('journey', 'server only', v_k, 'browsers cannot carry a card out, or start and move a build', res.state = '42501', coalesce(res.msg, 'ACCEPTED: ' || v_q));
+    end loop;
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select * from public.ai_chat_action_claim(%L, %L)', v_card, v_mate));
+  perform isolation_test.record('journey', 'ai_chat_action_claim', 'postgres', 'nobody else can press it', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select * from public.ai_chat_action_claim(%L, %L)', v_board, v_owner));
+  perform isolation_test.record('journey', 'ai_chat_action_claim', 'postgres', 'the board''s cards are not carried out this way', res.state = 'P0002', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('jou_owner', format('select public.ai_chat_action_confirm(%L)', v_card));
+  perform isolation_test.record('journey', 'ai_chat_action_confirm', 'jou_owner', 'and the database button does nothing for this one', res.state is not null and (select status from public.ai_chat_actions where id = v_card) = 'pending', coalesce(res.msg, 'ACCEPTED'));
+  select kind || (params->>'scope') into v_t from public.ai_chat_action_claim(v_card, v_owner);
+  select * into res from isolation_test.try('postgres', format('select * from public.ai_chat_action_claim(%L, %L)', v_card, v_owner));
+  perform isolation_test.record('journey', 'ai_chat_action_claim', 'postgres', 'a second press while it is being done is refused', v_t = 'build_planmonth' and res.state = '22023', coalesce(res.msg, 'ACCEPTED'));
+  perform public.ai_chat_action_settle(v_card, v_owner, null);
+  perform isolation_test.record('journey', 'ai_chat_action_settle', 'postgres', 'one that did not work can be pressed again', (select status from public.ai_chat_actions where id = v_card) = 'pending');
+  perform public.ai_chat_action_claim(v_card, v_owner);
+  perform public.ai_chat_action_settle(v_card, v_owner, '{"text":"Started."}');
+  select * into res from isolation_test.try('postgres', format('select * from public.ai_chat_action_claim(%L, %L)', v_card, v_owner));
+  perform isolation_test.record('journey', 'ai_chat_action_settle', 'postgres', 'one that is done stays done, with what came of it', res.state = '22023' and (select status || (result->>'text') from public.ai_chat_actions where id = v_card) = 'doneStarted.' and not public.ai_chat_action_settle(v_card, v_owner, null), coalesce(res.msg, 'ACCEPTED'));
+
+  -- ---- report, trends, plan ----------------------------------------------------------------------------------------------------------
+  select * into res from isolation_test.try('postgres', format('select public.start_plan_build(%L, %L, %L, %L)', v_g, isolation_test.id('brand_b'), v_owner, v_set));
+  perform isolation_test.record('journey', 'start_plan_build', 'postgres', 'another workspace''s brand is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  v_b := public.start_plan_build(v_g, v_brand, v_owner, v_set);
+  select string_agg(kind, '|') into v_t from public.plan_build_next(null, v_b);
+  perform isolation_test.record('journey', 'start_plan_build', 'postgres', 'it begins with the report, by the chosen AI', v_t = 'intelligence.generate' and (select input_ref->>'ai' from public.jobs where org_id = v_g) = 'gemini' and (select count(*) from public.jobs where org_id = v_g) = 1, coalesce(v_t, '-'));
+  select * into res from isolation_test.try('postgres', format('select public.start_plan_build(%L, %L, %L, %L)', v_g, v_brand, v_owner, v_set));
+  perform isolation_test.record('journey', 'start_plan_build', 'postgres', 'a second one at the same time is refused, and nothing is started', res.state = 'P0001' and (select count(*) from public.jobs where org_id = v_g) = 1, coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('journey', 'plan_builds', 'jou_mate', 'positive control: a member sees it', isolation_test.count_as('jou_mate', format('select count(*)::int from public.plan_builds where id = %L', v_b)) = 1);
+  select count(*) into v_n from public.plan_build_next();
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'asking again while it runs starts nothing', v_n = 0);
+
+  select report_job_id into v_job from public.plan_builds where id = v_b;
+  update public.jobs set status = 'done' where id = v_job;
+  update public.intelligence_reports set status = 'completed', full_report = 'R', search_topics = '{bread}' where org_id = v_g;
+  select string_agg(kind, '|') into v_t from public.plan_build_next(v_job);
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'then the trends, for the topics of that report', v_t = 'trends.scan' and (select input_ref->'topics'->>0 from public.jobs where org_id = v_g and kind = 'trends.scan') = 'bread', coalesce(v_t, '-'));
+  select trend_job_id into v_job from public.plan_builds where id = v_b;
+  select id into v_scan from public.trend_runs where job_id = v_job;
+  insert into public.trend_signals (org_id, brand_id, run_id, source, topic, relevance_score) values (v_g, v_brand, v_scan, 'Reddit', 'Fresh', 80);
+  update public.jobs set status = 'done' where id = v_job;
+  update public.organizations set ai_paused = true where id = v_g;
+  select count(*) into v_n from public.plan_build_next(v_job);
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'while AI spending is paused it waits', v_n = 0 and (select state from public.plan_builds where id = v_b) = 'trends');
+  update public.organizations set ai_paused = false where id = v_g;
+  select string_agg(kind, '|') into v_t from public.plan_build_next();
+  select strategy_id, plan_job_id into v_s, v_job from public.plan_builds where id = v_b;
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'then the plan, as asked for, on those trends', v_t = 'strategy.generate' and (select scope || goal || goal_target || (starts_on - v_day) from public.strategies where id = v_s) = 'monthleads201'
+    and exists (select 1 from public.strategy_signals u join public.trend_signals s on s.id = u.signal_id where u.strategy_id = v_s and s.topic = 'Fresh'), coalesce(v_t, '-'));
+  update public.jobs set status = 'done' where id = v_job;
+  update public.strategies set status = 'completed' where id = v_s;
+  perform public.plan_build_next(v_job); perform public.plan_build_next();
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'the person is told once, and the plan waits for them', (select state from public.plan_builds where id = v_b) = 'done' and (select status from public.strategies where id = v_s) = 'completed'
+    and (select count(*) from public.notifications where org_id = v_g and user_id = v_owner and type = 'plan_ready' and link = '/strategy/' || v_s) = 1 and not exists (select 1 from public.plan_runs where org_id = v_g));
+
+  -- ---- what is there already is not made again; a scan that failed does not cost the plan; a plan that failed is told ------------------------
+  v_b := public.start_plan_build(v_g, v_brand, v_owner, v_set || '{"report": false}');
+  select trend_job_id into v_job from public.plan_builds where id = v_b;
+  update public.jobs set status = 'failed', error_message = 'No sources.' where id = v_job;
+  select string_agg(kind, '|') into v_t from public.plan_build_next(v_job);
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'without a new report it begins with the trends, and goes on without them', v_t = 'strategy.generate' and (select report_job_id from public.plan_builds where id = v_b) is null, coalesce(v_t, '-'));
+  select plan_job_id into v_job from public.plan_builds where id = v_b;
+  update public.jobs set status = 'failed', error_message = 'Not enough credits.' where id = v_job;
+  perform public.plan_build_next(v_job);
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'a failure is told with its reason', (select state || message from public.plan_builds where id = v_b) = 'failedNot enough credits.' and exists (select 1 from public.notifications where org_id = v_g and title = 'Your plan could not be made' and body like 'Not enough credits.%'));
+  v_b := public.start_plan_build(v_g, v_brand, v_owner, v_set || '{"trends": false, "plan": false}');
+  select report_job_id into v_job from public.plan_builds where id = v_b;
+  update public.jobs set status = 'done' where id = v_job;
+  select count(*) into v_n from public.plan_build_next(v_job);
+  perform isolation_test.record('journey', 'plan_build_next', 'postgres', 'only a report when only a report was asked for', v_n = 0 and (select state from public.plan_builds where id = v_b) = 'done' and exists (select 1 from public.notifications where org_id = v_g and link = '/intelligence'));
 end;
 $$;
 

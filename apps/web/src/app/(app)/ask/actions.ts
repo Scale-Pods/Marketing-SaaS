@@ -2,10 +2,13 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { AppError, ASK_MODELS, askActionSchema } from "@growth-os/shared";
-import { withOrgAction } from "@/lib/api/with-org";
+import { AppError, ASK_MODELS, askActionSchema, canAsk, isJourneyAction, todayIn, type AskActionResult } from "@growth-os/shared";
+import type { Json } from "@growth-os/db";
+import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { askError } from "@/lib/server-only/ask";
+import { runJourneyAction } from "@/lib/server-only/journey-actions";
 import { deleteObject } from "@/lib/server-only/r2";
+import { createAdminClient } from "@/lib/server-only/supabase-admin";
 
 /** Membership is the door; each change is checked by the database, which allows only one's own chats. */
 const MEMBER = { feature: "brand", level: "none" } as const;
@@ -60,8 +63,14 @@ export const setAskModelsAction = withOrgAction(
   },
 );
 
-/** The button on a card. The database does it as this person, with this person's rights, once. */
-export const confirmAskActionAction = withOrgAction({ ...MEMBER, input: askActionSchema }, async (ctx, i) => {
+/**
+ * The button on a card. A board card is carried out by the database, a journey card by the same server actions as the screens'
+ * own buttons: both as this person, with this person's rights, and once.
+ */
+export const confirmAskActionAction = withOrgAction({ ...MEMBER, input: askActionSchema.extend({ timeZone: z.string().max(60).optional() }) }, async (ctx, i) => {
+  // RLS: only the person's own cards are visible here.
+  const { data: card } = await ctx.supabase.from("ai_chat_actions").select("kind").eq("org_id", ctx.orgId).eq("id", i.actionId).maybeSingle();
+  if (card && isJourneyAction(card.kind)) return { ticketNumber: null, result: await pressJourney(ctx, i.actionId, i.timeZone) };
   const { data, error } = await ctx.supabase.rpc("ai_chat_action_confirm", { p_action: i.actionId });
   if (error) {
     if (error.code === "42501") throw new AppError("FORBIDDEN", error.message, 403);
@@ -71,8 +80,34 @@ export const confirmAskActionAction = withOrgAction({ ...MEMBER, input: askActio
     throw new AppError("INTERNAL_ERROR", "That did not work. Nothing was changed. Please try again.", 500);
   }
   revalidatePath("/board");
-  return { ticketNumber: data };
+  return { ticketNumber: data, result: null };
 });
+
+async function pressJourney(ctx: OrgContext, actionId: string, timeZone: string | undefined): Promise<AskActionResult> {
+  if (!canAsk(ctx.role)) throw new AppError("FORBIDDEN", "Viewers cannot do this.", 403);
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("ai_chat_action_claim", { p_action: actionId, p_user: ctx.user.id });
+  const claimed = data?.[0];
+  if (error || !claimed) {
+    if (error?.code === "22023") throw new AppError("VALIDATION_ERROR", error.message, 409);
+    if (error && error.code !== "P0002") ctx.log.error("a card could not be claimed", { error: error.message });
+    throw new AppError("NOT_FOUND", "That card was not found.", 404);
+  }
+  const settle = async (result: AskActionResult | null) => {
+    const saved = await admin.rpc("ai_chat_action_settle", { p_action: actionId, p_user: ctx.user.id, p_result: result as Json });
+    if (saved.error) ctx.log.error("a card could not be settled", { action_id: actionId, done: result !== null, error: saved.error.message });
+  };
+  try {
+    const now = todayIn(timeZone ?? "UTC");
+    const result = await runJourneyAction({ supabase: ctx.supabase, orgId: ctx.orgId, userId: ctx.user.id, brandId: null, today: now.date, timeZone: now.timeZone }, claimed.kind, claimed.params);
+    await settle(result);
+    return result;
+  } catch (e) {
+    // It did not happen, so the card can be pressed again.
+    await settle(null);
+    throw e;
+  }
+}
 
 export const dismissAskActionAction = withOrgAction({ ...MEMBER, input: askActionSchema }, async (ctx, i) => {
   const { error } = await ctx.supabase.rpc("ai_chat_action_dismiss", { p_action: i.actionId });

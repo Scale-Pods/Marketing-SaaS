@@ -154,8 +154,8 @@ async function main() {
   const videoDeps = buildVideoDeps(db, process.env, mediaTools);
   const media = { store: videos, objects, pool: browsers, tools: mediaTools, fontsDir, video: videoDeps, log };
   // Making a plan's posts by itself: after each finished step, and once a minute, the database says what comes next.
-  // The next plan of a brand that repeats works the same way.
-  const planSteps = (steps: ReadonlySet<string>, fn: "plan_run_next" | "plan_repeat_next") =>
+  // The next plan of a brand that repeats, and a plan made from nothing in one go, work the same way.
+  const planSteps = (steps: ReadonlySet<string>, fn: "plan_run_next" | "plan_repeat_next" | "plan_build_next") =>
     planRunner({
       steps,
       next: async (a) => {
@@ -168,7 +168,7 @@ async function main() {
       },
       log,
     });
-  const plans = [planSteps(POST_STEPS, "plan_run_next"), planSteps(REPEAT_STEPS, "plan_repeat_next")];
+  const plans = [planSteps(POST_STEPS, "plan_run_next"), planSteps(REPEAT_STEPS, "plan_repeat_next"), planSteps(REPEAT_STEPS, "plan_build_next")];
   const studioChain = supabaseStudioChain(db, async (queue, jobId) => {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");

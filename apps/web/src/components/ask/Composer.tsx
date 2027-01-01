@@ -133,7 +133,7 @@ export function Composer(p: Props) {
           </span>
         </div>
       </div>
-      <p className="px-2 text-[11px] text-muted-foreground">Answers can be wrong. Check anything important before you use it. It changes nothing unless you press a button on a card, and never approves or publishes.</p>
+      <p className="px-2 text-[11px] text-muted-foreground">Answers can be wrong. Check anything important before you use it. It changes nothing unless you press the button on a card.</p>
     </div>
   );
 }

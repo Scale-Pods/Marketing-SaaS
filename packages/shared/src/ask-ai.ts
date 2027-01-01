@@ -201,8 +201,8 @@ export interface AskSource {
 }
 
 export const ASK_STARTERS: readonly string[] = [
-  "What is overdue on the board, and who has it?",
-  "What is scheduled to go out this week?",
+  "Make me a plan and all its posts for the next month.",
+  "What should I do next?",
   "Write three captions in our brand voice for our next campaign.",
   "Which of our recent posts did best, and why?",
 ];

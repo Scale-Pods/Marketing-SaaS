@@ -38,6 +38,7 @@ export function askModerator(): ChatModerator {
 const fakeEngine: ChatEngine = (start) => {
   const question = start.history.at(-1)?.text ?? "";
   let step = 0;
+  let told = "";
   const wait = (ms: number, signal: AbortSignal) =>
     new Promise<void>((resolve, reject) => {
       const t = setTimeout(resolve, ms);
@@ -46,11 +47,11 @@ const fakeEngine: ChatEngine = (start) => {
   return {
     async turn({ signal, onText }) {
       const usage = { input: 4000, cached: 0, write: 0, output: 200 };
-      // a screen test names the tool it wants: `tool:suggest_task {"title":"..."}`
-      const asked = /^tool:(\w+) (\{.*\})$/.exec(question);
-      if (step === 0 && asked && start.tools.some((t) => t.name === asked[1])) {
+      // a screen test names the tools it wants, one a line: `tool:suggest_task {"title":"..."}`
+      const asked = [...question.matchAll(/^tool:(\w+) (\{.*\})$/gm)].filter((m) => start.tools.some((t) => t.name === m[1]));
+      if (step === 0 && asked.length) {
         step++;
-        return { stop: "tools", calls: [{ id: "s1", name: asked[1]!, args: JSON.parse(asked[2]!) as Record<string, unknown> }], usage };
+        return { stop: "tools", calls: asked.map((m, i) => ({ id: `s${i}`, name: m[1]!, args: JSON.parse(m[2]!) as Record<string, unknown> })), usage };
       }
       if (step++ === 0 && start.tools.some((t) => t.name === "find_tasks")) {
         return { stop: "tools", calls: [{ id: "1", name: "find_tasks", args: { state: "any" } }], usage };
@@ -58,14 +59,15 @@ const fakeEngine: ChatEngine = (start) => {
       const slow = question.includes("slow");
       const pieces = slow
         ? Array.from({ length: 60 }, (_, i) => `Line ${i + 1}.\n\n`)
-        : ["This is a **test answer**.\n\n", "| Task | Due |\n| --- | --- |\n", "| [T-1 Sample](/board?ticket=1) | today |\n\n", `Files seen: ${start.history.at(-1)?.files?.length ?? 0}. Earlier turns: ${start.history.length - 1}.`, question === "what happened" ? `\n\n${start.history.map((t) => /\[(Cards shown[^\]]*)\]/.exec(t.text)?.[1] ?? "").join(" ")}` : ""];
+        : ["This is a **test answer**.\n\n", "| Task | Due |\n| --- | --- |\n", "| [T-1 Sample](/board?ticket=1) | today |\n\n", `Files seen: ${start.history.at(-1)?.files?.length ?? 0}. Earlier turns: ${start.history.length - 1}.`, question.startsWith("tool:") ? `\n\nTold: ${told.slice(0, 1500)}` : "", question === "what happened" ? `\n\n${start.history.map((t) => /\[(Cards shown[^\]]*)\]/.exec(t.text)?.[1] ?? "").join(" ")}` : ""];
       for (const piece of pieces) {
         await wait(slow ? 500 : 200, signal);
         onText(piece);
       }
       return { stop: "done", calls: [], usage };
     },
-    results: () => undefined,
+    // what a lookup or a card said, so that a screen test can read it
+    results: (all) => void (told = all.map((r) => r.content).join(" ")),
   };
 };
 
@@ -155,7 +157,7 @@ export async function readChat(ctx: OrgContext, chatId: string): Promise<Earlier
     ctx.supabase.from("ai_chats").select("id, project_id").eq("org_id", ctx.orgId).eq("id", chatId).maybeSingle(),
     ctx.supabase.from("ai_chat_messages").select("id, role, status, body").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("seq").limit(400),
     ctx.supabase.from("ai_chat_files").select("message_id, path, name, content_type, size_bytes").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("created_at"),
-    ctx.supabase.from("ai_chat_actions").select("message_id, show, status, ticket_number").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("seq"),
+    ctx.supabase.from("ai_chat_actions").select("message_id, show, status, ticket_number, result").eq("org_id", ctx.orgId).eq("chat_id", chatId).order("seq"),
   ]);
   const failed = chat.error ?? messages.error ?? files.error ?? cards.error;
   if (failed) throw new AppError("INTERNAL_ERROR", "Could not load the chat.", 500, failed.message);
@@ -181,7 +183,7 @@ export async function readChat(ctx: OrgContext, chatId: string): Promise<Earlier
   // how each card of an earlier answer stands, so nothing is suggested twice or claimed as done
   const notes = (messageId: string) => {
     const mine = (cards.data ?? []).filter((c) => c.message_id === messageId);
-    return askCardNotes(mine.map((c) => askCardNote(c.status as AskActionStatus, (c.show as unknown as AskCard).title, c.ticket_number)));
+    return askCardNotes(mine.map((c) => askCardNote(c.status as AskActionStatus, (c.show as unknown as AskCard).title, c.ticket_number, c.result?.text)));
   };
   return {
     projectId: chat.data.project_id,
@@ -215,9 +217,12 @@ export function askStore(
   files: NewFile[],
   creditsPerUsd: number,
   onError: (what: string, detail: string) => void,
-): AskStore {
+): AskStore & { held(): number } {
   const db = () => createAdminClient();
+  let held = 0;
   return {
+    /** What was set aside for this answer, once it has begun. */
+    held: () => held,
     async open(hold) {
       const { data, error } = await db().rpc("ai_chat_start", {
         p_org: who.orgId,
@@ -236,6 +241,7 @@ export function askStore(
       const row = data?.[0];
       // ledger refusals (no credits, billing hold) keep their own words: the caller turns them into a message
       if (error || !row) throw askError(error?.message ?? "") ?? new Error(error?.message ?? "no row");
+      held = hold;
       return { chatId: row.chat_id, answerId: row.answer_id };
     },
     async close(answerId, o) {

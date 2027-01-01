@@ -17,18 +17,25 @@ export interface PlanRepeatState {
   canChange: boolean;
 }
 
-/** The sources of the brand's last scan, else all of them, with the price of one scan. Null when there is nothing to search for. */
-export async function repeatTrends(brandId: string): Promise<PlanRepeatState["trends"]> {
+/** The sources of the brand's last scan, else all of them, with the price of one scan. */
+export async function trendSources(brandId: string): Promise<{ sources: string[]; credits: number }> {
   const { supabase, org } = await getAppContext();
-  const [report, last] = await Promise.all([
-    supabase.from("intelligence_reports").select("id").eq("org_id", org.id).eq("brand_id", brandId).eq("status", "completed").not("search_topics", "eq", "{}").limit(1),
-    supabase.from("trend_runs").select("sources_requested").eq("org_id", org.id).eq("brand_id", brandId).order("created_at", { ascending: false }).limit(1),
-  ]);
-  if (report.error || last.error) throw new Error((report.error ?? last.error)!.message);
-  if (!report.data.length) return null;
-  const used = ((last.data[0]?.sources_requested ?? []) as string[]).filter((s) => (TREND_SOURCES as readonly string[]).includes(s));
+  const { data, error } = await supabase.from("trend_runs").select("sources_requested").eq("org_id", org.id).eq("brand_id", brandId).order("created_at", { ascending: false }).limit(1);
+  if (error) throw new Error(error.message);
+  const used = ((data[0]?.sources_requested ?? []) as string[]).filter((s) => (TREND_SOURCES as readonly string[]).includes(s));
   const sources = used.length ? used : [...TREND_SOURCES];
   return { sources, credits: estimateTrendScanCredits(sources, {}) };
+}
+
+/** The same, or null when there is no report, which has the topics to search for. */
+export async function repeatTrends(brandId: string): Promise<PlanRepeatState["trends"]> {
+  const { supabase, org } = await getAppContext();
+  const [report, trends] = await Promise.all([
+    supabase.from("intelligence_reports").select("id").eq("org_id", org.id).eq("brand_id", brandId).eq("status", "completed").not("search_topics", "eq", "{}").limit(1),
+    trendSources(brandId),
+  ]);
+  if (report.error) throw new Error(report.error.message);
+  return report.data.length ? trends : null;
 }
 
 export async function loadPlanRepeat(brandId: string): Promise<PlanRepeatState> {

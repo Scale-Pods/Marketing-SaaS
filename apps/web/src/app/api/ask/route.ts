@@ -57,7 +57,7 @@ export const POST = withOrg({ ...MEMBER, input: askSendSchema }, async (ctx, i) 
   const now = todayIn(i.timeZone);
   const lookups = lookupsFor(access);
   const suggestions = suggestionsFor(access);
-  const lookupContext = { supabase: ctx.supabase, orgId: ctx.orgId, userId: ctx.user.id, brandId: brand?.id ?? null, today: now.date, timeZone: now.timeZone, levels: access };
+  const lookupContext = { supabase: ctx.supabase, orgId: ctx.orgId, userId: ctx.user.id, brandId: brand?.id ?? null, today: now.date, timeZone: now.timeZone, levels: access, said: [...earlier.history.filter((t) => t.role === "user").map((t) => t.text), i.message].join("\n") };
   const store = askStore({ orgId: ctx.orgId, userId: ctx.user.id, brandId: brand?.id ?? null }, { ...i, level }, files, CREDIT_DEFAULTS.CREDITS_PER_USD, (what, detail) => ctx.log.error(`ask: ${what}`, { error: detail }));
   const encoder = new TextEncoder();
 
@@ -88,12 +88,13 @@ export const POST = withOrg({ ...MEMBER, input: askSendSchema }, async (ctx, i) 
             brandName: brand?.name ?? null,
             projectName,
             canRead: lookups.canRead,
-            canSuggest: suggestions.tools.length > 0,
+            canSuggest: suggestions.board,
+            canRunJourney: suggestions.journey,
           }),
           tools: [...lookups.tools, ...suggestions.tools],
           history: [...earlier.history, { role: "user", text: i.message, files: files.map((f) => ({ name: f.name, contentType: f.contentType, base64: f.base64 })) }],
           files: [...earlier.files, ...files],
-          runTool: (call) => (suggestions.has(call.name) ? suggestions.run({ ...lookupContext, projectId: earlier.projectId }, call) : lookups.run(lookupContext, call)),
+          runTool: (call) => (suggestions.has(call.name) ? suggestions.run({ ...lookupContext, held: store.held(), projectId: earlier.projectId }, call) : lookups.run({ ...lookupContext, held: store.held() }, call)),
           onStart: (ids) => send({ type: "start", ...ids }),
           onText: (text) => send({ type: "text", text }),
           onLookup: (name) => send({ type: "lookup", says: lookupSays(name) }),
@@ -120,7 +121,7 @@ export const GET = withOrg({ ...MEMBER, input: z.object({ chatId: z.string().uui
   const [messages, files, cards] = await Promise.all([
     ctx.supabase.from("ai_chat_messages").select("id, role, status, body, model, level, lookups, problem, credits, created_at").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("seq").limit(400),
     ctx.supabase.from("ai_chat_files").select("message_id, name, content_type").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("created_at"),
-    ctx.supabase.from("ai_chat_actions").select("id, message_id, kind, show, status, ticket_number").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("seq"),
+    ctx.supabase.from("ai_chat_actions").select("id, message_id, kind, show, status, ticket_number, result").eq("org_id", ctx.orgId).eq("chat_id", i.chatId).order("seq"),
   ]);
   const failed = messages.error ?? files.error ?? cards.error;
   if (failed) throw new AppError("INTERNAL_ERROR", "Could not load the chat.", 500, failed.message);
@@ -128,7 +129,7 @@ export const GET = withOrg({ ...MEMBER, input: z.object({ chatId: z.string().uui
     messages: (messages.data ?? []).map((m) => ({
       ...m,
       files: (files.data ?? []).filter((f) => f.message_id === m.id).map((f) => ({ name: f.name, contentType: f.content_type })),
-      cards: (cards.data ?? []).filter((c) => c.message_id === m.id).map((c) => ({ id: c.id, kind: c.kind, show: c.show, status: c.status, ticketNumber: c.ticket_number })),
+      cards: (cards.data ?? []).filter((c) => c.message_id === m.id).map((c) => ({ id: c.id, kind: c.kind, show: c.show, status: c.status, ticketNumber: c.ticket_number, result: c.result })),
     })),
   };
 });

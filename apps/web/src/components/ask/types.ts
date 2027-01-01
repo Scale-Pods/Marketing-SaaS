@@ -1,4 +1,4 @@
-import type { AskActionKind, AskActionStatus, AskCard, AskLevel, AskModel, AskRates, AskSource } from "@growth-os/shared";
+import type { AskActionKind, AskActionResult, AskActionStatus, AskCard, AskLevel, AskModel, AskRates, AskSource } from "@growth-os/shared";
 
 export interface ChatCard {
   id: string;
@@ -6,6 +6,8 @@ export interface ChatCard {
   show: AskCard;
   status: AskActionStatus;
   ticketNumber: number | null;
+  /** What came of a journey card. */
+  result: AskActionResult | null;
 }
 
 export interface ChatSummary {
