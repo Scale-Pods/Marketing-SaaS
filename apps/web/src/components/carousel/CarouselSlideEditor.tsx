@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { renderCarouselAction, updateCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
+import { PlatformWords, draftsOf, versionsOf, wordsOf } from "@/components/posts/PlatformWords";
 import { ExportChoice } from "./ExportChoice";
 
 interface CarouselSlideEditorProps {
@@ -60,17 +61,13 @@ export function CarouselSlideEditor({
   const [aspectRatio, setAspectRatio] = useState<CarouselRatio>(
     carousel.aspect_ratio,
   );
-  const [body, setBody] = useState(carousel.copy?.body ?? "");
-  const [hashtagsText, setHashtagsText] = useState(
-    (carousel.copy?.hashtags ?? []).join(" "),
-  );
+  const [posts, setPosts] = useState(() => draftsOf(carousel.platform, carousel.copy, carousel.versions));
   const [serverError, setServerError] = useState<string | null>(null);
 
   useEffect(() => {
     setSlides((carousel.outline ?? []) as unknown as CarouselSlide[]);
     setAspectRatio(carousel.aspect_ratio);
-    setBody(carousel.copy?.body ?? "");
-    setHashtagsText((carousel.copy?.hashtags ?? []).join(" "));
+    setPosts(draftsOf(carousel.platform, carousel.copy, carousel.versions));
     setServerError(null);
   }, [carousel]);
 
@@ -109,14 +106,6 @@ export function CarouselSlideEditor({
     setSlides((prev) => prev.filter((_, i) => i !== idx));
   }
 
-  function parseHashtags(): string[] {
-    return hashtagsText
-      .split(/[\s,]+/)
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .map((t) => (t.startsWith("#") ? t : `#${t}`));
-  }
-
   async function save(): Promise<boolean> {
     setServerError(null);
     if (problem) {
@@ -127,7 +116,8 @@ export function CarouselSlideEditor({
       carouselJobId: carousel.id,
       outline: slides,
       aspectRatio,
-      copy: { body: body.trim(), hashtags: parseHashtags() },
+      copy: wordsOf(posts[0]!, false),
+      ...(posts.length > 1 && { versions: versionsOf(posts, false) }),
     });
     if (!res.ok) {
       setServerError(res.error.message);
@@ -515,34 +505,8 @@ export function CarouselSlideEditor({
             </select>
           </div>
 
-          <div className="space-y-1.5 sm:col-span-2">
-            <label htmlFor="edit-carousel-hashtags" className="text-xs font-semibold text-foreground">
-              Hashtags
-            </label>
-            <input
-              id="edit-carousel-hashtags"
-              type="text"
-              disabled={busy}
-              value={hashtagsText}
-              onChange={(e) => setHashtagsText(e.target.value)}
-              placeholder="#carousel #growth"
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-3">
-            <label htmlFor="edit-carousel-body" className="text-xs font-semibold text-foreground">
-              Post caption
-            </label>
-            <textarea
-              id="edit-carousel-body"
-              rows={3}
-              maxLength={2200}
-              disabled={busy}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              className="input w-full"
-            />
+          <div className="sm:col-span-3">
+            <PlatformWords drafts={posts} onChange={setPosts} disabled={busy} />
           </div>
         </div>
 

@@ -1836,6 +1836,102 @@ begin
 end;
 $$;
 
+-- One idea for several platforms (20270103000076)
+do $$
+declare
+  v_a uuid := isolation_test.id('org_a'); v_b uuid := isolation_test.id('org_b');
+  v_brand uuid := isolation_test.id('brand_a'); v_user uuid := isolation_test.id('a_owner');
+  res record; v_job uuid; v_row uuid; v_car uuid; v_vid uuid; v_item uuid; v_li uuid; v_x uuid; v_n int; v_s jsonb; v_s2 jsonb; v_plan uuid; v_post uuid; bad jsonb;
+  v_brief jsonb := jsonb_build_object('topic', 'Spring launch', 'platform', 'instagram', 'aspect_ratio', '4:5', 'style_id', 'own', 'look_text', '  warm film  ', 'model', 'gpt-image-1-mini', 'variant_count', 2,
+    'also', '[{"platform":"linkedin","aspect_ratio":"1:1","hook":"smuggled","content_item_id":"x"},{"platform":"x","aspect_ratio":"4:5"}]'::jsonb);
+  f text := 'org/' || isolation_test.id('org_a') || '/brand/x/studio/';
+begin
+  select job_id, row_id into v_job, v_row from public.start_studio_job('studio.brief', v_a, v_brand, v_user, v_brief);
+  select versions, look into v_s, v_s2 from public.studio_jobs where id = v_row;
+  perform isolation_test.record('versions', 'studio_jobs', 'postgres', 'the other platforms are kept, and nothing else that was sent',
+    v_s = '[{"platform":"linkedin","aspect_ratio":"1:1"},{"platform":"x","aspect_ratio":"4:5"}]'::jsonb, v_s::text);
+  perform isolation_test.record('versions', 'studio_jobs', 'postgres', 'the look in words is kept', v_s2 = '{"text":"warm film"}'::jsonb, v_s2::text);
+  foreach bad in array array['[{"platform":"instagram"}]', '[{"platform":"x"},{"platform":"x"}]', '[{"platform":"myspace"}]', '[{"platform":"x","aspect_ratio":"7:1"}]', '"x"', '["x"]',
+      '[{"platform":"x"},{"platform":"linkedin"},{"platform":"facebook"},{"platform":"youtube"},{"platform":"instagram"}]']::jsonb[] loop
+    select * into res from isolation_test.try('postgres', format('select * from public.start_studio_job(%L, %L, %L, %L, %L::jsonb)', 'studio.brief', v_a, v_brand, v_user, v_brief || jsonb_build_object('also', bad)));
+    perform isolation_test.record('versions', 'studio_jobs', 'postgres', 'refused: ' || left(bad::text, 60), res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+
+  -- for a planned post: only the main one stands in for it
+  insert into public.strategies (org_id, brand_id, status, scope, content_calendar) values (v_a, v_brand, 'completed', 'day', '[{"title":"Spring","platform":"instagram"}]') returning id into v_plan;
+  select id into v_post from public.plan_posts where strategy_id = v_plan;
+  update public.studio_jobs set status = 'done', plan_post_id = v_post, copy = '{"hook":"Main","body":"Main body"}',
+    outputs = jsonb_build_array(jsonb_build_object('path', f || 'v.jpg', 'thumb_path', f || 'v-t.jpg', 'width', 1024, 'height', 1280,
+      'fits', jsonb_build_object('1:1', jsonb_build_object('path', f || 'v-sq.jpg', 'thumb_path', f || 'v-sq-t.jpg', 'width', 1024, 'height', 1024)))),
+    versions = '[{"platform":"linkedin","aspect_ratio":"1:1","hook":"A lesson","body":"Longer","hashtags":["#a"],"cta":"Call"},{"platform":"x","aspect_ratio":"4:5","hook":"Short","body":""}]'
+  where id = v_row;
+  select * into res from isolation_test.try('a_viewer', format('select public.save_studio_to_content(%L, 0)', v_row));
+  perform isolation_test.record('versions', 'save_studio_to_content', 'a_viewer', 'viewer cannot save', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_row));
+  select content_item_id, versions into v_item, v_s from public.studio_jobs where id = v_row;
+  v_li := (v_s->0->>'content_item_id')::uuid; v_x := (v_s->1->>'content_item_id')::uuid;
+  select count(*) into v_n from public.content_items where studio_job_id = v_row and org_id = v_a and brand_id = v_brand and status = 'ready';
+  perform isolation_test.record('versions', 'save_studio_to_content', 'a_owner', 'one post for each platform', res.state is null and v_n = 3, coalesce(res.msg, '') || ' items=' || v_n);
+  select count(*) into v_n from public.content_items where (id = v_li and platform = 'linkedin' and title = 'A lesson' and body = 'Longer' and cta = 'Call' and hashtags = '{#a}' and version_of = v_item and public.post_caption(content_items) = E'A lesson\n\nLonger\n\nCall\n\n#a')
+    or (id = v_x and platform = 'x' and title = 'Short' and version_of = v_item) or (id = v_item and platform = 'instagram' and title = 'Main' and version_of is null);
+  perform isolation_test.record('versions', 'content_items', 'postgres', 'each with its own words', v_n = 3, 'right=' || v_n);
+  select count(*) into v_n from public.content_item_media where org_id = v_a and ((content_item_id = v_li and path = f || 'v-sq.jpg' and height = 1024) or (content_item_id = v_x and path = f || 'v.jpg') or (content_item_id = v_item and path = f || 'v.jpg'));
+  perform isolation_test.record('versions', 'content_item_media', 'postgres', 'each with the picture in its shape', v_n = 3, 'right=' || v_n);
+  select count(*) into v_n from public.content_items where studio_job_id = v_row and plan_post_id = v_post;
+  perform isolation_test.record('versions', 'content_items', 'postgres', 'only the main post is the planned post', v_n = 1, 'linked=' || v_n);
+  select count(*) into v_n from isolation_test.try('b_owner', format('select 1 from public.content_items where id in (%L, %L)', v_li, v_x)) t where t.rows_affected > 0;
+  perform isolation_test.record('versions', 'content_items', 'b_owner', 'another workspace sees none of them', v_n = 0 and isolation_test.count_as('b_owner', format('select count(*) from public.content_items where version_of = %L', v_item)) = 0);
+
+  -- saving again: the same posts, an unchanged one keeps its approval, a published one is left alone
+  update public.content_items set status = 'approved' where false;
+  set local session_replication_role = replica;
+  update public.content_items set status = 'published' where id = v_x; update public.content_items set status = 'in_review' where id = v_li;
+  set local session_replication_role = origin;
+  perform isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_row));
+  select versions into v_s2 from public.studio_jobs where id = v_row;
+  select count(*) into v_n from public.content_items where studio_job_id = v_row;
+  perform isolation_test.record('versions', 'save_studio_to_content', 'a_owner', 'saving again makes no second copies', v_n = 3 and v_s2 = v_s, 'items=' || v_n);
+  select count(*) into v_n from public.content_items where (id = v_li and status = 'in_review') or (id = v_x and status = 'published');
+  perform isolation_test.record('versions', 'save_studio_to_content', 'a_owner', 'an unchanged version keeps its state, and so does a published one', v_n = 2, 'kept=' || v_n);
+  update public.studio_jobs set versions = jsonb_set(jsonb_set(versions, '{0,body}', '"Changed"'), '{1,body}', '"Changed"') where id = v_row;
+  perform isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_row));
+  select count(*) into v_n from public.content_items where (id = v_li and status = 'ready' and body = 'Changed') or (id = v_x and status = 'published' and body = '');
+  perform isolation_test.record('versions', 'save_studio_to_content', 'a_owner', 'a changed version needs a new review, a published one is not touched', v_n = 2, 'right=' || v_n);
+  -- an id of another workspace's post inside a version is not followed
+  update public.studio_jobs set versions = jsonb_build_array(jsonb_build_object('platform', 'facebook', 'body', 'Mine', 'content_item_id', (select id from public.content_items where org_id = v_b limit 1))) where id = v_row;
+  perform isolation_test.try('a_owner', format('select public.save_studio_to_content(%L, 0)', v_row));
+  select count(*) into v_n from public.content_items where body = 'Mine' and org_id <> v_a;
+  perform isolation_test.record('versions', 'save_versions', 'postgres', 'another workspace''s post is never written to', v_n = 0 and exists (select 1 from public.content_items where body = 'Mine' and org_id = v_a), 'foreign=' || v_n);
+
+  -- carousels and the videos made from them
+  select row_id into v_car from public.start_carousel_job('carousel.outline', v_a, v_brand, v_user, '{"topic":"Steps","platform":"instagram","slide_count":4,"also":[{"platform":"linkedin"}]}');
+  update public.carousel_jobs set status = 'done', copy = '{"body":"Swipe"}', outline = '[{"type":"cover","headline":"Steps"},{"type":"step"},{"type":"cta"}]', versions = '[{"platform":"linkedin","body":"A longer story","hashtags":["#b"]}]',
+    outputs = jsonb_build_object('slides', jsonb_build_array(jsonb_build_object('idx', 0, 'png_path', f || 's0.png', 'thumb_path', f || 's0-t.jpg'), jsonb_build_object('idx', 1, 'png_path', f || 's1.png', 'thumb_path', f || 's1-t.jpg'))) where id = v_car;
+  select * into res from isolation_test.try('a_owner', format('select public.save_carousel_to_content(%L)', v_car));
+  select count(*) into v_n from public.content_items c where c.carousel_job_id = v_car and c.platform = 'linkedin' and c.body = 'A longer story' and c.title = 'Steps' and (select count(*) from public.content_item_media m where m.content_item_id = c.id) = 2;
+  perform isolation_test.record('versions', 'save_carousel_to_content', 'a_owner', 'a carousel for two platforms, every slide in both', res.state is null and v_n = 1, coalesce(res.msg, '') || ' right=' || v_n);
+  select row_id into v_vid from public.start_video_job('video.motion', v_a, v_brand, v_user, jsonb_build_object('carousel_job_id', v_car));
+  select versions into v_s from public.video_jobs where id = v_vid;
+  perform isolation_test.record('versions', 'video_jobs', 'postgres', 'a video from a carousel goes to the same platforms, as new posts', v_s->0->>'body' = 'A longer story' and not (v_s->0 ? 'content_item_id'), v_s::text);
+  update public.video_jobs set status = 'done', copy = '{"title":"Steps","body":"Watch"}', outputs = jsonb_build_object('video_path', f || 'v.mp4', 'width', 1080, 'height', 1350) where id = v_vid;
+  select * into res from isolation_test.try('a_owner', format('select public.save_video_to_content(%L)', v_vid));
+  select count(*) into v_n from public.content_items c join public.content_item_media m on m.content_item_id = c.id where c.video_job_id = v_vid and m.kind = 'video' and m.path = f || 'v.mp4';
+  perform isolation_test.record('versions', 'save_video_to_content', 'a_owner', 'a video for two platforms', res.state is null and v_n = 2, coalesce(res.msg, '') || ' right=' || v_n);
+
+  -- a saved look may only show a picture of its own workspace
+  select * into res from isolation_test.try('a_admin', format('insert into public.style_presets (org_id, style_key, label, direction, example_path) values (%L, %L, %L, %L, %L)', v_a, 'with-picture', 'L', 'Soft light.', f || 'v-t.jpg'));
+  perform isolation_test.record('versions', 'style_presets', 'a_admin', 'a look with a picture of this workspace', res.state is null and res.rows_affected = 1, coalesce(res.msg, ''));
+  select * into res from isolation_test.try('a_admin', format('insert into public.style_presets (org_id, style_key, label, direction, example_path) values (%L, %L, %L, %L, %L)', v_a, 'stolen-picture', 'L', 'Soft light.', 'org/' || v_b || '/brand/x/p.jpg'));
+  perform isolation_test.record('versions', 'style_presets', 'a_admin', 'a picture of another workspace is refused', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+
+  -- nobody writes these from a browser
+  select * into res from isolation_test.try('a_owner', format('update public.studio_jobs set versions = %L where id = %L', '[]', v_row));
+  perform isolation_test.record('versions', 'studio_jobs', 'a_owner', 'not written from a browser', res.state is not null or res.rows_affected = 0, coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('a_owner', format('select private.save_versions(%L, %L, %L)', v_item, '[]', '{}'));
+  perform isolation_test.record('versions', 'save_versions', 'a_owner', 'browsers cannot call it', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
 -- C13. Weekly content batch (P07a step 5) -------------------------------------------------------
 do $$
 declare

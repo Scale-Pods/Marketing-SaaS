@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookmarkCheck, Check, Clock, Download, Film, Music, RefreshCw, Save, Sparkles, Trash2, Volume2 } from "lucide-react";
-import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, allShotsMade, runNeeds, shotProblem, type VideoEstimate, type VideoRedo } from "@growth-os/shared";
+import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, allShotsMade, runNeeds, shotProblem, type StudioPlatformId, type VideoEstimate, type VideoRedo } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { estimateVideoAction, generateVideoAction, saveVideoToContentAction, updateVideoStoryboardAction } from "@/app/(app)/video-studio/actions";
-import { submitForReviewAction } from "@/app/(app)/review/actions";
+import { PlatformTabs, PlatformWords, PostText, draftsOf, versionsOf, wordsOf } from "@/components/posts/PlatformWords";
+import { sendToReview } from "@/lib/client/send-to-review";
 import { VideoCostModal } from "./VideoCostModal";
 
 export type VideoAccess = "view" | "edit" | "full";
@@ -135,6 +136,7 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
   const poster = video.outputs.thumb_path ? signedUrls[video.outputs.thumb_path] : undefined;
 
   const [sent, setSent] = useState(false);
+  const [shown, setShown] = useState<StudioPlatformId>(video.platform);
 
   /** Saves the video to Creative Review, and (optionally) asks someone to review it. */
   function keep(review: boolean) {
@@ -144,13 +146,14 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
         notify(saved.error.message, "error");
         return;
       }
-      if (!review) notify("Saved to Creative Review", "success");
+      const posts = saved.data.contentItemIds.length;
+      if (!review) notify(posts > 1 ? `${posts} posts saved to Creative Review` : "Saved to Creative Review", "success");
       else {
-        const res = await submitForReviewAction({ itemId: saved.data.contentItemId as string });
-        if (!res.ok) notify(`Saved to Creative Review, but it was not sent for review: ${res.error.message}`, "error");
+        const problem = await sendToReview(saved.data.toReview);
+        if (problem) notify(`Saved to Creative Review, but not everything was sent for review: ${problem}`, "error");
         else {
           setSent(true);
-          notify("Sent to Creative Review", "success");
+          notify(posts > 1 ? `${posts} posts sent to Creative Review` : "Sent to Creative Review", "success");
         }
       }
       onChanged();
@@ -197,12 +200,8 @@ function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob;
       ) : (
         <EmptyState icon={<Film className="h-5 w-5" />} title="The preview link has expired" hint="Reload the page to get a fresh link." />
       )}
-      {video.copy.body && (
-        <div className="panel !p-3 text-xs text-foreground">
-          <p className="mb-1 font-semibold">Post copy</p>
-          <p className="whitespace-pre-wrap text-muted-foreground">{video.copy.body}</p>
-        </div>
-      )}
+      <PlatformTabs platforms={[video.platform, ...video.versions.map((v) => v.platform)]} value={shown} onChange={setShown} />
+      <PostText words={video.versions.find((v) => v.platform === shown) ?? video.copy} />
     </Card>
   );
 }
@@ -212,7 +211,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
   const [saving, startSave] = useTransition();
   const [starting, startMake] = useTransition();
 
-  const [body, setBody] = useState(video.copy.body ?? "");
+  const savedPosts = useMemo(() => draftsOf(video.platform, video.copy, video.versions), [video]);
+  const [posts, setPosts] = useState(savedPosts);
   const [shots, setShots] = useState(video.shots.map((s) => ({ idx: s.idx, seconds: s.seconds, scene: s.scene, onScreenText: s.on_screen_text })));
   const [voiceover, setVoiceover] = useState(video.voiceover);
   const [voiceId, setVoiceId] = useState(video.voice_id ?? "Charon");
@@ -231,14 +231,14 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
   const canSpend = access === "full";
   const dirty = useMemo(
     () =>
-      body !== (video.copy.body ?? "") ||
+      JSON.stringify(posts) !== JSON.stringify(savedPosts) ||
       voiceover !== video.voiceover ||
       voiceId !== (video.voice_id ?? "Charon") ||
       voiceScript !== (video.voice_script ?? "") ||
       music !== video.music ||
       shots.length !== video.shots.length ||
       shots.some((s, i) => s.idx !== video.shots[i]?.idx || s.scene !== video.shots[i]?.scene || s.seconds !== video.shots[i]?.seconds || s.onScreenText !== video.shots[i]?.on_screen_text),
-    [body, shots, voiceover, voiceId, voiceScript, music, video],
+    [posts, savedPosts, shots, voiceover, voiceId, voiceScript, music, video],
   );
   const problems = shots.map((s) => shotProblem(s.scene));
   const totalSeconds = shots.reduce((n, s) => n + s.seconds, 0);
@@ -274,7 +274,8 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
         videoJobId: video.id,
         shots,
         order: shots.map((s) => s.idx),
-        copy: { body },
+        copy: wordsOf(posts[0]!, false),
+        ...(posts.length > 1 && { versions: versionsOf(posts, false) }),
         voiceover,
         voiceId,
         voiceScript,
@@ -342,12 +343,7 @@ function StoryboardEditor({ video, access, onChanged }: { video: VideoJob; acces
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <label htmlFor="video-copy" className="text-xs font-semibold text-foreground">
-          Post copy
-        </label>
-        <textarea id="video-copy" rows={3} value={body} onChange={(e) => setBody(e.target.value)} disabled={!canEdit} maxLength={2200} placeholder="Caption to post alongside the video…" className={FIELD} />
-      </div>
+      <PlatformWords drafts={posts} onChange={setPosts} disabled={!canEdit} />
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         {shots.map((shot, i) => {

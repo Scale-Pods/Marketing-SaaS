@@ -14,6 +14,7 @@ import type { Brand, CalendarItem, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
+import { PlatformTicks, platformsProblem } from "@/components/posts/PlatformTicks";
 import { Chip } from "@/components/trend-alerts/Chip";
 import type { PlannedPick } from "@/lib/planned-post";
 import { startCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
@@ -26,7 +27,6 @@ const SOURCES: { value: SourceKind; label: string; icon: typeof Type }[] = [
   { value: "strategy", label: "The strategy", icon: Target },
 ];
 
-const PLATFORM_LABEL: Record<StudioPlatformId, string> = { instagram: "Instagram", linkedin: "LinkedIn", facebook: "Facebook", x: "X", youtube: "YouTube" };
 const SLIDE_COUNTS = Array.from({ length: CAROUSEL_SLIDE_LIMITS.max - CAROUSEL_SLIDE_LIMITS.min + 1 }, (_, i) => CAROUSEL_SLIDE_LIMITS.min + i);
 
 interface CarouselSetupFormProps {
@@ -53,11 +53,12 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
   const [signalId, setSignalId] = useState("");
   const [strategyId, setStrategyId] = useState(initialPlanned?.strategyId ?? "");
   const [planPostId, setPlanPostId] = useState(plannedItem?.id ?? "");
-  const [platform, setPlatform] = useState<StudioPlatformId>(plannedPlatform ?? "instagram");
+  const [platforms, setPlatforms] = useState<StudioPlatformId[]>([plannedPlatform ?? "instagram"]);
   const [aspectRatio, setAspectRatio] = useState<CarouselRatio>("4:5");
   const [slideCount, setSlideCount] = useState<number>(CAROUSEL_SLIDE_LIMITS.default);
 
   const strategy = strategies.find((s) => s.id === strategyId) ?? null;
+  const planned = STUDIO_PLATFORMS.find((p) => p === strategy?.content_calendar?.find((x) => x.id === planPostId)?.platform.toLowerCase()) ?? (sourceKind === "strategy" ? plannedPlatform : undefined);
 
   function pickTrend(id: string) {
     setSignalId(id);
@@ -70,17 +71,18 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
     if (!row) return;
     setTopic(row.title);
     const p = STUDIO_PLATFORMS.find((x) => x === row.platform.toLowerCase());
-    if (p) setPlatform(p);
+    if (p) setPlatforms([p, ...platforms.filter((x) => x !== p && platforms.length > 1)]);
   }
 
-  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(planPostId));
+  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(planPostId)) && !platformsProblem(platforms, "slides", slideCount, planned);
 
   function draft() {
     startTransition(async () => {
       const res = await startCarouselOutlineAction({
         brandId: selectedBrandId,
         topic: topic.trim(),
-        platform,
+        platform: platforms[0]!,
+        also: platforms.slice(1),
         aspectRatio,
         slideCount,
         sourceKind,
@@ -183,13 +185,9 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
         className="input w-full"
       />
 
-      <div className={row}>
-        <span className={label}>Platform</span>
-        {STUDIO_PLATFORMS.map((p) => (
-          <Chip key={p} active={platform === p} onClick={() => setPlatform(p)}>
-            {PLATFORM_LABEL[p]}
-          </Chip>
-        ))}
+      <div className="flex flex-wrap items-start gap-2">
+        <span className={`${label} pt-2`}>Platforms</span>
+        <PlatformTicks value={platforms} onChange={setPlatforms} kind="slides" count={slideCount} planned={planned} />
       </div>
       <div className={row}>
         <span className={label}>Shape</span>

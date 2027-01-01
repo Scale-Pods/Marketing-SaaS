@@ -13,6 +13,7 @@ export * from "./metered";
 export * from "./prompts/alerts";
 export * from "./images";
 export * from "./image-providers";
+export * from "./prompts/versions";
 export * from "./prompts/studio";
 export * from "./prompts/carousel";
 export * from "./video";

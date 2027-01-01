@@ -1,7 +1,8 @@
-import { AppError, buildImagePrompt, cleanPosterLine, getStudioStyle, type StudioRatio, type StudioStyle } from "@growth-os/shared";
+import { AppError, OWN_LOOK_ID, buildImagePrompt, cleanPosterLine, fitWords, getStudioStyle, ownLookStyle, styleFromPreset, versionShape, type OwnLook, type PlatformVersion, type StudioRatio, type StudioStyle } from "@growth-os/shared";
 import {
   buildStudioBriefPrompt,
   findUnapprovedStatistics,
+  VERSION_TOKENS,
   generateJson,
   runImages,
   validateStudioBrief,
@@ -13,7 +14,8 @@ import type { StudioJob, StudioOutput, StudioSlide } from "@growth-os/db";
 import type { Handler, Logger } from "../runner";
 import type { ObjectStore } from "../r2";
 import { removeUnapprovedStatistics } from "../research/clean";
-import { finishImage } from "./image-ops";
+import { alsoFor, writtenVersions } from "../versions";
+import { cutImage, finishImage } from "./image-ops";
 import type { StudioChain, StudioStore } from "./store";
 
 interface BriefDeps {
@@ -49,13 +51,16 @@ async function continueBatch(step: "brief" | "pictures", s: StudioJob, chain: St
   }
 }
 
-/** The look for a studio job: a built-in one, or the workspace's own. */
+/** The shapes the pictures are also cut to, for the other platforms. */
+const otherShapes = (versions: readonly PlatformVersion[], drawn: StudioRatio): StudioRatio[] => [...new Set(versions.flatMap((v) => (v.aspect_ratio && v.aspect_ratio !== drawn ? [v.aspect_ratio] : [])))];
+
+/** The look for a studio job: a built-in one, or one the workspace saved. */
 async function lookFor(store: StudioStore, s: StudioJob): Promise<StudioStyle> {
   const builtIn = getStudioStyle(s.style_id);
   if (builtIn) return builtIn;
   const own = await store.workspaceLook(s.org_id, s.style_id);
   if (!own) throw new AppError("VALIDATION_ERROR", "That look is no longer available. Choose another one.", 400);
-  return { id: own.id, label: own.label, bestFor: "", direction: own.direction, avoid: own.avoid, defaultRatio: "1:1", rendersText: own.renders_text, thumbnail: null };
+  return styleFromPreset({ ...own, style_key: own.id, default_ratio: "1:1" });
 }
 
 function studioIdFrom(input: unknown): { studioJobId: string; slide: number | null } {
@@ -79,15 +84,24 @@ export function studioBriefHandler(d: BriefDeps): Handler {
 
     try {
       const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
-      const style = await lookFor(d.store, s);
+      // A look of their own: the AI puts it into art direction, unless an example picture is all there is to go by.
+      const own = s.style_id === OWN_LOOK_ID;
+      const ratio = s.aspect_ratio as StudioRatio;
+      const hasPicture = Boolean(s.reference_media_path);
+      const typed = s.look?.text?.trim() ?? "";
+      const askLook = own && (typed !== "" || !hasPicture);
+      const known = own ? ownLookStyle({}, hasPicture) : await lookFor(d.store, s);
+      const also = alsoFor(s.versions ?? []);
       const slides = s.post_type === "carousel" ? (s.slide_count ?? 5) : 0;
       const prompt = buildStudioBriefPrompt(ctx, {
         topic: s.topic,
         platform: s.platform,
         postType: s.post_type,
         slideCount: slides,
-        styleLabel: style.label,
-        rendersText: style.rendersText,
+        also,
+        styleLabel: known?.label ?? "",
+        rendersText: known?.rendersText ?? false,
+        ownLook: askLook ? { text: typed, hasPicture } : null,
         sourceText: await d.store.sourceText(s),
       });
       const res = await generateJson(d.gateway, {
@@ -97,15 +111,23 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         model: d.model,
         system: prompt.system,
         user: prompt.user,
-        maxOutputTokens: slides ? 2500 : 1200,
-        validate: (v) => validateStudioBrief(v, slides),
+        maxOutputTokens: (slides ? 2500 : 1200) + also.length * VERSION_TOKENS + (askLook ? 300 : 0),
+        validate: (v) => validateStudioBrief(v, slides, { also, look: askLook }),
       });
       const b = res.data;
+      const look: OwnLook = askLook ? { ...(typed ? { text: typed } : {}), ...b.look } : {};
+      const style = askLook ? ownLookStyle(look, hasPicture) : known;
+      if (!style) throw new AppError("PROVIDER_ERROR", "The look could not be worked out. Nothing was charged. Please try again.", 502);
 
       // Approved facts only: invented statistics are cut from the copy, and a poster line carrying one is dropped.
       const clean = (t: string) => removeUnapprovedStatistics(t, ctx);
       const safeLine = (t: string) => (findUnapprovedStatistics(t, ctx).length ? "" : cleanPosterLine(t));
       const posterLine = style.rendersText ? safeLine(b.poster_line || b.hook) : "";
+
+      // A picture made of words is not cut: the words would be lost. For a described look that is known only now.
+      const asked = (s.versions ?? []).map((v) => (v.aspect_ratio ? { ...v, aspect_ratio: versionShape(v.platform, ratio, style.rendersText) } : v));
+      const prompted = (subject: string, line: string) =>
+        buildImagePrompt({ subject, style, colors: ctx.colors, posterLine: line, reference: hasPicture, willBeCut: otherShapes(asked, ratio).length > 0 });
 
       const studioSlides: StudioSlide[] = b.slides.map((sl, idx) => {
         const line = style.rendersText ? safeLine(sl.poster_line || sl.title) : "";
@@ -114,7 +136,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
           title: clean(sl.title),
           caption: clean(sl.caption),
           subject: sl.subject,
-          image_prompt: buildImagePrompt({ subject: sl.subject, style, colors: ctx.colors, posterLine: line }),
+          image_prompt: prompted(sl.subject, line),
           status: "pending",
           error: null,
           output: null,
@@ -122,11 +144,13 @@ export function studioBriefHandler(d: BriefDeps): Handler {
       });
 
       await d.store.saveBrief(s.id, job.org_id, {
-        copy: { hook: clean(b.hook), body: clean(b.body), hashtags: b.hashtags, cta: clean(b.cta) },
+        copy: fitWords({ hook: clean(b.hook), body: clean(b.body), hashtags: b.hashtags, cta: clean(b.cta) }, s.platform),
         subject: b.subject,
         poster_line: posterLine,
-        image_prompt: buildImagePrompt({ subject: b.subject, style, colors: ctx.colors, posterLine }),
+        image_prompt: prompted(b.subject, posterLine),
         slides: studioSlides,
+        versions: writtenVersions(asked, b.versions, ctx),
+        look,
       });
       await continueBatch("brief", s, d.chain, d.store, d.log);
       return { output: { studioJobId: s.id }, costCredits: res.credits };
@@ -210,6 +234,15 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
                 d.objects.put(out.raw_path, f.raw, "image/jpeg"),
                 d.objects.put(out.thumb_path, f.thumb, "image/jpeg"),
               ]).catch(storageFailed("The picture was made but could not be saved"));
+              // The other platforms get the same picture in their own shape: cut here, not bought again.
+              for (const shape of otherShapes(s.versions ?? [], ratio)) {
+                const cut = await cutImage(img.data, shape, logo);
+                const base = `${folder}/${name}-${shape.replace(":", "x")}`;
+                const fit = { path: `${base}.jpg`, thumb_path: `${base}-thumb.jpg`, width: cut.width, height: cut.height };
+                await Promise.all([d.objects.put(fit.path, cut.image, "image/jpeg"), d.objects.put(fit.thumb_path, cut.thumb, "image/jpeg")]).catch(storageFailed("The picture was made but could not be saved"));
+                await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: fit.path, sizeBytes: cut.image.length, width: cut.width, height: cut.height, userId: job.created_by });
+                out.fits = { ...out.fits, [shape]: fit };
+              }
               await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: out.path, sizeBytes: f.stamped.length, width: f.width, height: f.height, userId: job.created_by });
               if (s.post_type === "single") outputs.push(out);
               else {

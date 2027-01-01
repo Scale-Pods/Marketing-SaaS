@@ -5,6 +5,7 @@ import {
   buildShotPrompt,
   carouselOutlineSchema,
   estimateVideo,
+  fitWords,
   videoCostModel,
   getVideoType,
   isVoice,
@@ -14,8 +15,9 @@ import {
   type CarouselSlide,
   type ShotSeconds,
 } from "@growth-os/shared";
-import { buildStoryboardPrompt, generateJson, runVideo, validateStoryboard, type GatewayDeps, type Spend, type VideoDeps } from "@growth-os/ai";
+import { VERSION_TOKENS, buildStoryboardPrompt, generateJson, runVideo, validateStoryboard, type GatewayDeps, type Spend, type VideoDeps } from "@growth-os/ai";
 import type { Handler, Logger } from "../runner";
+import { alsoFor, writtenVersions } from "../versions";
 import type { ObjectStore } from "../r2";
 import type { BrowserPool } from "../render/browser";
 import type { CarouselRenderer } from "../render/carousel";
@@ -96,7 +98,8 @@ export function videoStoryboardHandler(d: Common & { gateway: GatewayDeps; model
       const shotCount = clamp(Math.round(Number(input.shot_count) || type.defaultShots), 1, 6);
       const seconds = ([4, 6, 8].includes(Number(input.seconds)) ? Number(input.seconds) : type.defaultSeconds) as ShotSeconds;
       const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
-      const prompt = buildStoryboardPrompt(ctx, { topic: v.topic, platform: v.platform, type, shotCount, seconds, voiceover: v.voiceover });
+      const also = alsoFor(v.versions ?? []);
+      const prompt = buildStoryboardPrompt(ctx, { topic: v.topic, platform: v.platform, also, type, shotCount, seconds, voiceover: v.voiceover });
       const res = await generateJson(d.gateway, {
         orgId: job.org_id,
         userId: job.created_by,
@@ -104,8 +107,8 @@ export function videoStoryboardHandler(d: Common & { gateway: GatewayDeps; model
         model: d.model,
         system: prompt.system,
         user: prompt.user,
-        maxOutputTokens: 2500,
-        validate: (x) => validateStoryboard(x, { shotCount, seconds, voiceover: v.voiceover }, ctx),
+        maxOutputTokens: 2500 + also.length * VERSION_TOKENS,
+        validate: (x) => validateStoryboard(x, { shotCount, seconds, voiceover: v.voiceover, also }, ctx),
       });
       const sb = res.data;
       const shots: VideoShotRow[] = sb.shots.map((s, idx) => {
@@ -114,7 +117,8 @@ export function videoStoryboardHandler(d: Common & { gateway: GatewayDeps; model
       });
       await d.store.saveStoryboard(v.id, job.org_id, {
         shots,
-        copy: { title: sb.title, body: sb.caption, hashtags: sb.hashtags },
+        copy: { title: sb.title, ...fitWords({ body: sb.caption, hashtags: sb.hashtags }, v.platform) },
+        versions: writtenVersions(v.versions ?? [], sb.versions, ctx),
         voiceScript: sb.voiceoverScript,
         musicPrompt: defaultMusicPrompt(v.topic),
       });

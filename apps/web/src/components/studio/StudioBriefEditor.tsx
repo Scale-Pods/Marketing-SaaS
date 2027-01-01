@@ -6,6 +6,7 @@ import type { StudioJob } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
+import { PlatformWords, draftsOf, versionsOf, wordsOf } from "@/components/posts/PlatformWords";
 import { estimateStudioAction, generateStudioAction, updateStudioDraftAction } from "@/app/(app)/studio/actions";
 
 interface StudioBriefEditorProps {
@@ -14,17 +15,12 @@ interface StudioBriefEditorProps {
   onPicturesStarted: (jobId: string) => void;
 }
 
-const field = "block space-y-1.5 text-xs font-semibold text-foreground";
-
 /** The copy and the image prompt, editable before any picture is paid for. */
 export function StudioBriefEditor({ studioJob, onSaved, onPicturesStarted }: StudioBriefEditorProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
 
-  const [hook, setHook] = useState(studioJob.copy?.hook ?? "");
-  const [body, setBody] = useState(studioJob.copy?.body ?? "");
-  const [hashtags, setHashtags] = useState((studioJob.copy?.hashtags ?? []).join(" "));
-  const [cta, setCta] = useState(studioJob.copy?.cta ?? "");
+  const [posts, setPosts] = useState(() => draftsOf(studioJob.platform, studioJob.copy, studioJob.versions));
   const [prompt, setPrompt] = useState(studioJob.image_prompt ?? "");
   const [slides, setSlides] = useState(studioJob.slides ?? []);
   const [credits, setCredits] = useState<number | null>(null);
@@ -45,16 +41,8 @@ export function StudioBriefEditor({ studioJob, onSaved, onPicturesStarted }: Stu
   async function save(): Promise<boolean> {
     const res = await updateStudioDraftAction({
       studioJobId: studioJob.id,
-      copy: {
-        hook: hook.trim(),
-        body: body.trim(),
-        cta: cta.trim(),
-        hashtags: hashtags
-          .split(/[\s,]+/)
-          .map((t) => t.trim().replace(/^#+/, ""))
-          .filter(Boolean)
-          .map((t) => `#${t}`),
-      },
+      copy: wordsOf(posts[0]!, true),
+      ...(posts.length > 1 && { versions: versionsOf(posts, true) }),
       ...(carousel ? { slides: slides.map((s) => ({ idx: s.idx, title: s.title, caption: s.caption, imagePrompt: s.image_prompt })) } : { imagePrompt: prompt.trim() }),
     });
     if (!res.ok) notify(res.error.message, "error");
@@ -88,23 +76,8 @@ export function StudioBriefEditor({ studioJob, onSaved, onPicturesStarted }: Stu
   return (
     <div className="space-y-5">
       <Card className="space-y-4 p-5">
-        <h3 className="text-sm font-semibold text-foreground">Copy</h3>
-        <label className={field}>
-          Hook
-          <input value={hook} maxLength={300} onChange={(e) => setHook(e.target.value)} className="input w-full font-normal" />
-        </label>
-        <label className={field}>
-          Body
-          <textarea rows={4} maxLength={3000} value={body} onChange={(e) => setBody(e.target.value)} className="input w-full font-normal" />
-        </label>
-        <label className={field}>
-          Call to action
-          <input value={cta} maxLength={300} onChange={(e) => setCta(e.target.value)} className="input w-full font-normal" />
-        </label>
-        <label className={field}>
-          Hashtags
-          <input value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#marketing #growth" className="input w-full font-normal" />
-        </label>
+        <h3 className="text-sm font-semibold text-foreground">Text</h3>
+        <PlatformWords drafts={posts} onChange={setPosts} full />
       </Card>
 
       <Card className="space-y-3 p-5">

@@ -21,7 +21,7 @@ const outline = [
 ];
 
 function row(over: Partial<CarouselRow> = {}): CarouselRow {
-  return { id: "car-1", org_id: ORG, brand_id: BRAND, job_id: "job-1", status: "drafting", source_kind: "topic", source_ref: {}, topic: "Coffee", platform: "instagram", aspect_ratio: "4:5", slide_count: 3, outline: [], exports: ["png"], created_by: "u", ...over };
+  return { id: "car-1", org_id: ORG, brand_id: BRAND, job_id: "job-1", status: "drafting", source_kind: "topic", source_ref: {}, plan_post_id: null, topic: "Coffee", platform: "instagram", versions: [], aspect_ratio: "4:5", slide_count: 3, outline: [], exports: ["png"], created_by: "u", ...over };
 }
 
 class MemStore implements CarouselStore {
@@ -52,8 +52,8 @@ class MemStore implements CarouselStore {
   async logoKey() {
     return this.logo;
   }
-  async saveOutline(_id: string, _o: string, o: unknown[], copy: unknown) {
-    Object.assign(this.r, { status: "draft_ready", outline: o });
+  async saveOutline(_id: string, _o: string, o: unknown[], copy: unknown, versions: CarouselRow["versions"]) {
+    Object.assign(this.r, { status: "draft_ready", outline: o, versions });
     this.copy = copy;
   }
   async progress(_id: string, _o: string, p: { done: number; total: number; stage: string }) {
@@ -122,6 +122,12 @@ async function main() {
     assert.deepEqual(store.copy, { body: "Swipe for the steps.", hashtags: ["#coffee"] }, "an invented figure is cut from the caption");
     assert.ok((r.costCredits ?? 0) >= 1);
     assert.deepEqual(g.log, ["reserve", "settle"]);
+  }
+  {
+    const store = new MemStore(row({ versions: [{ platform: "linkedin" }] }));
+    const g = gateway({ caption: "Swipe.", hashtags: [], slides: outline, versions: { linkedin: { body: "We grew 300% last year. A longer story.", hashtags: ["a"] } } });
+    await carouselOutlineHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(job());
+    assert.deepEqual(store.r.versions, [{ platform: "linkedin", body: "A longer story.", hashtags: ["#a"] }], "its text for LinkedIn, checked the same way");
   }
   {
     const store = new MemStore(row());

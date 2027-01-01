@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { BackToPlan } from "@/components/journey/BackToPlan";
 import type { PlannedPick } from "@/lib/planned-post";
+import type { SavedLook } from "./LookCard";
 import { StudioHistory } from "./StudioHistory";
 import { StudioJobPanel } from "./StudioJobPanel";
 import { StudioSetupForm } from "./StudioSetupForm";
@@ -29,7 +30,11 @@ interface StudioViewProps {
   signedUrls: Record<string, string>;
   models: ModelInfo[];
   defaultModel: string;
-  modelCredits: Record<string, number | null>;
+  /** By model, then shape: the credits for one picture, two pictures, and so on. */
+  modelCredits: Record<string, Record<string, number[]> | null>;
+  savedLooks: SavedLook[];
+  /** May save a look for the workspace, or delete one. */
+  canManageLooks: boolean;
 }
 
 export function StudioView({
@@ -46,6 +51,8 @@ export function StudioView({
   models,
   defaultModel,
   modelCredits,
+  savedLooks,
+  canManageLooks,
 }: StudioViewProps) {
   const router = useRouter();
   const initialJob = initialJobId ? (studioJobs.find((j) => j.id === initialJobId) ?? null) : null;
@@ -69,6 +76,8 @@ export function StudioView({
       key={job.id}
       studioJob={job}
       signedUrls={signedUrls}
+      savedLooks={savedLooks}
+      canSaveLook={canManageLooks}
       startedJobId={started[job.id] ?? null}
       onStarted={onStarted}
       onReplaced={(id, jobId) => {
@@ -107,6 +116,9 @@ export function StudioView({
             models={models}
             defaultModel={defaultModel}
             modelCredits={modelCredits}
+            savedLooks={savedLooks}
+            canManageLooks={canManageLooks}
+            onLooksChanged={() => router.refresh()}
             onBriefStarted={(studioJobId, jobId) => {
               onStarted(studioJobId, jobId);
               setActiveId(studioJobId);

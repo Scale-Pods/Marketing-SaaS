@@ -4,22 +4,26 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, BookmarkCheck, Check, Info, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
-import type { StudioJob } from "@growth-os/db";
+import { OWN_LOOK_ID, type StudioPlatformId } from "@growth-os/shared";
+import type { StudioJob, StudioOutput } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
-import { submitForReviewAction } from "@/app/(app)/review/actions";
+import { PlatformTabs, PostText } from "@/components/posts/PlatformWords";
+import { sendToReview } from "@/lib/client/send-to-review";
 import { estimateStudioAction, generateStudioAction, saveStudioToContentAction } from "@/app/(app)/studio/actions";
 import { Lightbox } from "./Lightbox";
+import { SaveLook } from "./SaveLook";
 
 interface StudioResultsProps {
   studioJob: StudioJob;
   signedUrls: Record<string, string>;
+  canSaveLook: boolean;
   onRedoStarted: (jobId: string) => void;
   onSaved: () => void;
 }
 
-export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }: StudioResultsProps) {
+export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarted, onSaved }: StudioResultsProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [picked, setPicked] = useState(0);
@@ -27,11 +31,16 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
   const [redoCredits, setRedoCredits] = useState<number | null>(null);
   const [contentId, setContentId] = useState<string | null>(studioJob.content_item_id);
   const [sent, setSent] = useState(false);
+  const [shown, setShown] = useState<StudioPlatformId>(studioJob.platform);
 
   const carousel = studioJob.post_type === "carousel";
   const outputs = studioJob.outputs ?? [];
   const slides = studioJob.slides ?? [];
-  const urlOf = (o: { path: string; thumb_path: string } | null | undefined) => (o ? (signedUrls[o.path] ?? signedUrls[o.thumb_path]) : undefined);
+  // What is posted on the platform being looked at: its own words, and the picture cut to its shape.
+  const version = studioJob.versions.find((v) => v.platform === shown);
+  const words = version ?? studioJob.copy ?? {};
+  const fitOf = (o: StudioOutput) => (version?.aspect_ratio ? o.fits?.[version.aspect_ratio] : undefined);
+  const urlOf = (o: StudioOutput | null | undefined) => (o ? (signedUrls[fitOf(o)?.path ?? o.path] ?? signedUrls[o.path] ?? signedUrls[o.thumb_path]) : undefined);
 
   useEffect(() => setContentId(studioJob.content_item_id), [studioJob.id, studioJob.content_item_id]);
 
@@ -65,19 +74,19 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
         notify(saved.error.message, "error");
         return;
       }
-      const itemId = saved.data.contentItemId as string;
-      setContentId(itemId);
+      setContentId(saved.data.contentItemId);
+      const posts = saved.data.contentItemIds.length;
       if (review) {
-        const res = await submitForReviewAction({ itemId });
-        if (!res.ok) {
-          notify(`Saved to Creative Review, but it was not sent for review: ${res.error.message}`, "error");
+        const problem = await sendToReview(saved.data.toReview);
+        if (problem) {
+          notify(`Saved to Creative Review, but not everything was sent for review: ${problem}`, "error");
           onSaved();
           return;
         }
         setSent(true);
-        notify("Sent to Creative Review", "success");
+        notify(posts > 1 ? `${posts} posts sent to Creative Review` : "Sent to Creative Review", "success");
       } else {
-        notify("Saved to Creative Review", "success");
+        notify(posts > 1 ? `${posts} posts saved to Creative Review` : "Saved to Creative Review", "success");
       }
       onSaved();
     });
@@ -85,7 +94,7 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
 
   const unstamped = outputs.some((o) => o.stamped === false) || slides.some((s) => s.output && s.output.stamped === false);
   const complete = carousel ? slides.length > 0 && slides.every((s) => s.output) : outputs.length > 0;
-  const caption = [studioJob.copy?.hook, studioJob.copy?.body, studioJob.copy?.cta].filter(Boolean).join("\n\n");
+  const caption = [words.hook, words.body, words.cta].filter(Boolean).join("\n\n");
 
   return (
     <Card className="space-y-4 p-5">
@@ -100,6 +109,8 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
           )}
         </div>
       </div>
+
+      <PlatformTabs platforms={[studioJob.platform, ...studioJob.versions.map((v) => v.platform)]} value={shown} onChange={setShown} />
 
       {studioJob.error_message && (
         <p role="status" className="panel flex items-start gap-2 !p-3 text-xs text-foreground">
@@ -163,6 +174,12 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
             })}
       </div>
 
+      <PostText words={words} />
+
+      {canSaveLook && complete && studioJob.style_id === OWN_LOOK_ID && studioJob.look.direction && (
+        <SaveLook key={studioJob.id} studioJobId={studioJob.id} variant={carousel ? 0 : picked} suggested={(studioJob.look.text ?? "").slice(0, 40)} onSaved={onSaved} />
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         {contentId ? (
           <Link href="/review" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
@@ -184,9 +201,9 @@ export function StudioResults({ studioJob, signedUrls, onRedoStarted, onSaved }:
       {zoom && (
         <Lightbox
           url={zoom.url}
-          platform={studioJob.platform}
+          platform={shown}
           caption={caption}
-          hashtags={studioJob.copy?.hashtags ?? []}
+          hashtags={words.hashtags ?? []}
           onClose={() => setZoom(null)}
           footer={
             !carousel ? (

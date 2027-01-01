@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BrandContext } from "@growth-os/shared";
+import type { BrandContext, PlatformVersion, StudioPlatformId } from "@growth-os/shared";
 import { supabaseStudioStore } from "../studio/store";
 
 export interface VideoShotRow {
@@ -30,7 +30,9 @@ export interface VideoRow {
   mode: "motion" | "clips";
   video_type: string;
   topic: string;
-  platform: string;
+  platform: StudioPlatformId;
+  /** The other platforms it is made for. */
+  versions: PlatformVersion[];
   aspect_ratio: "9:16" | "16:9" | "4:5" | "1:1";
   engine: "gemini-omni-1.2-flash" | null;
   resolution: "720p" | "1080p" | "4k" | null;
@@ -71,7 +73,7 @@ export interface VideoStore {
   loadBrandContext(orgId: string, brandId: string): Promise<BrandContext>;
   logoKey(orgId: string, brandId: string): Promise<string | null>;
   carousel(id: string, orgId: string): Promise<CarouselForVideo | null>;
-  saveStoryboard(id: string, orgId: string, s: { shots: VideoShotRow[]; copy: { title: string; body: string; hashtags: string[] }; voiceScript: string; musicPrompt: string }): Promise<void>;
+  saveStoryboard(id: string, orgId: string, s: { shots: VideoShotRow[]; copy: { title: string; body?: string; hashtags?: string[] }; versions: PlatformVersion[]; voiceScript: string; musicPrompt: string }): Promise<void>;
   saveShots(id: string, orgId: string, shots: VideoShotRow[]): Promise<void>;
   saveAudio(id: string, orgId: string, audio: VideoRow["audio"]): Promise<void>;
   progress(id: string, orgId: string, p: { done: number; total: number; stage: string }): Promise<void>;
@@ -82,7 +84,7 @@ export interface VideoStore {
 }
 
 const COLS =
-  "id, org_id, brand_id, job_id, status, mode, video_type, topic, platform, aspect_ratio, engine, resolution, carousel_job_id, shots, voiceover, voice_id, voice_script, music, music_prompt, audio, outputs, estimated_usd, cost_usd, cost_credits, created_by";
+  "id, org_id, brand_id, job_id, status, mode, video_type, topic, platform, versions, aspect_ratio, engine, resolution, carousel_job_id, shots, voiceover, voice_id, voice_script, music, music_prompt, audio, outputs, estimated_usd, cost_usd, cost_credits, created_by";
 
 function must(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}: ${error.message}`);
@@ -107,7 +109,7 @@ export function supabaseVideoStore(db: SupabaseClient): VideoStore {
     async saveStoryboard(id, orgId, s) {
       const { error } = await db
         .from("video_jobs")
-        .update({ status: "draft_ready", shots: s.shots, copy: s.copy, voice_script: s.voiceScript || null, music_prompt: s.musicPrompt, error_message: null })
+        .update({ status: "draft_ready", shots: s.shots, copy: s.copy, versions: s.versions, voice_script: s.voiceScript || null, music_prompt: s.musicPrompt, error_message: null })
         .eq("id", id)
         .eq("org_id", orgId)
         .eq("status", "drafting");

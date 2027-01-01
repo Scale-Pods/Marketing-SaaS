@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { AppError, buildBrandContext, getStudioStyle, type BrandContext } from "@growth-os/shared";
+import { AppError, buildBrandContext, fullCaption, getStudioStyle, type BrandContext } from "@growth-os/shared";
 import { ProviderFailure, type CreditLedger, type GatewayDeps, type ImageDeps, type ImageProvider } from "@growth-os/ai";
 import type { StudioJob } from "@growth-os/db";
 import { studioBriefHandler, studioGenerateHandler } from "../src/studio/handlers";
@@ -40,6 +40,9 @@ function studioRow(over: Partial<StudioJob> = {}): StudioJob {
     slide_count: null,
     reference_media_path: null,
     copy: {},
+    versions: [],
+    look: {},
+    plan_post_id: null,
     subject: null,
     poster_line: null,
     image_prompt: null,
@@ -214,6 +217,53 @@ async function main() {
     assert.match(store.row().image_prompt!, /Use no words at all/);
   }
 
+  // ---- one idea for several platforms: each version is saved with its own words, checked and short enough ----
+  {
+    const versions: StudioJob["versions"] = [{ platform: "linkedin", aspect_ratio: "1:1" }, { platform: "x", aspect_ratio: "4:5" }];
+    const store = new MemStore(studioRow({ versions }));
+    const long = Array.from({ length: 12 }, (_, i) => `Sentence number ${"abcdefghijkl"[i]} goes here now.`).join(" ");
+    const g = textGateway(() => ({
+      hook: "Hook", body: "Body", hashtags: [], cta: "", subject: SUBJECT, poster_line: "", slides: [],
+      versions: { linkedin: { hook: "A lesson. 300% faster.", body: "For people at work.", hashtags: ["a"], cta: "Book a demo" }, x: { hook: "Sharp", body: long, hashtags: ["a", "b"], cta: "Book" } },
+    }));
+    await studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
+    const [li, x] = store.row().versions;
+    assert.deepEqual(li, { platform: "linkedin", aspect_ratio: "1:1", hook: "A lesson.", body: "For people at work.", hashtags: ["#a"], cta: "Book a demo" }, "an invented figure is cut there too");
+    assert.ok(fullCaption(x!).length <= 280 && x!.hook === "Sharp" && x!.body!.endsWith("."), "the post for X fits, in whole sentences");
+    assert.match(store.row().image_prompt!, /Keep everything that matters near the middle/, "the picture is also cut to a square");
+  }
+  {
+    const store = new MemStore(studioRow({ versions: [{ platform: "linkedin", aspect_ratio: "1:1" }] }));
+    const g = textGateway(() => ({ hook: "Hook", body: "Body", hashtags: [], cta: "", subject: SUBJECT, poster_line: "", slides: [] }));
+    await assert.rejects(studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({})));
+    assert.equal(store.row().status, "failed", "a missing version is not passed over in silence");
+    assert.ok(g.log.includes("release"));
+  }
+
+  // ---- a look in their own words -----------------------------------------------------------------------------
+  {
+    const look = { direction: "Flat pastel film still, even light, centred framing, matte surface.", avoid: "clutter", has_words: false, brand_colours: false };
+    const reply = (extra = {}) => textGateway(() => ({ hook: "Hook", body: "Body", hashtags: [], cta: "", subject: SUBJECT, poster_line: "Not wanted", slides: [], ...extra }));
+    const typed = new MemStore(studioRow({ style_id: "own", look: { text: "pastel, like an old film" } }));
+    await studioBriefHandler({ store: typed, gateway: reply({ look }).d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
+    assert.deepEqual(typed.row().look, { text: "pastel, like an old film", direction: look.direction, avoid: "clutter", renders_text: false, brand_colours: false });
+    assert.ok(typed.row().image_prompt!.includes(look.direction) && !typed.row().image_prompt!.includes("#FF5500"), "their look, without the brand's colours");
+    assert.equal(typed.row().poster_line, "", "no words in the picture when none were asked for");
+
+    const words = new MemStore(studioRow({ style_id: "own", look: { text: "big bold words" }, versions: [{ platform: "linkedin", aspect_ratio: "1:1" }] }));
+    await studioBriefHandler({ store: words, gateway: reply({ look: { ...look, has_words: true }, versions: { linkedin: { body: "B" } } }).d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
+    assert.equal(words.row().versions[0]!.aspect_ratio, "4:5", "a picture made of words is not cut");
+    assert.equal(words.row().poster_line, "Not wanted");
+
+    const none = new MemStore(studioRow({ style_id: "own" }));
+    await assert.rejects(studioBriefHandler({ store: none, gateway: reply().d, model: "gpt-6-luna", log: quietLog })(ctxFor({})), undefined, "left to the AI, so the AI must choose one");
+
+    const picture = new MemStore(studioRow({ style_id: "own", reference_media_path: `org/${ORG}/x.jpg` }));
+    await studioBriefHandler({ store: picture, gateway: reply().d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
+    assert.deepEqual(picture.row().look, {}, "an example picture needs no words");
+    assert.match(picture.row().image_prompt!, /example of the look only.*same medium, lighting/s);
+  }
+
   // ---- brief failure is written to the studio row --------------------------------------------------------
   {
     const store = new MemStore(studioRow());
@@ -256,6 +306,28 @@ async function main() {
     assert.equal(store.assets.length, 2, "each image is recorded for storage accounting");
     assert.deepEqual(im.log.map((x) => x.split(":")[0]), ["reserve", "settle"]);
     assert.equal(row.cost_credits, r.costCredits);
+  }
+
+  // ---- the other platforms' shapes are cut from the same picture: one purchase, more files ----------------------
+  {
+    const store = new MemStore(studioRow({
+      status: "generating", image_prompt: `${SUBJECT} Photo.`, variant_count: 1,
+      versions: [{ platform: "linkedin", aspect_ratio: "1:1" }, { platform: "facebook", aspect_ratio: "1:1" }, { platform: "x", aspect_ratio: "4:5" }],
+    }));
+    const objects = memObjects();
+    store.logo = `org/${ORG}/brand/${BRAND}/logo.png`;
+    objects.files.set(store.logo, await sharp({ create: { width: 400, height: 120, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }).png().toBuffer());
+    const im = imageDeps(["ok"]);
+    await studioGenerateHandler({ store, images: im.d, objects, log: quietLog })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } }));
+    const o = store.row().outputs[0]!;
+    assert.equal(im.prompts().length, 1, "one picture is bought");
+    assert.deepEqual(Object.keys(o.fits ?? {}), ["1:1"], "one square for both platforms, none for the shape it already has");
+    const sq = o.fits!["1:1"]!;
+    assert.equal(sq.width, sq.height);
+    assert.ok(sq.path.startsWith(`org/${ORG}/brand/${BRAND}/studio/studio-1/`) && objects.files.has(sq.path) && objects.files.has(sq.thumb_path));
+    const corner = await sharp(objects.files.get(sq.path)!).extract({ left: 60, top: 50, width: 1, height: 1 }).raw().toBuffer();
+    assert.ok(corner[0]! > 240, "the logo is put on the cut picture, not cut off");
+    assert.equal(store.assets.length, 2, "both files count towards storage");
   }
 
   // ---- storage that refuses files stops the job BEFORE any picture is bought -----------------------------------

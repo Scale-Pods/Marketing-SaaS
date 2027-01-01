@@ -1,5 +1,5 @@
 import "server-only";
-import { AppError, getStudioStyle } from "@growth-os/shared";
+import { AppError, OWN_LOOK_ID, STUDIO_RATIOS, getStudioStyle, styleFromPreset, type StudioStyle } from "@growth-os/shared";
 import { cachedCostSource, currentModel, estimateImages, imageModels, supabaseCostSource, type CostSource } from "@growth-os/ai";
 import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
@@ -18,13 +18,17 @@ export function assertImageModel(id: string, aspectRatio: string, withReference 
   return m;
 }
 
-/** A built-in look, or one of this workspace's own enabled looks (read with the caller's own access). */
-export async function assertLook(ctx: OrgContext, id: string): Promise<{ defaultRatio: string }> {
+/**
+ * A built-in look, one of this workspace's own saved looks (read with the caller's own access), or null for a look that
+ * is described in words or left to the AI.
+ */
+export async function assertLook(ctx: OrgContext, id: string): Promise<StudioStyle | null> {
+  if (id === OWN_LOOK_ID) return null;
   const builtIn = getStudioStyle(id);
-  if (builtIn) return { defaultRatio: builtIn.defaultRatio };
-  const { data } = await ctx.supabase.from("style_presets").select("default_ratio").eq("org_id", ctx.orgId).eq("style_key", id).eq("enabled", true).maybeSingle();
+  if (builtIn) return builtIn;
+  const { data } = await ctx.supabase.from("style_presets").select("style_key, label, direction, avoid, default_ratio, renders_text, brand_colours").eq("org_id", ctx.orgId).eq("style_key", id).eq("enabled", true).maybeSingle();
   if (!data) throw new AppError("VALIDATION_ERROR", "That look is not available.", 400);
-  return { defaultRatio: data.default_ratio };
+  return styleFromPreset(data);
 }
 
 /** Prices are global configuration the browser cannot read; the server reads them with the admin client. */
@@ -44,6 +48,24 @@ export async function estimateStudioImages(a: { model: string; aspectRatio: stri
     return await estimateImages(prices(), a);
   } catch {
     throw new AppError("VALIDATION_ERROR", "That image model has no price set, so it cannot be used yet.", 400);
+  }
+}
+
+/**
+ * What pictures cost with one model, for the form: credits by shape, then by number of pictures (one picture first).
+ * A shape that is not square costs more with some models. Null when the model has no price, so it is not offered.
+ */
+export async function studioPriceList(model: string, most: number): Promise<Record<string, number[]> | null> {
+  try {
+    const list: Record<string, number[]> = {};
+    for (const ratio of STUDIO_RATIOS) {
+      const row: number[] = [];
+      for (let count = 1; count <= most; count++) row.push((await estimateImages(prices(), { model, aspectRatio: ratio, count })).credits);
+      list[ratio] = row;
+    }
+    return list;
+  } catch {
+    return null;
   }
 }
 

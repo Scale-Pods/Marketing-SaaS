@@ -23,6 +23,7 @@ import type { Brand, CarouselJob, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { PlatformTicks } from "@/components/posts/PlatformTicks";
 import { Chip } from "@/components/trend-alerts/Chip";
 import { startMotionVideoAction, startVideoStoryboardAction } from "@/app/(app)/video-studio/actions";
 import type { PlannedPick } from "@/lib/planned-post";
@@ -38,7 +39,6 @@ const SOURCES: { value: Source; label: string; icon: typeof Type }[] = [
   { value: "strategy", label: "The strategy", icon: Target },
   { value: "topic", label: "My own topic", icon: Type },
 ];
-const PLATFORM_LABEL: Record<Platform, string> = { instagram: "Instagram", linkedin: "LinkedIn", facebook: "Facebook", x: "X", youtube: "YouTube" };
 
 interface Props {
   brands: Brand[];
@@ -74,7 +74,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
   const [planPostId, setPlanPostId] = useState(plannedItem?.id ?? "");
   const [source, setSource] = useState<Source>(plannedItem ? "strategy" : "topic");
   const [topic, setTopic] = useState(plannedItem?.title ?? "");
-  const [platform, setPlatform] = useState<Platform>(STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase()) ?? "instagram");
+  const [platforms, setPlatforms] = useState<Platform[]>([STUDIO_PLATFORMS.find((p) => p === plannedItem?.platform.toLowerCase()) ?? "instagram"]);
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
   const [resolution, setResolution] = useState<VideoResolution>("720p");
   const [shotCount, setShotCount] = useState<number>(VIDEO_TYPES[0]!.defaultShots);
@@ -111,7 +111,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
     startTransition(async () => {
       const res =
         mode === "clips"
-          ? await startVideoStoryboardAction({ brandId, topic: topic.trim(), platform, videoType, aspectRatio: aspect, resolution, shotCount, seconds, voiceover, voiceId: voiceover ? voiceId : undefined, music, planPostId: source === "strategy" && planPostId ? planPostId : undefined })
+          ? await startVideoStoryboardAction({ brandId, topic: topic.trim(), platform: platforms[0]!, also: platforms.slice(1), videoType, aspectRatio: aspect, resolution, shotCount, seconds, voiceover, voiceId: voiceover ? voiceId : undefined, music, planPostId: source === "strategy" && planPostId ? planPostId : undefined })
           : await startMotionVideoAction({ carouselJobId: carouselId, voiceover, voiceId: voiceover ? voiceId : undefined, music });
       if (!res.ok) {
         notify(res.error.message, "error");
@@ -205,7 +205,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
                       setPlanPostId(item?.id ?? "");
                       setTopic(item?.title ?? "");
                       const p = STUDIO_PLATFORMS.find((x) => x === item?.platform.toLowerCase());
-                      if (p) setPlatform(p);
+                      if (p) setPlatforms([p, ...platforms.filter((x) => x !== p && platforms.length > 1)]);
                     }}
                     className="input w-full"
                   >
@@ -221,10 +221,8 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
             </section>
 
             <section className="space-y-2.5">
-              <Row label="Platform">
-                {STUDIO_PLATFORMS.map((p) => (
-                  <Chip key={p} active={platform === p} onClick={() => setPlatform(p)}>{PLATFORM_LABEL[p]}</Chip>
-                ))}
+              <Row label="Platforms">
+                <PlatformTicks value={platforms} onChange={setPlatforms} kind="video" />
               </Row>
               <Row label="Shape">
                 <Chip active={aspect === "9:16"} onClick={() => setAspect("9:16")}>Vertical 9:16</Chip>

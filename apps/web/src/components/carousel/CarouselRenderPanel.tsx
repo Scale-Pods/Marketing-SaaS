@@ -3,13 +3,14 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowRight, BookmarkCheck, Download, Film, Maximize2, RefreshCw } from "lucide-react";
-import type { CarouselExport } from "@growth-os/shared";
+import type { CarouselExport, StudioPlatformId } from "@growth-os/shared";
 import type { CarouselJob } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { submitForReviewAction } from "@/app/(app)/review/actions";
+import { PlatformTabs, PostText } from "@/components/posts/PlatformWords";
+import { sendToReview } from "@/lib/client/send-to-review";
 import { renderCarouselAction, saveCarouselToContentAction } from "@/app/(app)/carousel-studio/actions";
 import { ExportChoice } from "./ExportChoice";
 
@@ -28,6 +29,7 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
   const [zoom, setZoom] = useState<{ url: string; title: string } | null>(null);
   const [contentId, setContentId] = useState<string | null>(carousel.content_item_id);
   const [sent, setSent] = useState(false);
+  const [shown, setShown] = useState<StudioPlatformId>(carousel.platform);
 
   const slides = carousel.outputs?.slides ?? [];
   const pdfUrl = carousel.outputs?.pdf_path ? signedUrls[carousel.outputs.pdf_path] : undefined;
@@ -52,15 +54,15 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
         notify(saved.error.message, "error");
         return;
       }
-      const itemId = saved.data.contentItemId as string;
-      setContentId(itemId);
-      if (!review) notify("Saved to Creative Review", "success");
+      setContentId(saved.data.contentItemId);
+      const posts = saved.data.contentItemIds.length;
+      if (!review) notify(posts > 1 ? `${posts} posts saved to Creative Review` : "Saved to Creative Review", "success");
       else {
-        const res = await submitForReviewAction({ itemId });
-        if (!res.ok) notify(`Saved to Creative Review, but it was not sent for review: ${res.error.message}`, "error");
+        const problem = await sendToReview(saved.data.toReview);
+        if (problem) notify(`Saved to Creative Review, but not everything was sent for review: ${problem}`, "error");
         else {
           setSent(true);
-          notify("Sent to Creative Review", "success");
+          notify(posts > 1 ? `${posts} posts sent to Creative Review` : "Sent to Creative Review", "success");
         }
       }
       onSaved();
@@ -114,6 +116,9 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
           );
         })}
       </div>
+
+      <PlatformTabs platforms={[carousel.platform, ...carousel.versions.map((v) => v.platform)]} value={shown} onChange={setShown} />
+      <PostText words={carousel.versions.find((v) => v.platform === shown) ?? carousel.copy ?? {}} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
         {contentId ? (

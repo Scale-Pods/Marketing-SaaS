@@ -59,5 +59,8 @@ export function useJob(jobId: string | null) {
     };
   }, [jobId]);
 
-  return { job, error, finished: job ? TERMINAL.has(job.status) : false };
+  // Right after another job is watched, the state still holds the one before it. That one having finished says nothing
+  // about this one: a page that refreshed on it would never refresh again.
+  const current = job?.id === jobId ? job : null;
+  return { job: current, error, finished: current ? TERMINAL.has(current.status) : false };
 }

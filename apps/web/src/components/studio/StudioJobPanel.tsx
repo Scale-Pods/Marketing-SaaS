@@ -3,7 +3,7 @@
 import { useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, RefreshCw } from "lucide-react";
-import { getStudioStyle } from "@growth-os/shared";
+import { OWN_LOOK_ID, getStudioStyle } from "@growth-os/shared";
 import type { StudioJob } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -13,12 +13,15 @@ import { BackToPlan } from "@/components/journey/BackToPlan";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { generateStudioAction, startStudioBriefAction } from "@/app/(app)/studio/actions";
+import type { SavedLook } from "./LookCard";
 import { StudioBriefEditor } from "./StudioBriefEditor";
 import { StudioResults } from "./StudioResults";
 
 interface StudioJobPanelProps {
   studioJob: StudioJob;
   signedUrls: Record<string, string>;
+  savedLooks: SavedLook[];
+  canSaveLook: boolean;
   /** A job started in this visit that the page has not caught up with yet. */
   startedJobId: string | null;
   onStarted: (studioJobId: string, jobId: string) => void;
@@ -26,8 +29,11 @@ interface StudioJobPanelProps {
   onReplaced: (studioJobId: string, jobId: string) => void;
 }
 
+const lookName = (job: StudioJob, saved: SavedLook[]) =>
+  job.style_id === OWN_LOOK_ID ? (job.look.text || job.reference_media_path ? "Your own look" : "Look chosen for you") : (getStudioStyle(job.style_id)?.label ?? saved.find((s) => s.key === job.style_id)?.label ?? "Saved look");
+
 /** One studio post: its progress, then the brief to review, then the pictures. Used on the page and in the window. */
-export function StudioJobPanel({ studioJob, signedUrls, startedJobId, onStarted, onReplaced }: StudioJobPanelProps) {
+export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook, startedJobId, onStarted, onReplaced }: StudioJobPanelProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -61,7 +67,11 @@ export function StudioJobPanel({ studioJob, signedUrls, startedJobId, onStarted,
         brandId: studioJob.brand_id,
         topic: studioJob.topic,
         platform: studioJob.platform,
+        also: studioJob.versions.map((v) => v.platform),
         styleId: studioJob.style_id,
+        lookText: studioJob.look.text,
+        referenceMediaPath: studioJob.reference_media_path ?? undefined,
+        ...(studioJob.plan_post_id && { sourceKind: "strategy" as const, planPostId: studioJob.plan_post_id }),
         aspectRatio: studioJob.aspect_ratio,
         model: studioJob.model,
         postType: studioJob.post_type,
@@ -82,8 +92,11 @@ export function StudioJobPanel({ studioJob, signedUrls, startedJobId, onStarted,
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <PlatformBadge platform={studioJob.platform} />
+        {studioJob.versions.map((v) => (
+          <PlatformBadge key={v.platform} platform={v.platform} />
+        ))}
         <Badge tone="blue">{studioJob.aspect_ratio}</Badge>
-        <Badge tone="orange">{getStudioStyle(studioJob.style_id)?.label ?? studioJob.style_id}</Badge>
+        <Badge tone="orange">{lookName(studioJob, savedLooks)}</Badge>
         {studioJob.post_type === "carousel" && <Badge tone="grey">Carousel</Badge>}
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{studioJob.topic}</span>
         <BackToPlan strategyId={studioJob.source_ref.strategy_id} />
@@ -105,7 +118,7 @@ export function StudioJobPanel({ studioJob, signedUrls, startedJobId, onStarted,
 
       {studioJob.status === "draft_ready" && !busy && <StudioBriefEditor key={studioJob.updated_at} studioJob={studioJob} onSaved={() => router.refresh()} onPicturesStarted={started} />}
 
-      {studioJob.status === "done" && !busy && <StudioResults studioJob={studioJob} signedUrls={signedUrls} onRedoStarted={started} onSaved={() => router.refresh()} />}
+      {studioJob.status === "done" && !busy && <StudioResults studioJob={studioJob} signedUrls={signedUrls} canSaveLook={canSaveLook} onRedoStarted={started} onSaved={() => router.refresh()} />}
     </div>
   );
 }

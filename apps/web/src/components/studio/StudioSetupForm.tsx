@@ -1,31 +1,32 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Coins, Image as ImageIcon, Layers, Sparkles, Target, TrendingUp, Type, Upload, X } from "lucide-react";
+import { Coins, Image as ImageIcon, Layers, Sparkles, Target, TrendingUp, Type } from "lucide-react";
 import { clsx } from "clsx";
 import {
   CAROUSEL_SLIDES,
   ESTIMATED_CREDITS,
   MAX_VARIANTS,
-  PLATFORM_DEFAULT_RATIO,
+  OWN_LOOK_ID,
+  PLATFORM_LIMITS,
   STUDIO_PLATFORMS,
   STUDIO_RATIOS,
-  STUDIO_STYLES,
+  getStudioStyle,
+  shapeFor,
+  versionShape,
   type StudioPlatformId,
   type StudioRatio,
-  type StudioStyle,
 } from "@growth-os/shared";
 import type { ModelInfo } from "@growth-os/ai";
 import type { Brand, CalendarItem, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
+import { PlatformTicks, platformsProblem } from "@/components/posts/PlatformTicks";
 import { Chip } from "@/components/trend-alerts/Chip";
 import { startStudioBriefAction } from "@/app/(app)/studio/actions";
-import { uploadBrandFile } from "@/lib/client/upload";
 import type { PlannedPick } from "@/lib/planned-post";
-import { StudioLookPicker } from "./StudioLookPicker";
+import { LookCard, type LookChoice, type SavedLook } from "./LookCard";
 
 type SourceKind = "topic" | "trend" | "strategy";
 
@@ -50,7 +51,11 @@ interface StudioSetupFormProps {
   models: ModelInfo[];
   defaultModel: string;
   /** Credits for one picture with each model; null when it has no price and cannot be used. */
-  modelCredits: Record<string, number | null>;
+  modelCredits: Record<string, Record<string, number[]> | null>;
+  savedLooks: SavedLook[];
+  /** Owners and admins only. */
+  canManageLooks: boolean;
+  onLooksChanged: () => void;
   onBriefStarted: (studioJobId: string, jobId: string) => void;
 }
 
@@ -65,6 +70,9 @@ export function StudioSetupForm({
   models,
   defaultModel,
   modelCredits,
+  savedLooks,
+  canManageLooks,
+  onLooksChanged,
   onBriefStarted,
 }: StudioSetupFormProps) {
   const { notify } = useToast();
@@ -79,39 +87,37 @@ export function StudioSetupForm({
   const [signalId, setSignalId] = useState(startSignal?.id ?? "");
   const [strategyId, setStrategyId] = useState(initialPlanned?.strategyId ?? "");
   const [planPostId, setPlanPostId] = useState(plannedItem?.id ?? "");
-  const [platform, setPlatform] = useState<StudioPlatformId>(plannedPlatform ?? "instagram");
+  const [platforms, setPlatforms] = useState<StudioPlatformId[]>([plannedPlatform ?? "instagram"]);
   const [postType, setPostType] = useState<"single" | "carousel">("single");
   const [variantCount, setVariantCount] = useState(2);
   const [slideCount, setSlideCount] = useState<number>(CAROUSEL_SLIDES.default);
-  const [styleId, setStyleId] = useState<string>(STUDIO_STYLES[0]?.id ?? "editorial-photo");
+  const [look, setLook] = useState<LookChoice>({ styleId: OWN_LOOK_ID, text: "", reference: null });
   const [model, setModel] = useState<string>(defaultModel);
-  const [ratio, setRatio] = useState<StudioRatio>(plannedPlatform ? PLATFORM_DEFAULT_RATIO[plannedPlatform] : (STUDIO_STYLES[0]?.defaultRatio ?? PLATFORM_DEFAULT_RATIO.instagram));
-  const [reference, setReference] = useState<{ key: string; preview: string } | null>(null);
+  const [ratio, setRatio] = useState<StudioRatio>(shapeFor([plannedPlatform ?? "instagram"]));
   const [uploading, setUploading] = useState(false);
 
   const selectedModel = models.find((m) => m.id === model) ?? models[0];
   const allowedRatios = useMemo(() => STUDIO_RATIOS.filter((r) => (selectedModel?.aspectRatios ?? STUDIO_RATIOS).includes(r)), [selectedModel]);
   const maxVariants = Math.min(MAX_VARIANTS, selectedModel?.maxVariants ?? MAX_VARIANTS);
   const strategy = strategies.find((s) => s.id === strategyId) ?? null;
-  const perPicture = modelCredits[model] ?? null;
   const pictures = postType === "carousel" ? slideCount : variantCount;
-  const look = STUDIO_STYLES.find((s) => s.id === styleId);
+  const total = modelCredits[model]?.[ratio]?.[pictures - 1] ?? null;
+  const planned = STUDIO_PLATFORMS.find((p) => p === strategy?.content_calendar?.find((x) => x.id === planPostId)?.platform.toLowerCase()) ?? (sourceKind === "strategy" ? plannedPlatform : undefined);
+  const blocked = platformsProblem(platforms, "picture", postType === "carousel" ? slideCount : 1, planned);
+  const madeOfWords = getStudioStyle(look.styleId)?.rendersText ?? savedLooks.find((s) => s.key === look.styleId)?.madeOfWords ?? false;
+  const cuts = platforms.slice(1).map((p) => `${PLATFORM_LIMITS[p].label} ${versionShape(p, ratio, madeOfWords)}`);
 
   // A shape the chosen model cannot make is swapped for one it can; a reference it cannot use is dropped.
   useEffect(() => {
     if (!allowedRatios.includes(ratio)) setRatio(allowedRatios[0] ?? "1:1");
-    if (!selectedModel?.acceptsReferenceImage) setReference(null);
+    if (!selectedModel?.acceptsReferenceImage) setLook((l) => (l.reference ? { ...l, reference: null } : l));
     if (variantCount > maxVariants) setVariantCount(maxVariants);
   }, [allowedRatios, ratio, selectedModel, variantCount, maxVariants]);
 
   const prefer = (r: StudioRatio) => allowedRatios.includes(r) && setRatio(r);
-  const pickPlatform = (p: StudioPlatformId) => {
-    setPlatform(p);
-    prefer(PLATFORM_DEFAULT_RATIO[p]);
-  };
-  const pickLook = (s: StudioStyle) => {
-    setStyleId(s.id);
-    prefer(s.defaultRatio);
+  const pickPlatforms = (next: StudioPlatformId[]) => {
+    setPlatforms(next);
+    prefer(shapeFor(next));
   };
 
   function pickTrend(id: string) {
@@ -125,31 +131,20 @@ export function StudioSetupForm({
     if (!row) return;
     setTopic(row.title);
     const p = STUDIO_PLATFORMS.find((x) => x === row.platform.toLowerCase());
-    if (p) pickPlatform(p);
+    if (p) pickPlatforms([p, ...platforms.filter((x) => x !== p && platforms.length > 1)]);
   }
 
-  async function upload(file: File | undefined) {
-    if (!file) return;
-    setUploading(true);
-    try {
-      const up = await uploadBrandFile("reference-image", file, selectedBrandId);
-      setReference({ key: up.key, preview: URL.createObjectURL(file) });
-    } catch (e) {
-      notify(e instanceof Error ? e.message : "The upload did not finish.", "error");
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(planPostId)) && perPicture !== null;
+  const ready = Boolean(topic.trim()) && (sourceKind !== "trend" || Boolean(signalId)) && (sourceKind !== "strategy" || Boolean(planPostId)) && total !== null && !blocked;
 
   function writeBrief() {
     startTransition(async () => {
       const res = await startStudioBriefAction({
         brandId: selectedBrandId,
         topic: topic.trim(),
-        platform,
-        styleId,
+        platform: platforms[0]!,
+        also: platforms.slice(1),
+        styleId: look.styleId,
+        lookText: look.styleId === OWN_LOOK_ID ? look.text.trim() || undefined : undefined,
         aspectRatio: ratio,
         model,
         postType,
@@ -158,7 +153,7 @@ export function StudioSetupForm({
         sourceKind,
         signalId: sourceKind === "trend" ? signalId : undefined,
         planPostId: sourceKind === "strategy" ? planPostId : undefined,
-        referenceMediaPath: reference?.key,
+        referenceMediaPath: look.styleId === OWN_LOOK_ID ? look.reference?.key : undefined,
       });
       if (!res.ok) {
         notify(res.error.message, "error");
@@ -261,14 +256,18 @@ export function StudioSetupForm({
         </label>
       </Card>
 
-      <Card className="space-y-3 p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-xs font-semibold text-foreground">Look</h3>
-          <span className="text-xs text-muted-foreground">{look?.bestFor}</span>
-        </div>
-        <p className="text-xs text-muted-foreground">The art direction, not the subject: it decides whether the image reads as a photograph, a poster or a render.</p>
-        <StudioLookPicker value={styleId} onChange={pickLook} />
-      </Card>
+      <LookCard
+        value={look}
+        onChange={setLook}
+        // with several platforms the shape follows the platforms, not the look
+        onShape={(r) => platforms.length === 1 && prefer(r)}
+        brandId={selectedBrandId}
+        saved={savedLooks}
+        canDelete={canManageLooks}
+        takesPicture={Boolean(selectedModel?.acceptsReferenceImage)}
+        onBusy={setUploading}
+        onDeleted={onLooksChanged}
+      />
 
       <Card className="space-y-5 p-5">
         <div>
@@ -289,20 +288,8 @@ export function StudioSetupForm({
         </div>
 
         <div>
-          <Label>Platform</Label>
-          <div className="flex flex-wrap gap-2">
-            {STUDIO_PLATFORMS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={platform === p}
-                onClick={() => pickPlatform(p)}
-                className={clsx("rounded-full border-2 p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", platform === p ? "border-primary" : "border-border")}
-              >
-                <PlatformBadge platform={p} />
-              </button>
-            ))}
-          </div>
+          <Label>Platforms</Label>
+          <PlatformTicks value={platforms} onChange={pickPlatforms} kind="picture" count={postType === "carousel" ? slideCount : 1} planned={planned} />
         </div>
 
         <div>
@@ -315,13 +302,14 @@ export function StudioSetupForm({
             ))}
             <span aria-hidden className="ml-1 rounded border border-border bg-fill-secondary" style={{ width: (26 * ratioW) / ratioH, height: 26 }} />
           </div>
+          {cuts.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Cut to fit the others at no extra cost: {cuts.join(", ")}.</p>}
         </div>
 
         <div>
           <Label>Model</Label>
           <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
             {models.map((m) => {
-              const credits = modelCredits[m.id] ?? null;
+              const credits = modelCredits[m.id]?.[ratio]?.[0] ?? null;
               return (
                 <button
                   key={m.id}
@@ -342,9 +330,9 @@ export function StudioSetupForm({
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-foreground">{postType === "carousel" ? "How many slides" : "How many options"}</h3>
-            {perPicture !== null && (
+            {total !== null && (
               <span className="text-xs font-semibold text-primary">
-                About {perPicture * pictures} credits for {pictures} {postType === "carousel" ? (pictures === 1 ? "slide" : "slides") : pictures === 1 ? "image" : "images"}
+                About {total} {total === 1 ? "credit" : "credits"} for {pictures} {postType === "carousel" ? (pictures === 1 ? "slide" : "slides") : pictures === 1 ? "image" : "images"}
               </span>
             )}
           </div>
@@ -362,26 +350,6 @@ export function StudioSetupForm({
                 ))}
           </div>
         </div>
-
-        {selectedModel?.acceptsReferenceImage && (
-          <div>
-            <Label>Reference image (optional)</Label>
-            {reference ? (
-              <div className="relative h-24 w-24">
-                <img src={reference.preview} alt="Reference" className="h-24 w-24 rounded-lg object-cover" />
-                <button type="button" onClick={() => setReference(null)} aria-label="Remove reference image" className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-white">
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ) : (
-              <label className="btn-ghost inline-flex cursor-pointer items-center gap-1.5 text-xs">
-                <Upload className="h-3.5 w-3.5" /> {uploading ? "Uploading…" : "Upload a reference"}
-                <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading} onChange={(e) => void upload(e.target.files?.[0])} className="sr-only" />
-              </label>
-            )}
-            <p className="mt-1.5 text-xs text-muted-foreground">The picture copies this image's look, not its content.</p>
-          </div>
-        )}
       </Card>
 
       <div className="flex flex-wrap items-center justify-end gap-3">

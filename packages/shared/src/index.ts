@@ -57,4 +57,5 @@ export * from "./setup";
 export * from "./journey";
 export * from "./plan";
 export * from "./business-profile";
+export * from "./platform-versions";
 export * from "./plan-schedule";

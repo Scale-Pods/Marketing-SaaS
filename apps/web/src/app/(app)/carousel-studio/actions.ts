@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AppError, CAROUSEL_EXPORTS, CAROUSEL_RATIOS, CAROUSEL_SLIDE_LIMITS, ESTIMATED_CREDITS, STUDIO_PLATFORMS, carouselOutlineSchema, outlineProblem } from "@growth-os/shared";
 import type { CarouselJob, Json } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
+import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
@@ -59,6 +60,8 @@ export const startCarouselOutlineAction = withOrgAction(
         brandId: uuid,
         topic: z.string().trim().min(1).max(1000),
         platform: z.enum(STUDIO_PLATFORMS),
+        /** The other platforms to write it for. */
+        also: alsoInput,
         aspectRatio: z.enum(CAROUSEL_RATIOS).default("4:5"),
         slideCount: z.number().int().min(CAROUSEL_SLIDE_LIMITS.min).max(CAROUSEL_SLIDE_LIMITS.max).default(CAROUSEL_SLIDE_LIMITS.default),
         sourceKind: z.enum(["topic", "trend", "strategy"]).default("topic"),
@@ -76,6 +79,7 @@ export const startCarouselOutlineAction = withOrgAction(
     const r = await startCarouselJob(ctx, "carousel.outline", i.brandId, {
       topic: i.topic,
       platform: i.platform,
+      also: askedVersions(i.platform, i.also, { kind: "slides", count: i.slideCount }),
       aspect_ratio: i.aspectRatio,
       slide_count: i.slideCount,
       source_kind: i.sourceKind,
@@ -101,6 +105,8 @@ export const updateCarouselOutlineAction = withOrgAction(
           .strict()
           .optional(),
         aspectRatio: z.enum(CAROUSEL_RATIOS).optional(),
+        /** The words for the other platforms. */
+        versions: versionEditsInput,
       })
       .strict(),
   },
@@ -115,6 +121,7 @@ export const updateCarouselOutlineAction = withOrgAction(
       patch.slide_count = patch.outline.length;
     }
     if (i.copy) patch.copy = { ...c.copy, ...i.copy };
+    if (i.versions) patch.versions = editedVersions(c.versions, i.versions);
     if (i.aspectRatio) patch.aspect_ratio = i.aspectRatio;
     if (Object.keys(patch).length === 0) throw new AppError("VALIDATION_ERROR", "Nothing to change.", 400);
 
@@ -137,13 +144,13 @@ export const renderCarouselAction = withOrgAction(
   },
 );
 
-/** Keep it: a rendered carousel becomes a ready content item with every slide in order (PDF and MP4 kept alongside). */
+/** Keep it: a rendered carousel becomes a ready post for each platform, with every slide in order (PDF and MP4 kept alongside). */
 export const saveCarouselToContentAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ carouselJobId: uuid }).strict() }, async (ctx, i) => {
   const { data, error } = await ctx.supabase.rpc("save_carousel_to_content", { p_carousel: i.carouselJobId });
   if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
   revalidatePath("/carousel-studio");
   revalidatePath("/review");
-  return { contentItemId: data };
+  return savedPosts(ctx, "carousel_jobs", i.carouselJobId, data as string);
 });
 
 /** Remove a carousel for good. Its files go too, unless a copy saved to the content library still uses them. */

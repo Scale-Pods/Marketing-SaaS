@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Clapperboard, Pencil, RefreshCw } from "lucide-react";
+import { PLATFORM_LIMITS } from "@growth-os/shared";
 import type { Brand, CarouselJob, Strategy, TrendSignal } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -88,7 +89,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
         else jobStarted(c.id, res.data.jobId);
         return;
       }
-      const res = await startCarouselOutlineAction({ brandId: c.brand_id, topic: c.topic, platform: c.platform, aspectRatio: c.aspect_ratio, slideCount: c.slide_count });
+      const res = await startCarouselOutlineAction({ brandId: c.brand_id, topic: c.topic, platform: c.platform, also: c.versions.map((v) => v.platform), aspectRatio: c.aspect_ratio, slideCount: c.slide_count });
       if (!res.ok) notify(res.error.message, "error");
       else {
         select(res.data.carouselJobId);
@@ -140,7 +141,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
                 <div className="min-w-0">
                   <p className="text-sm text-foreground">{current.topic}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {current.platform} · {current.aspect_ratio} · {current.slide_count} slides
+                    {[current.platform, ...current.versions.map((v) => v.platform)].map((p) => PLATFORM_LIMITS[p].label).join(", ")} · {current.aspect_ratio} · {current.slide_count} slides
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

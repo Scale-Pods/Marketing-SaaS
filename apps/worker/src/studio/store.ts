@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BrandContext } from "@growth-os/shared";
+import type { BrandContext, OwnLook, PlatformVersion } from "@growth-os/shared";
 import type { StudioCopy, StudioJob, StudioOutput, StudioSlide } from "@growth-os/db";
 import { supabaseResearchStore } from "../research/store";
 
@@ -9,6 +9,7 @@ export interface StudioLook {
   direction: string;
   avoid: string;
   renders_text: boolean;
+  brand_colours: boolean;
 }
 
 /** Everything the studio handlers need from storage. The real one uses the service role and always filters by org. */
@@ -20,7 +21,7 @@ export interface StudioStore {
   workspaceLook(orgId: string, key: string): Promise<StudioLook | null>;
   /** Text describing where the idea came from (trend signal or strategy calendar item). */
   sourceText(s: StudioJob): Promise<string | null>;
-  saveBrief(id: string, orgId: string, b: { copy: StudioCopy; subject: string; poster_line: string; image_prompt: string; slides: StudioSlide[] }): Promise<void>;
+  saveBrief(id: string, orgId: string, b: { copy: StudioCopy; subject: string; poster_line: string; image_prompt: string; slides: StudioSlide[]; versions: PlatformVersion[]; look: OwnLook }): Promise<void>;
   saveProgress(id: string, orgId: string, patch: { outputs?: StudioOutput[]; slides?: StudioSlide[] }): Promise<void>;
   finish(id: string, orgId: string, patch: { status: "done" | "failed"; outputs?: StudioOutput[]; slides?: StudioSlide[]; error_message?: string | null; add_credits: number }): Promise<void>;
   fail(id: string, orgId: string, message: string): Promise<void>;
@@ -105,15 +106,15 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
     },
     loadBrandContext: (orgId, brandId) => research.loadBrandContext(orgId, brandId),
     async workspaceLook(orgId, key) {
-      const { data, error } = await db.from("style_presets").select("style_key, label, direction, avoid, renders_text").eq("org_id", orgId).eq("style_key", key).eq("enabled", true).maybeSingle();
+      const { data, error } = await db.from("style_presets").select("style_key, label, direction, avoid, renders_text, brand_colours").eq("org_id", orgId).eq("style_key", key).eq("enabled", true).maybeSingle();
       must(error, "load workspace look");
-      return data ? { id: data.style_key, label: data.label, direction: data.direction, avoid: data.avoid, renders_text: data.renders_text } : null;
+      return data ? { id: data.style_key, label: data.label, direction: data.direction, avoid: data.avoid, renders_text: data.renders_text, brand_colours: data.brand_colours } : null;
     },
     sourceText: (s) => describeSource(db, s.org_id, s.brand_id, { ...s.source_ref, plan_post_id: s.plan_post_id }),
     async saveBrief(id, orgId, b) {
       const { error } = await db
         .from("studio_jobs")
-        .update({ status: "draft_ready", copy: b.copy, subject: b.subject, poster_line: b.poster_line || null, image_prompt: b.image_prompt, slides: b.slides, error_message: null })
+        .update({ status: "draft_ready", copy: b.copy, subject: b.subject, poster_line: b.poster_line || null, image_prompt: b.image_prompt, slides: b.slides, versions: b.versions, look: b.look, error_message: null })
         .eq("id", id)
         .eq("org_id", orgId);
       must(error, "save brief");

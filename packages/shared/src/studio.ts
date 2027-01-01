@@ -50,6 +50,41 @@ export interface StudioStyle {
   rendersText: boolean;
   /** Preview shipped with the app (public/studio-styles). Null until one is made. */
   thumbnail: string | null;
+  /** False when the look has colours of its own, so the brand's are not added. */
+  brandColours?: boolean;
+}
+
+/** A look in the person's own words (or left to us, or taken from a picture) instead of one from the gallery. */
+export const OWN_LOOK_ID = "own";
+export const LOOK_TEXT_MAX = 600;
+
+/** What a studio job keeps about such a look: what was typed, and the art direction the AI made of it. */
+export interface OwnLook {
+  text?: string;
+  direction?: string;
+  avoid?: string;
+  renders_text?: boolean;
+  brand_colours?: boolean;
+}
+
+/** With only an example picture to go by, there is nothing to put into words. */
+const PICTURE_LOOK = { direction: "Use the same medium, lighting, colours and way of framing as the attached example picture.", avoid: "clip-art" };
+
+/** That look in the same shape as a built-in one. Null until there is something to go by. */
+export function ownLookStyle(look: OwnLook, hasPicture: boolean): StudioStyle | null {
+  const direction = look.direction?.trim();
+  if (!direction && !hasPicture) return null;
+  return {
+    id: OWN_LOOK_ID,
+    label: "Your own look",
+    bestFor: "",
+    direction: direction || PICTURE_LOOK.direction,
+    avoid: look.avoid?.trim() || PICTURE_LOOK.avoid,
+    defaultRatio: "1:1",
+    rendersText: look.renders_text === true,
+    thumbnail: null,
+    brandColours: direction ? look.brand_colours !== false : false,
+  };
 }
 
 export const STUDIO_STYLES: readonly StudioStyle[] = [
@@ -211,7 +246,7 @@ export function getStudioStyle(id: string | null | undefined): StudioStyle | nul
 }
 
 /** A workspace's own look (from `style_presets`) in the same shape as a built-in one. */
-export function styleFromPreset(p: { style_key: string; label: string; direction: string; avoid: string; default_ratio: string; renders_text: boolean }): StudioStyle {
+export function styleFromPreset(p: { style_key: string; label: string; direction: string; avoid: string; default_ratio: string; renders_text: boolean; brand_colours?: boolean }): StudioStyle {
   return {
     id: p.style_key,
     label: p.label,
@@ -221,6 +256,7 @@ export function styleFromPreset(p: { style_key: string; label: string; direction
     defaultRatio: (STUDIO_RATIOS as readonly string[]).includes(p.default_ratio) ? (p.default_ratio as StudioRatio) : "1:1",
     rendersText: p.renders_text,
     thumbnail: null,
+    brandColours: p.brand_colours !== false,
   };
 }
 
@@ -252,9 +288,24 @@ export function cleanPosterLine(text: string | null | undefined): string {
  * The final image prompt. The model only writes the SUBJECT (a physical, photographable scene). The look's art
  * direction, the brand palette and the text rule are added here by code, so they cannot be paraphrased away.
  */
-export function buildImagePrompt(a: { subject: string; style: StudioStyle; colors: PaletteColors; posterLine?: string | null }): string {
-  const subject = a.subject.replace(/\s+/g, " ").trim();
-  const palette = paletteLine(a.colors);
+export function buildImagePrompt(a: {
+  subject: string;
+  style: StudioStyle;
+  colors: PaletteColors;
+  posterLine?: string | null;
+  /** An example picture goes along with the prompt. */
+  reference?: boolean;
+  /** The picture is also cut to another shape. */
+  willBeCut?: boolean;
+}): string {
+  const subject = [
+    a.subject.replace(/\s+/g, " ").trim(),
+    a.reference && "The attached picture is an example of the look only: never copy its subject, people, words or logos.",
+    a.willBeCut && "Keep everything that matters near the middle, with calm space along every edge.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const palette = a.style.brandColours === false ? "" : paletteLine(a.colors);
   if (a.style.rendersText) {
     const line = cleanPosterLine(a.posterLine);
     const words = line

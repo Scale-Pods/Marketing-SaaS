@@ -54,7 +54,11 @@ function Tile({ video, signedUrls, onOpen }: { video: VideoJob; signedUrls: Reco
       {thumb && <img src={thumb} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
       {thumb && <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/40" />}
       <span className="relative flex items-start justify-between gap-1">
-        <PlatformBadge platform={video.platform} />
+        <span className="flex flex-wrap gap-1">
+          {[video.platform, ...video.versions.map((v) => v.platform)].map((p) => (
+            <PlatformBadge key={p} platform={p} />
+          ))}
+        </span>
         <Badge tone={STATUS[video.status].tone}>{STATUS[video.status].label}</Badge>
       </span>
       <span className="relative flex flex-col items-center gap-2 px-1 text-center">
@@ -176,7 +180,9 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
             <BackToPlan strategyId={pickPlanned(strategies, open.plan_post_id)?.strategyId} />
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <Badge tone={STATUS[open.status].tone}>{STATUS[open.status].label}</Badge>
-              <PlatformBadge platform={open.platform} />
+              {[open.platform, ...open.versions.map((v) => v.platform)].map((p) => (
+                <PlatformBadge key={p} platform={p} />
+              ))}
               <span>
                 {open.aspect_ratio} · {open.mode === "motion" ? "Motion graphics" : "AI video clips"}
                 {open.engine ? ` · ${ENGINE_LABEL[open.engine]} ${open.resolution ?? ""}` : ""}

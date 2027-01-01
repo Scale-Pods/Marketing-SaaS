@@ -2,7 +2,8 @@ import { getAppContext } from "@/lib/app-context";
 import { pickPlanned } from "@/lib/planned-post";
 import { signMediaPaths } from "@/lib/server-only/media-urls";
 import { DEFAULT_IMAGE_MODEL, imageModels } from "@growth-os/ai";
-import { estimateStudioImages } from "@/lib/api/studio-jobs";
+import { CAROUSEL_SLIDES, MAX_VARIANTS } from "@growth-os/shared";
+import { studioPriceList } from "@/lib/api/studio-jobs";
 import { JourneyBar } from "@/components/journey/JourneyBar";
 import { loadJourney } from "@/lib/journey";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -25,7 +26,7 @@ export default async function StudioPage({
   const { supabase, org, brand, brands } = ctx;
   const resolvedParams = await searchParams;
 
-  const [jobsRes, strategiesRes, signalsRes] = await Promise.all([
+  const [jobsRes, strategiesRes, signalsRes, looksRes] = await Promise.all([
     supabase
       .from("studio_jobs")
       .select("*")
@@ -47,6 +48,7 @@ export default async function StudioPage({
       .order("created_at", { ascending: false })
       .order("relevance_score", { ascending: false })
       .limit(150),
+    supabase.from("style_presets").select("style_key, label, default_ratio, renders_text, example_path").eq("org_id", org.id).eq("enabled", true).order("created_at", { ascending: false }).limit(60),
   ]);
 
   const studioJobs = (jobsRes.data ?? []) as StudioJob[];
@@ -80,26 +82,21 @@ export default async function StudioPage({
   const mediaPaths: (string | null | undefined)[] = [];
   for (const job of studioJobs) {
     for (const out of job.outputs ?? []) {
-      mediaPaths.push(out.path, out.thumb_path);
+      mediaPaths.push(out.path, out.thumb_path, ...Object.values(out.fits ?? {}).map((f) => f.path));
     }
     for (const slide of job.slides ?? []) {
       if (slide.output) {
-        mediaPaths.push(slide.output.path, slide.output.thumb_path);
+        mediaPaths.push(slide.output.path, slide.output.thumb_path, ...Object.values(slide.output.fits ?? {}).map((f) => f.path));
       }
     }
   }
+  const looks = looksRes.data ?? [];
+  mediaPaths.push(...looks.map((l) => l.example_path));
   const signedUrls = await signMediaPaths(org.id, mediaPaths);
 
-  // What one picture costs with each model, shown on its card before anything is spent. No price set: not offered.
-  const priced = await Promise.all(
-    imageModels().map(async (m) => {
-      try {
-        return [m.id, (await estimateStudioImages({ model: m.id, aspectRatio: "1:1", count: 1 })).credits] as const;
-      } catch {
-        return [m.id, null] as const;
-      }
-    }),
-  );
+  // What pictures cost with each model in each shape, shown before anything is spent. No price set: not offered.
+  const most = Math.max(CAROUSEL_SLIDES.max, MAX_VARIANTS);
+  const priced = await Promise.all(imageModels().map(async (m) => [m.id, await studioPriceList(m.id, most)] as const));
   const modelCredits = Object.fromEntries(priced);
 
   return (
@@ -126,6 +123,8 @@ export default async function StudioPage({
         models={imageModels()}
         modelCredits={modelCredits}
         defaultModel={DEFAULT_IMAGE_MODEL}
+        savedLooks={looks.map((l) => ({ key: l.style_key, label: l.label, ratio: l.default_ratio, madeOfWords: l.renders_text, example: l.example_path ? (signedUrls[l.example_path] ?? null) : null }))}
+        canManageLooks={(ctx.role === "owner" || ctx.role === "admin") && ["edit", "full"].includes(ctx.features.find((f) => f.feature === "studio")?.level ?? "none")}
       />
     </>
   );

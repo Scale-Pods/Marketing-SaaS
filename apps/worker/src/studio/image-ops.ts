@@ -61,6 +61,13 @@ export async function thumbnail(image: Buffer): Promise<Buffer> {
   return sharp(image).resize({ width: THUMB_SIDE, height: THUMB_SIDE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 78, mozjpeg: true }).toBuffer();
 }
 
+/** The same picture cut to another shape, with the logo put on again so it is never cut off. */
+export async function cutImage(input: Uint8Array, ratio: StudioRatio, logo: Buffer | null): Promise<{ image: Buffer; thumb: Buffer; width: number; height: number }> {
+  const c = await cropToRatio(input, ratio);
+  const image = (await stampLogo(c.buffer, c.width, logo)).buffer;
+  return { image, thumb: await thumbnail(image), width: c.width, height: c.height };
+}
+
 export async function finishImage(input: Uint8Array, ratio: StudioRatio, logo: Buffer | null): Promise<FinishedImage> {
   const cropped = await cropToRatio(input, ratio);
   const s = await stampLogo(cropped.buffer, cropped.width, logo);

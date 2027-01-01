@@ -1,9 +1,10 @@
 import sharp from "sharp";
-import { AppError, CAROUSEL_SIZE, carouselOutlineSchema, type CarouselExport, type CarouselSlide } from "@growth-os/shared";
-import { buildCarouselOutlinePrompt, findUnapprovedStatistics, generateJson, validateCarouselOutline, type GatewayDeps } from "@growth-os/ai";
+import { AppError, CAROUSEL_SIZE, carouselOutlineSchema, fitWords, type CarouselExport, type CarouselSlide } from "@growth-os/shared";
+import { VERSION_TOKENS, buildCarouselOutlinePrompt, findUnapprovedStatistics, generateJson, validateCarouselOutline, type GatewayDeps } from "@growth-os/ai";
 import type { Handler, Logger } from "../runner";
 import type { ObjectStore } from "../r2";
 import { removeUnapprovedStatistics } from "../research/clean";
+import { alsoFor, writtenVersions } from "../versions";
 import type { CarouselRenderer } from "./carousel";
 import type { CarouselOutputs, CarouselStore } from "./store";
 import { carouselTheme } from "./theme";
@@ -42,7 +43,8 @@ export function carouselOutlineHandler(d: OutlineDeps): Handler {
     if (c.status !== "drafting") return { output: { carouselJobId: c.id, skipped: true } };
     try {
       const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
-      const prompt = buildCarouselOutlinePrompt(ctx, { topic: c.topic, platform: c.platform, slideCount: c.slide_count, sourceText: await d.store.sourceText(c) });
+      const also = alsoFor(c.versions ?? []);
+      const prompt = buildCarouselOutlinePrompt(ctx, { topic: c.topic, platform: c.platform, also, slideCount: c.slide_count, sourceText: await d.store.sourceText(c) });
       const res = await generateJson(d.gateway, {
         orgId: job.org_id,
         userId: job.created_by,
@@ -50,8 +52,8 @@ export function carouselOutlineHandler(d: OutlineDeps): Handler {
         model: d.model,
         system: prompt.system,
         user: prompt.user,
-        maxOutputTokens: 3000,
-        validate: (v) => validateCarouselOutline(v, c.slide_count, ctx),
+        maxOutputTokens: 3000 + also.length * VERSION_TOKENS,
+        validate: (v) => validateCarouselOutline(v, c.slide_count, ctx, also),
       });
       const clean = (t: string) => stripTokens(t, findUnapprovedStatistics(t, ctx));
       const slides: CarouselSlide[] = res.data.slides.map((s) => {
@@ -66,7 +68,7 @@ export function carouselOutlineHandler(d: OutlineDeps): Handler {
             return s; // a stat slide was already checked against the approved facts
         }
       });
-      await d.store.saveOutline(c.id, job.org_id, slides, { body: removeUnapprovedStatistics(res.data.caption, ctx), hashtags: res.data.hashtags });
+      await d.store.saveOutline(c.id, job.org_id, slides, fitWords({ body: removeUnapprovedStatistics(res.data.caption, ctx), hashtags: res.data.hashtags }, c.platform), writtenVersions(c.versions ?? [], res.data.versions, ctx));
       return { output: { carouselJobId: c.id }, costCredits: res.credits };
     } catch (e) {
       await d.store.fail(c.id, job.org_id, e instanceof AppError ? e.message : "The outline could not be written. Nothing was charged. Please try again.");

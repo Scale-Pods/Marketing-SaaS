@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, ESTIMATED_CREDITS, PLATFORM_DEFAULT_RATIO, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS } from "@growth-os/shared";
+import { AppError, ESTIMATED_CREDITS, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS, otherPlatforms, shapeFor } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { StudioCopy, StudioJob, StudioSlide } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
+import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { assertImageModel as imageModel, assertLook as lookExists, estimateStudioImages, startStudioJob } from "@/lib/api/studio-jobs";
@@ -42,7 +43,11 @@ export const startStudioBriefAction = withOrgAction(
         brandId: uuid,
         topic: z.string().trim().min(1).max(1000),
         platform: z.enum(STUDIO_PLATFORMS),
+        /** The other platforms to make it for. */
+        also: alsoInput,
         styleId,
+        /** With the look "own": what they typed about it. Empty: the AI chooses. */
+        lookText: z.string().trim().max(LOOK_TEXT_MAX).optional(),
         aspectRatio: ratio.optional(),
         model: z.string().max(80).optional(),
         postType: z.enum(["single", "carousel"]).default("single"),
@@ -57,7 +62,8 @@ export const startStudioBriefAction = withOrgAction(
   },
   async (ctx, i) => {
     const look = await lookExists(ctx, i.styleId);
-    const aspectRatio = i.aspectRatio ?? (look.defaultRatio as (typeof STUDIO_RATIOS)[number]) ?? PLATFORM_DEFAULT_RATIO[i.platform];
+    const others = otherPlatforms(i.platform, i.also);
+    const aspectRatio = i.aspectRatio ?? (look && others.length === 0 ? look.defaultRatio : shapeFor([i.platform, ...others]));
     const model = i.model ?? DEFAULT_IMAGE_MODEL;
     imageModel(model, aspectRatio, Boolean(i.referenceMediaPath));
     if (i.sourceKind === "trend" && !i.signalId) throw new AppError("VALIDATION_ERROR", "Choose the trend to write about.", 400);
@@ -66,6 +72,9 @@ export const startStudioBriefAction = withOrgAction(
 
     const planned = i.sourceKind === "strategy" ? await plannedSource(ctx, i.brandId, i.planPostId!) : {};
     const carousel = i.postType === "carousel";
+    const pictures = carousel ? (i.slideCount ?? CAROUSEL_SLIDES.default) : 1;
+    // Whether a described look is made of words is known only once the brief is written; the worker looks at it again.
+    const also = askedVersions(i.platform, i.also, { kind: "picture", count: pictures, drawn: { ratio: aspectRatio, madeOfWords: look?.rendersText ?? false } });
     const r = await startStudioJob(
       ctx,
       "studio.brief",
@@ -75,6 +84,8 @@ export const startStudioBriefAction = withOrgAction(
         platform: i.platform,
         aspect_ratio: aspectRatio,
         style_id: i.styleId,
+        look_text: i.styleId === OWN_LOOK_ID ? i.lookText : undefined,
+        also,
         model,
         post_type: i.postType,
         variant_count: carousel ? 1 : (i.variantCount ?? 1),
@@ -119,18 +130,21 @@ export const updateStudioDraftAction = withOrgAction(
           )
           .max(CAROUSEL_SLIDES.max)
           .optional(),
+        /** The words for the other platforms. */
+        versions: versionEditsInput,
       })
       .strict(),
   },
   async (ctx, i) => {
     const s = await loadStudio(ctx, i.studioJobId);
     if (s.status === "drafting" || s.status === "generating") throw new AppError("VALIDATION_ERROR", "This is still being worked on. Wait for it to finish.", 400);
-    const patch: { image_prompt?: string; copy?: StudioCopy; slides?: StudioSlide[] } = {};
+    const patch: { image_prompt?: string; copy?: StudioCopy; slides?: StudioSlide[]; versions?: StudioJob["versions"] } = {};
     if (i.imagePrompt !== undefined) {
       if (s.post_type !== "single") throw new AppError("VALIDATION_ERROR", "A carousel has one prompt per slide. Edit the slide instead.", 400);
       patch.image_prompt = i.imagePrompt;
     }
     if (i.copy) patch.copy = { ...s.copy, ...i.copy };
+    if (i.versions) patch.versions = editedVersions(s.versions, i.versions);
     if (i.slides) {
       const slides = [...s.slides];
       for (const e of i.slides) {
@@ -170,7 +184,7 @@ export const generateStudioAction = withOrgAction(
   },
 );
 
-/** Keep the result: a finished studio job becomes a ready content item (the chosen variant, or every finished slide). */
+/** Keep the result: a finished studio job becomes a ready post for each platform (the chosen variant, or every finished slide). */
 export const saveStudioToContentAction = withOrgAction(
   { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, variant: z.number().int().min(0).max(MAX_VARIANTS - 1).default(0) }).strict() },
   async (ctx, i) => {
@@ -178,6 +192,51 @@ export const saveStudioToContentAction = withOrgAction(
     if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
     revalidatePath("/studio");
     revalidatePath("/review");
-    return { contentItemId: data };
+    return savedPosts(ctx, "studio_jobs", i.studioJobId, data as string);
   },
 );
+
+const MAX_SAVED_LOOKS = 40;
+
+/** Keep the look of a finished post for next time. Looks belong to the whole workspace, so an owner or admin decides. */
+export const saveLookAction = withOrgAction(
+  { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, label: z.string().trim().min(1).max(80), variant: z.number().int().min(0).max(MAX_VARIANTS - 1).default(0) }).strict() },
+  async (ctx, i) => {
+    if (ctx.role !== "owner" && ctx.role !== "admin") throw new AppError("FORBIDDEN", "Only an owner or admin can save a look for the workspace.", 403);
+    const s = await loadStudio(ctx, i.studioJobId);
+    if (s.style_id !== OWN_LOOK_ID || !s.look.direction) throw new AppError("VALIDATION_ERROR", "Only a look that was described in words, or chosen by the AI, can be saved.", 400);
+    const { count, error: counted } = await ctx.supabase.from("style_presets").select("id", { count: "exact", head: true }).eq("org_id", ctx.orgId);
+    if (counted) throw new AppError("INTERNAL_ERROR", "Could not save the look. Please try again.", 500);
+    if ((count ?? 0) >= MAX_SAVED_LOOKS) throw new AppError("VALIDATION_ERROR", `You have ${MAX_SAVED_LOOKS} saved looks. Delete one first.`, 400);
+    const example = s.post_type === "carousel" ? s.slides.find((x) => x.output)?.output : (s.outputs[i.variant] ?? s.outputs[0]);
+    const styleKey = `look-${crypto.randomUUID()}`;
+    const { error } = await ctx.supabase.from("style_presets").insert({
+      org_id: ctx.orgId,
+      style_key: styleKey,
+      label: i.label,
+      direction: s.look.direction,
+      avoid: s.look.avoid ?? "",
+      default_ratio: s.aspect_ratio,
+      renders_text: s.look.renders_text === true,
+      brand_colours: s.look.brand_colours !== false,
+      example_path: example?.thumb_path ?? null,
+      created_by: ctx.user.id,
+    });
+    if (error) {
+      ctx.log.error("could not save look", { error: error.message });
+      throw new AppError("INTERNAL_ERROR", "Could not save the look. Please try again.", 500);
+    }
+    revalidatePath("/studio");
+    return { styleKey };
+  },
+);
+
+/** Remove a saved look. Posts already made with it stay as they are. */
+export const deleteLookAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ styleKey: styleId }).strict() }, async (ctx, i) => {
+  if (ctx.role !== "owner" && ctx.role !== "admin") throw new AppError("FORBIDDEN", "Only an owner or admin can delete a saved look.", 403);
+  const { data, error } = await ctx.supabase.from("style_presets").delete().eq("org_id", ctx.orgId).eq("style_key", i.styleKey).select("id");
+  if (error) throw new AppError("INTERNAL_ERROR", "Could not delete the look. Please try again.", 500);
+  if (!data.length) throw new AppError("NOT_FOUND", "That look was not found.", 404);
+  revalidatePath("/studio");
+  return { styleKey: i.styleKey };
+});

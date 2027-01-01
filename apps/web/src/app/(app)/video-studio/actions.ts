@@ -24,6 +24,7 @@ import {
 } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
+import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { assertBalance } from "@/lib/api/studio-jobs";
@@ -92,6 +93,8 @@ export const startVideoStoryboardAction = withOrgAction(
         brandId: uuid,
         topic: z.string().trim().min(1).max(1000),
         platform: z.enum(STUDIO_PLATFORMS),
+        /** The other platforms to write it for. */
+        also: alsoInput,
         videoType: z.string().regex(/^[a-z0-9-]{1,60}$/),
         aspectRatio: z.enum(VIDEO_RATIOS).default("9:16"),
         engine: engine.optional(),
@@ -125,6 +128,7 @@ export const startVideoStoryboardAction = withOrgAction(
       plan_post_id: planned?.plan_post_id,
       topic: i.topic,
       platform: i.platform,
+      also: askedVersions(i.platform, i.also, { kind: "video" }),
       video_type: i.videoType,
       aspect_ratio: i.aspectRatio,
       engine: eng,
@@ -164,6 +168,8 @@ export const updateVideoStoryboardAction = withOrgAction(
         engine: engine.optional(),
         resolution: resolution.optional(),
         aspectRatio: z.enum(VIDEO_RATIOS).optional(),
+        /** The words for the other platforms. */
+        versions: versionEditsInput,
       })
       .strict(),
   },
@@ -205,6 +211,7 @@ export const updateVideoStoryboardAction = withOrgAction(
     const patch: Partial<VideoJob> = { shots, engine: eng, resolution: res };
     if (i.aspectRatio) patch.aspect_ratio = i.aspectRatio;
     if (i.copy) patch.copy = { ...v.copy, ...i.copy };
+    if (i.versions) patch.versions = editedVersions(v.versions, i.versions);
     if (i.voiceover !== undefined) patch.voiceover = i.voiceover;
     if (i.voiceId !== undefined) patch.voice_id = i.voiceId;
     if (i.voiceScript !== undefined) {
@@ -271,13 +278,13 @@ export const startMotionVideoAction = withOrgAction(
   },
 );
 
-/** Keep it: a finished video becomes a ready content item. */
+/** Keep it: a finished video becomes a ready post for each platform. */
 export const saveVideoToContentAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ videoJobId: uuid }).strict() }, async (ctx, i) => {
   const { data, error } = await ctx.supabase.rpc("save_video_to_content", { p_video: i.videoJobId });
   if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
   revalidatePath("/video-studio");
   revalidatePath("/review");
-  return { contentItemId: data };
+  return savedPosts(ctx, "video_jobs", i.videoJobId, data as string);
 });
 
 /** Remove a video for good. Its files go too, unless a copy saved to the content library still uses them. */

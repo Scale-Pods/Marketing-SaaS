@@ -1,11 +1,14 @@
-import { SHOT_SECONDS, shotProblem, type BrandContext, type ShotSeconds, type VideoType } from "@growth-os/shared";
+import { SHOT_SECONDS, shotProblem, type BrandContext, type ShotSeconds, type StudioPlatformId, type VideoType } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
 import { findUnapprovedStatistics } from "./facts";
+import { readHashtags, readVersions, versionRules, versionShapeJson, type VersionWords } from "./versions";
 
 export interface StoryboardInput {
   topic: string;
   platform: string;
+  /** The other platforms its caption is also written for. */
+  also?: readonly StudioPlatformId[];
   type: VideoType;
   shotCount: number;
   seconds: ShotSeconds;
@@ -32,9 +35,10 @@ export function buildStoryboardPrompt(ctx: BrandContext, input: StoryboardInput)
       : '"voiceover_script" is an empty string.',
     `Also write "title" (at most 8 words), "caption" (2 to 3 short sentences for ${input.platform}) and up to 5 "hashtags" starting with #.`,
     "Never use a banned word.",
+    ...versionRules(input.also ?? [], "text"),
     JSON_ONLY,
   ]);
-  const shape = `{"title":"","caption":"","hashtags":["#"],"voiceover_script":"","shots":[{"seconds":${input.seconds},"scene":"","on_screen_text":""}]}`;
+  const shape = `{"title":"","caption":"","hashtags":["#"],"voiceover_script":"","shots":[{"seconds":${input.seconds},"scene":"","on_screen_text":""}]${versionShapeJson(input.also ?? [], "text")}}`;
   const user = [
     `Video type: ${input.type.label}.`,
     `Topic:\n${wrapUntrusted("topic", cap(input.topic, 1000))}`,
@@ -52,6 +56,7 @@ export interface Storyboard {
   hashtags: string[];
   voiceoverScript: string;
   shots: { seconds: ShotSeconds; scene: string; onScreenText: string }[];
+  versions: VersionWords;
 }
 
 function str(v: unknown, max: number): string {
@@ -69,7 +74,7 @@ function stripFigures(text: string, ctx: BrandContext): string {
  * Check the model's storyboard. Throws (so the gateway retries once) when a scene breaks the rules: asks for words in the
  * picture, is too short, still has a placeholder, or the shot count is wrong. Lengths are forced to 4, 6 or 8 seconds.
  */
-export function validateStoryboard(value: unknown, input: { shotCount: number; seconds: ShotSeconds; voiceover: boolean }, ctx: BrandContext): Storyboard {
+export function validateStoryboard(value: unknown, input: { shotCount: number; seconds: ShotSeconds; voiceover: boolean; also?: readonly StudioPlatformId[] }, ctx: BrandContext): Storyboard {
   const v = (value ?? {}) as Record<string, unknown>;
   if (!Array.isArray(v.shots) || v.shots.length !== input.shotCount) throw new Error(`expected exactly ${input.shotCount} shots`);
   const shots = v.shots.map((raw, i) => {
@@ -83,18 +88,12 @@ export function validateStoryboard(value: unknown, input: { shotCount: number; s
   });
   const caption = str(v.caption, 2200);
   if (!caption) throw new Error("no caption");
-  const hashtags = Array.isArray(v.hashtags)
-    ? v.hashtags
-        .filter((h): h is string => typeof h === "string")
-        .map((h) => "#" + h.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, ""))
-        .filter((h) => h.length > 1)
-        .slice(0, 5)
-    : [];
   return {
     title: str(v.title, 80),
     caption: stripFigures(caption, ctx),
-    hashtags,
+    hashtags: readHashtags(v.hashtags, 5),
     voiceoverScript: input.voiceover ? stripFigures(str(v.voiceover_script, 1500), ctx) : "",
     shots,
+    versions: readVersions(v.versions, input.also ?? [], "text"),
   };
 }

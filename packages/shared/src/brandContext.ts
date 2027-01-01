@@ -51,6 +51,8 @@ export interface BrandContext {
   };
   /** When true (default) prompts may cite ONLY the approved facts. */
   onlyCiteApprovedFacts: boolean;
+  /** How this brand's pictures should look, from the brand kit. */
+  imageStyle: string;
   facts: Array<{
     statement: string;
     source?: string | null;
@@ -138,6 +140,7 @@ export function buildBrandContext(input: BrandContextInput): BrandContext {
     })),
     colors: { ...defaultColors, ...(kit?.colors || {}) },
     fonts: { ...defaultFonts, ...(kit?.fonts || {}) },
+    imageStyle: (kit?.image_style_notes ?? "").trim().slice(0, 1000),
     logoUrl: kit?.logo_url || null,
     logoDarkUrl: kit?.logo_dark_url || null,
     handles: profile?.social_urls || {},

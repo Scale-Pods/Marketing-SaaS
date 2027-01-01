@@ -741,6 +741,19 @@ export type StudioOutput = {
   width: number;
   height: number;
   stamped: boolean;
+  /** The same picture cut to the shapes of the other platforms. */
+  fits?: Partial<Record<StudioAspectRatio, { path: string; thumb_path: string; width: number; height: number }>>;
+};
+
+/** A post's words for another platform (same shape as PlatformVersion in packages/shared). */
+export type PostVersion = {
+  platform: StudioPlatform;
+  aspect_ratio?: StudioAspectRatio;
+  hook?: string;
+  body?: string;
+  hashtags?: string[];
+  cta?: string;
+  content_item_id?: string | null;
 };
 
 export type StudioCopy = { hook?: string; body?: string; hashtags?: string[]; cta?: string };
@@ -774,6 +787,10 @@ export type StudioJob = {
   slide_count: number | null;
   reference_media_path: string | null;
   copy: StudioCopy;
+  /** The other platforms it is made for. */
+  versions: PostVersion[];
+  /** With style_id "own": what was typed about the look, and the art direction made of it. */
+  look: { text?: string; direction?: string; avoid?: string; renders_text?: boolean; brand_colours?: boolean };
   subject: string | null;
   poster_line: string | null;
   image_prompt: string | null;
@@ -808,6 +825,8 @@ export type CarouselJob = {
   /** The slides; shape in packages/shared/src/carousel.ts (CarouselSlide). */
   outline: Json[];
   copy: { body?: string; hashtags?: string[] };
+  /** The other platforms it is made for. */
+  versions: PostVersion[];
   exports: ("png" | "pdf" | "mp4")[];
   outputs: { slides?: { idx: number; png_path: string; thumb_path: string; mp4_path?: string }[]; pdf_path?: string };
   progress: { done?: number; total?: number; stage?: string };
@@ -853,6 +872,8 @@ export type VideoJob = {
   carousel_job_id: string | null;
   shots: VideoShot[];
   copy: { title?: string; body?: string; hashtags?: string[] };
+  /** The other platforms it is made for. */
+  versions: PostVersion[];
   voiceover: boolean;
   voice_id: string | null;
   voice_script: string | null;
@@ -1100,6 +1121,8 @@ export type ContentItem = {
   video_job_id: string | null;
   /** The planned post it was made for, if any. */
   plan_post_id: string | null;
+  /** The post this is a version of, for another platform. */
+  version_of: string | null;
   submitted_by: string | null;
   reviewer_id: string | null;
   revision_count: number;
@@ -1138,6 +1161,9 @@ export type StylePreset = {
   avoid: string;
   default_ratio: StudioAspectRatio;
   renders_text: boolean;
+  brand_colours: boolean;
+  /** A small picture made with the look. */
+  example_path: string | null;
   enabled: boolean;
   created_by: string | null;
   created_at: string;

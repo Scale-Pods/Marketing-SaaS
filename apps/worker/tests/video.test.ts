@@ -46,7 +46,7 @@ const shotRow = (idx: number, over: Partial<VideoShotRow> = {}): VideoShotRow =>
 
 function videoRow(over: Partial<VideoRow> = {}): VideoRow {
   return {
-    id: "video-1", org_id: ORG, brand_id: BRAND, job_id: "job-1", status: "generating", mode: "clips", video_type: "problem-fix", topic: "Better coffee", platform: "instagram",
+    id: "video-1", org_id: ORG, brand_id: BRAND, job_id: "job-1", status: "generating", mode: "clips", video_type: "problem-fix", topic: "Better coffee", platform: "instagram", versions: [],
     aspect_ratio: "9:16", engine: "gemini-omni-1.2-flash", resolution: "720p", carousel_job_id: null, shots: [0, 1, 2].map((i) => shotRow(i)), voiceover: false, voice_id: null, voice_script: null,
     music: false, music_prompt: null, audio: {}, outputs: {}, estimated_usd: 0.6, cost_usd: 0, cost_credits: 0, created_by: "u", ...over,
   };
@@ -73,7 +73,7 @@ class MemStore implements VideoStore {
     return this.carouselRow;
   }
   async saveStoryboard(_i: string, _o: string, s: Parameters<VideoStore["saveStoryboard"]>[2]) {
-    Object.assign(this.row, { status: "draft_ready", shots: s.shots, voice_script: s.voiceScript });
+    Object.assign(this.row, { status: "draft_ready", shots: s.shots, versions: s.versions, voice_script: s.voiceScript });
     this.saved = { shots: s.shots, copy: s.copy, voiceScript: s.voiceScript };
   }
   async saveShots(_i: string, _o: string, shots: VideoShotRow[]) {
@@ -139,9 +139,9 @@ async function main() {
 
   // ---- storyboard handler (no media tools needed) ---------------------------------------------------------------------------------
   {
-    const store = new MemStore(videoRow({ status: "drafting", shots: [], voiceover: true }));
+    const store = new MemStore(videoRow({ status: "drafting", shots: [], voiceover: true, versions: [{ platform: "youtube" }] }));
     const log: string[] = [];
-    const reply = { title: "Better coffee", caption: "Fresh beans, brewed better. Swipe to see how.", hashtags: ["coffee"], voiceover_script: "Better coffee starts with fresh beans.", shots: [0, 1, 2].map((i) => ({ seconds: 4, scene, on_screen_text: `Step ${i + 1}` })) };
+    const reply = { title: "Better coffee", caption: "Fresh beans, brewed better. Swipe to see how.", hashtags: ["coffee"], voiceover_script: "Better coffee starts with fresh beans.", shots: [0, 1, 2].map((i) => ({ seconds: 4, scene, on_screen_text: `Step ${i + 1}` })), versions: { youtube: { body: "Brew better\nWatch how.", hashtags: [] } } };
     const g: GatewayDeps = {
       ledger: { reserve: async () => void log.push("reserve"), settle: async () => void log.push("settle"), release: async () => void log.push("release") },
       usage: { record: async () => {} },
@@ -156,6 +156,7 @@ async function main() {
     assert.ok(store.saved.shots![0]!.prompt.startsWith(scene) && store.saved.shots![0]!.prompt.includes(type.direction), "the type's direction is added by code");
     assert.match(store.saved.shots![0]!.prompt, /Colour grade: near-black shadows/, "the brand's own colours steer the grade");
     assert.equal(store.saved.shots![0]!.negative, type.avoid);
+    assert.deepEqual(store.row.versions, [{ platform: "youtube", body: "Brew better\nWatch how.", hashtags: [] }]);
     assert.equal(store.saved.voiceScript, "Better coffee starts with fresh beans.");
     assert.ok((r.costCredits ?? 0) >= 1);
     assert.deepEqual(log, ["reserve", "settle"]);

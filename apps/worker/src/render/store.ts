@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BrandContext } from "@growth-os/shared";
+import type { BrandContext, PlatformVersion, StudioPlatformId } from "@growth-os/shared";
 import type { StudioJob } from "@growth-os/db";
 import { supabaseStudioStore } from "../studio/store";
 
@@ -13,7 +13,9 @@ export interface CarouselRow {
   source_ref: { signal_id?: string; strategy_id?: string; calendar_index?: number };
   plan_post_id: string | null;
   topic: string;
-  platform: string;
+  platform: StudioPlatformId;
+  /** The other platforms it is made for. */
+  versions: PlatformVersion[];
   aspect_ratio: "4:5" | "1:1";
   slide_count: number;
   outline: unknown[];
@@ -33,13 +35,13 @@ export interface CarouselStore {
   loadBrandContext(orgId: string, brandId: string): Promise<BrandContext>;
   sourceText(c: CarouselRow): Promise<string | null>;
   logoKey(orgId: string, brandId: string): Promise<string | null>;
-  saveOutline(id: string, orgId: string, outline: unknown[], copy: { body: string; hashtags: string[] }): Promise<void>;
+  saveOutline(id: string, orgId: string, outline: unknown[], copy: { body?: string; hashtags?: string[] }, versions: PlatformVersion[]): Promise<void>;
   progress(id: string, orgId: string, p: { done: number; total: number; stage: string }): Promise<void>;
   finish(id: string, orgId: string, outputs: CarouselOutputs): Promise<void>;
   fail(id: string, orgId: string, message: string): Promise<void>;
 }
 
-const COLS = "id, org_id, brand_id, job_id, status, source_kind, source_ref, plan_post_id, topic, platform, aspect_ratio, slide_count, outline, exports, created_by";
+const COLS = "id, org_id, brand_id, job_id, status, source_kind, source_ref, plan_post_id, topic, platform, versions, aspect_ratio, slide_count, outline, exports, created_by";
 
 function must(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}: ${error.message}`);
@@ -62,8 +64,8 @@ export function supabaseCarouselStore(db: SupabaseClient): CarouselStore {
     // The studio's lookup only reads org_id, brand_id, source_ref and plan_post_id, which a carousel row has too.
     sourceText: (c) => studio.sourceText(c as unknown as StudioJob),
     logoKey: (o, b) => studio.logoKey(o, b),
-    async saveOutline(id, orgId, outline, copy) {
-      const { error } = await db.from("carousel_jobs").update({ status: "draft_ready", outline, copy, error_message: null }).eq("id", id).eq("org_id", orgId).eq("status", "drafting");
+    async saveOutline(id, orgId, outline, copy, versions) {
+      const { error } = await db.from("carousel_jobs").update({ status: "draft_ready", outline, copy, versions, error_message: null }).eq("id", id).eq("org_id", orgId).eq("status", "drafting");
       must(error, "save outline");
     },
     async progress(id, orgId, p) {

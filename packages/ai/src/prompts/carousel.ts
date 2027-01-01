@@ -1,10 +1,13 @@
-import { carouselOutlineSchema, type BrandContext, type CarouselOutline, type CarouselSlide } from "@growth-os/shared";
+import { carouselOutlineSchema, type BrandContext, type CarouselOutline, type CarouselSlide, type StudioPlatformId } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
+import { readHashtags, readVersions, versionRules, versionShapeJson, type VersionWords } from "./versions";
 
 export interface CarouselOutlineInput {
   topic: string;
   platform: string;
+  /** The other platforms its text is also written for. */
+  also?: readonly StudioPlatformId[];
   slideCount: number;
   /** Where the idea came from (trend signal, strategy calendar item). Untrusted. */
   sourceText?: string | null;
@@ -23,10 +26,11 @@ export function buildCarouselOutlinePrompt(ctx: BrandContext, input: CarouselOut
     "The call to action uses one of the brand's approved calls to action when one fits.",
     "Never use a banned word. Never name a competitor.",
     'Also write "caption": the post text that goes with the carousel (2 to 4 short sentences that invite a swipe), and "hashtags": up to 5, each starting with #.',
+    ...versionRules(input.also ?? [], "text"),
     JSON_ONLY,
   ]);
   const shape =
-    '{"caption":"","hashtags":["#"],"slides":[{"type":"cover","eyebrow":"","headline":"","subhead":""},{"type":"step","label":"STEP 1","heading":"","items":[{"heading":"","body":""}]},{"type":"stat","eyebrow":"","value":"","label":""},{"type":"cta","eyebrow":"","headline":"","action":""}]}';
+    '{"caption":"","hashtags":["#"],"slides":[{"type":"cover","eyebrow":"","headline":"","subhead":""},{"type":"step","label":"STEP 1","heading":"","items":[{"heading":"","body":""}]},{"type":"stat","eyebrow":"","value":"","label":""},{"type":"cta","eyebrow":"","headline":"","action":""}]' + `${versionShapeJson(input.also ?? [], "text")}}`;
   const user = [
     `Platform: ${input.platform}.`,
     `Topic:\n${wrapUntrusted("topic", cap(input.topic, 1000))}`,
@@ -52,20 +56,19 @@ export interface CarouselDraft {
   slides: CarouselOutline;
   caption: string;
   hashtags: string[];
+  versions: VersionWords;
 }
 
 /** Check the model's outline. Throws (the gateway then retries once) when the shape or the slide count is wrong. */
-export function validateCarouselOutline(value: unknown, slideCount: number, ctx: BrandContext): CarouselDraft {
-  const v = (value ?? {}) as { slides?: unknown; caption?: unknown; hashtags?: unknown };
+export function validateCarouselOutline(value: unknown, slideCount: number, ctx: BrandContext, also: readonly StudioPlatformId[] = []): CarouselDraft {
+  const v = (value ?? {}) as { slides?: unknown; caption?: unknown; hashtags?: unknown; versions?: unknown };
   if (!Array.isArray(v.slides) || v.slides.length !== slideCount) throw new Error(`expected exactly ${slideCount} slides`);
   const parsed = carouselOutlineSchema.safeParse(v.slides);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "invalid outline");
-  const hashtags = Array.isArray(v.hashtags)
-    ? v.hashtags
-        .filter((h): h is string => typeof h === "string")
-        .map((h) => "#" + h.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, ""))
-        .filter((h) => h.length > 1)
-        .slice(0, 5)
-    : [];
-  return { slides: parsed.data.map((s) => guardStat(s, ctx)), caption: typeof v.caption === "string" ? v.caption.trim().slice(0, 2200) : "", hashtags };
+  return {
+    slides: parsed.data.map((s) => guardStat(s, ctx)),
+    caption: typeof v.caption === "string" ? v.caption.trim().slice(0, 2200) : "",
+    hashtags: readHashtags(v.hashtags, 5),
+    versions: readVersions(v.versions, also, "text"),
+  };
 }

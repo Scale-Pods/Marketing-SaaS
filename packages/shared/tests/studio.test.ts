@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { STUDIO_STYLES, buildImagePrompt, cleanPosterLine, getStudioStyle, paletteLine, styleFromPreset, PLATFORM_DEFAULT_RATIO, STUDIO_RATIOS } from "../src";
+import { OWN_LOOK_ID, STUDIO_STYLES, buildImagePrompt, ownLookStyle, cleanPosterLine, getStudioStyle, paletteLine, styleFromPreset, PLATFORM_DEFAULT_RATIO, STUDIO_RATIOS } from "../src";
 
 const colors = { primary: "#FF5500", secondary: "#0055FF", background: "#101010" };
 
@@ -54,3 +54,19 @@ const colors = { primary: "#FF5500", secondary: "#0055FF", background: "#101010"
 }
 
 process.stdout.write("✓ studio shared tests PASSED\n");
+
+// ---- a look of one's own ----
+{
+  const colors = { primary: "#112233", secondary: "#445566", background: "#000000" };
+  const subject = "A baker sets warm loaves on a wooden table.";
+  assert.equal(ownLookStyle({ text: "warm film" }, false), null, "nothing to go by before the AI has written it");
+  const mine = ownLookStyle({ text: "warm film", direction: "Warm film photograph.", avoid: "cartoon", brand_colours: false }, false)!;
+  const p = buildImagePrompt({ subject, style: mine, colors });
+  assert.ok(p.includes("Warm film photograph.") && p.includes("Avoid: cartoon") && !p.includes("#112233"), "its own colours are not painted over");
+  assert.ok(buildImagePrompt({ subject, style: ownLookStyle({ direction: "Soft light." }, false)!, colors }).includes("#112233"), "otherwise the brand's colours");
+  const picture = buildImagePrompt({ subject, style: ownLookStyle({}, true)!, colors, reference: true, willBeCut: true });
+  assert.ok(/example picture/.test(picture) && /never copy its subject/.test(picture) && /near the middle/.test(picture) && !picture.includes("#112233"));
+  assert.equal(STUDIO_STYLES.some((s) => s.id === OWN_LOOK_ID), false);
+  const built = buildImagePrompt({ subject, style: STUDIO_STYLES[0]!, colors });
+  assert.ok(built.startsWith(`${subject} ${STUDIO_STYLES[0]!.direction}`) && built.includes("#112233"), "the gallery looks are as they were");
+}
