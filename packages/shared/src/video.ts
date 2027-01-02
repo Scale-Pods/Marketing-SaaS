@@ -8,6 +8,7 @@
  * The video model is good at cinematic footage and bad at lettering, logos and numbers. So the model never draws words:
  * on-screen text and the logo are burned in afterwards by ffmpeg, where they are exact.
  */
+import { USD_TO_INR } from "./money";
 import { COST_CAPS, CREDIT_DEFAULTS } from "./constants";
 
 // ---- engines, resolutions, prices -----------------------------------------------------------------------------
@@ -71,7 +72,7 @@ export function arrangeShots<T extends { idx: number }>(shots: T[], order: numbe
 /** A single video can never cost more than this in AI spend. Enforced by the server, not only the screen. */
 export const VIDEO_CEILING_USD = COST_CAPS.JOB_USD_VIDEO;
 /** Courtesy conversion for display only: every real charge is in USD. */
-export const USD_TO_INR = 94.6;
+export { USD_TO_INR };
 
 export function ratePerSecond(engine: VideoEngine, resolution: VideoResolution): number | null {
   return VIDEO_PRICE_PER_SECOND[engine]?.[resolution] ?? null;

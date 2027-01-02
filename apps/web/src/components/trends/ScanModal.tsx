@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Coins, Plus, PlayCircle, X } from "lucide-react";
 import { clsx } from "clsx";
-import { DEFAULT_TREND_COUNT, FREE_TREND_SOURCES, MAX_CUSTOM_KEYWORDS, TREND_SOURCES, TREND_SOURCES_WITHOUT_COUNT, cleanSearchTerms, estimateTrendScanCredits, type TrendSource } from "@growth-os/shared";
+import { DEFAULT_TREND_COUNT, FREE_TREND_SOURCES, MAX_CUSTOM_KEYWORDS, TREND_SOURCES, TREND_SOURCES_WITHOUT_COUNT, cleanSearchTerms, estimateTrendScanCredits, type TrendSource, creditsText } from "@growth-os/shared";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { SOURCE_GROUPS, sourceColor } from "./trend-sources";
@@ -195,7 +195,7 @@ export function ScanModal({ open, onClose, busy, brandName, topics, onStart }: S
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <span className="panel inline-flex items-center gap-1.5 !rounded-full px-3 py-1.5 text-xs font-medium text-primary">
             <Coins className="h-3.5 w-3.5" />
-            {chosen.length ? `About ${estimate} credits` : "Choose sources to see the cost"}
+            {chosen.length ? `About ${creditsText(estimate)}` : "Choose sources to see the cost"}
           </span>
           <div className="flex gap-2">
             <Button variant="ghost" onClick={onClose} type="button">

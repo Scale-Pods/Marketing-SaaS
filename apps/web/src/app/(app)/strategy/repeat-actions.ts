@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AI_CHOICE_IDS, AppError, PLAN_REPEAT_MAX_LIMIT, STRATEGY_GOAL_IDS, firstStartProblem, repeatPrice } from "@growth-os/shared";
+import { AI_CHOICE_IDS, AppError, PLAN_REPEAT_MAX_LIMIT, STRATEGY_GOAL_IDS, firstStartProblem, repeatPrice, creditsText } from "@growth-os/shared";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { pickedAi } from "@/lib/api/ai-options";
 import { refuseIfAiPaused } from "@/lib/api/jobs";
@@ -49,7 +49,7 @@ export const savePlanRepeatAction = withOrgAction(
     const [plan, trends] = await Promise.all([pickedAi(ctx.supabase, "strategy", i.ai, { scope: i.scope }), i.freshTrends ? repeatTrends(i.brandId) : null]);
     if (i.freshTrends && !trends) throw new AppError("VALIDATION_ERROR", "Fresh trends need an Intelligence report first: it has the topics to search for.", 400);
     const price = repeatPrice(plan, trends?.credits ?? 0);
-    if (i.monthlyLimit < price.most) throw new AppError("VALIDATION_ERROR", `One plan can take up to ${price.most} credits, so the monthly limit has to be at least ${price.most}.`, 400);
+    if (i.monthlyLimit < price.most) throw new AppError("VALIDATION_ERROR", `One plan can take up to ${creditsText(price.most)}, so the monthly limit has to be at least ${price.most}.`, 400);
 
     const { data, error } = await createAdminClient().rpc("set_plan_repeat", {
       p_org: ctx.orgId,

@@ -62,6 +62,24 @@ export const MODELS: readonly ModelInfo[] = [
     maxVariants: 4,
     acceptsReferenceImage: true,
   },
+  {
+    id: "gemini-nano-banana-3",
+    provider: "google",
+    capability: "image",
+    label: "Nano Banana 3",
+    aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
+    maxVariants: 4,
+    acceptsReferenceImage: true,
+  },
+  {
+    id: "gemini-3-pro-image",
+    provider: "google",
+    capability: "image",
+    label: "Google Pro image",
+    aspectRatios: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"],
+    maxVariants: 4,
+    acceptsReferenceImage: true,
+  },
   // Video: prices are per second and depend on the resolution, so the cost table holds "<id>@<resolution>" rows
   // (see videoCostModel in @growth-os/shared). Veo 3.1 preview models were shut down by Google on 2026-10-22.
   { id: "gemini-omni-1.2-flash", provider: "google", capability: "video", label: "Gemini Omni Flash", maxSeconds: 15, aspectRatios: ["9:16", "16:9"] },

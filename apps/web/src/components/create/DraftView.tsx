@@ -99,7 +99,7 @@ export function DraftView({ draft, strategyId, studioJob, carousel, video, video
           : await makeIdeaAction({
               draftId: draft.id,
               idea: draft.picked,
-              ...(s.model && { model: s.model, aspectRatio: s.aspect_ratio, variantCount: s.variant_count }),
+              ...(s.model && { model: s.model, aspectRatio: s.aspect_ratio, variantCount: s.variant_count, design: s.design ?? "none" }),
               ...(isVideo && { ...(s.aspect_ratio && { aspectRatio: s.aspect_ratio }), ...(s.scenes && { scenes: s.scenes }), ...(s.voiceover !== undefined && { voiceover: s.voiceover }), music: s.music ?? false }),
             });
       if (!res.ok) notify(res.error.message, "error");
@@ -148,7 +148,7 @@ export function DraftView({ draft, strategyId, studioJob, carousel, video, video
       {draft.status === "making" && picked && (
         <MakingSteps
           title={`Making: ${CREATE_FORMAT_LABEL[picked.format]}`}
-          steps={makingSteps(picked.format, { slides: picked.slides ?? undefined, soundCredits: draft.settings.voiceover || draft.settings.music ? 1 : 0 })}
+          steps={makingSteps(picked.format, { slides: picked.slides ?? undefined, soundCredits: draft.settings.voiceover || draft.settings.music ? 1 : 0, designed: Boolean(draft.settings.design) })}
           jobId={jobId}
           onStop={stop}
           stopping={isPending}

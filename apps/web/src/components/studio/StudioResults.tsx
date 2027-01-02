@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, BookmarkCheck, Check, Info, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
-import { ESTIMATED_CREDITS, OWN_LOOK_ID, PICTURE_TAPS, WORD_TAPS, type StudioPlatformId } from "@growth-os/shared";
+import { ESTIMATED_CREDITS, OWN_LOOK_ID, PICTURE_TAPS, WORD_TAPS, type StudioPlatformId, creditsText } from "@growth-os/shared";
 import type { StudioJob, StudioOutput } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -148,7 +148,7 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
     <Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-foreground">{carousel ? "Slides" : (studioJob.outputs ?? []).length > 1 ? "Pick one" : "Your post"}</h3>
-        <span className="text-xs text-muted-foreground">This post cost {studioJob.cost_credits} credits</span>
+        <span className="text-xs text-muted-foreground">This post cost {creditsText(studioJob.cost_credits)}</span>
       </div>
 
       <PlatformTabs platforms={[studioJob.platform, ...studioJob.versions.map((v) => v.platform)]} value={shown} onChange={setShown} />

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { ModelInfo } from "@growth-os/ai";
 import type { StudioJob } from "@growth-os/db";
-import { STUDIO_STYLES } from "@growth-os/shared";
+import { STUDIO_STYLES, creditsText } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -315,7 +315,7 @@ export function MakeThisWeekPanel({
                         </div>
                       </div>
 
-                      <Badge tone="grey">{item.credits} credits</Badge>
+                      <Badge tone="grey">{creditsText(item.credits)}</Badge>
                     </label>
                   );
                 })}
@@ -345,7 +345,7 @@ export function MakeThisWeekPanel({
           <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
             <span className="panel inline-flex items-center gap-1.5 !rounded-full !p-0 px-3 py-1.5 text-xs font-medium text-primary">
               <Coins className="h-3.5 w-3.5" />
-              Total: {preview.totalCredits} credits
+              Total: {creditsText(preview.totalCredits)}
             </span>
 
             <Button

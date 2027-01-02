@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { Clock, Quote, Sparkles, Users } from "lucide-react";
-import { ESTIMATED_CREDITS, INSIGHTS_DAYS, INSIGHTS_MIN_POSTS, INSIGHT_SCORES, bestPostingTimes, type InsightsContent } from "@growth-os/shared";
+import { ESTIMATED_CREDITS, INSIGHTS_DAYS, INSIGHTS_MIN_POSTS, INSIGHT_SCORES, bestPostingTimes, type InsightsContent, creditsText } from "@growth-os/shared";
 import { generateInsightsAction } from "@/app/(app)/analytics/actions";
 import { JobProgress } from "@/components/JobProgress";
 import { useCan } from "@/components/Permissions";
@@ -104,7 +104,7 @@ export function AiInsights({ brandId, data }: { brandId: string; data: InsightsD
             <Sparkles className="mr-1.5 h-4 w-4" />
             {latest ? "Write new advice" : "Get advice"}
           </Button>
-          <span className="text-[11px] text-muted-foreground">About {cost} credit</span>
+          <span className="text-[11px] text-muted-foreground">About {creditsText(cost)}</span>
         </div>
       </div>
 

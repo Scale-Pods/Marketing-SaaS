@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, planPostView, type PlannedPost } from "@growth-os/shared";
+import { AppError, planPostView, type PlannedPost, creditsText } from "@growth-os/shared";
 import type { CalendarItem, Json } from "@growth-os/db";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { assertLook } from "@/lib/api/studio-jobs";
@@ -64,7 +64,7 @@ export const makePlanPostsAction = withOrgAction(
     if (i.agreed && (offer.picks.length !== i.agreed.posts || model.credits.reduce((a, b) => a + b, 0) > i.agreed.credits)) {
       throw new AppError("VALIDATION_ERROR", "The plan or its price has changed since this card was shown. Ask again for a new one.", 409);
     }
-    if (offer.balance < model.credits[0]!) throw new AppError("INSUFFICIENT_CREDITS", `The first post needs about ${model.credits[0]} credits and you have ${offer.balance}. Add credits or wait for your monthly refill.`, 402);
+    if (offer.balance < model.credits[0]!) throw new AppError("INSUFFICIENT_CREDITS", `The first post needs about ${creditsText(model.credits[0]!)} and you have ${creditsText(offer.balance)}. Add credits or wait for your monthly refill.`, 402);
 
     if (i.approve && s.status !== "approved") {
       const { error } = await ctx.supabase.rpc("approve_strategy", { p_strategy: s.id });

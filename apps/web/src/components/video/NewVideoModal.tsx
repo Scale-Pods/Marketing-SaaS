@@ -17,7 +17,7 @@ import {
   estimateVideo,
   getVideoType,
   type ShotSeconds,
-  type VideoResolution,
+  type VideoResolution, creditsText,
 } from "@growth-os/shared";
 import type { Brand, CarouselJob, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
@@ -291,7 +291,7 @@ export function NewVideoModal({ brands, defaultBrandId, carousels, signals, stra
                 <p className="font-semibold text-foreground">
                   About {preview.credits} credits (${preview.totalUsd.toFixed(2)} / ₹{Math.round(preview.inr).toLocaleString("en-IN")}) for the whole video
                 </p>
-                <p className="text-muted-foreground">Writing the storyboard costs about {ESTIMATED_CREDITS["video.storyboard"] ?? 1} credit now. The video is charged only after you confirm its price.</p>
+                <p className="text-muted-foreground">Writing the storyboard costs about {creditsText(ESTIMATED_CREDITS["video.storyboard"] ?? 1)} now. The video is charged only after you confirm its price.</p>
                 {preview.overCeiling && <p className="text-destructive">That is over the ${VIDEO_CEILING_USD} limit for one video. Use fewer or shorter shots, or a lower quality.</p>}
                 {access !== "full" && <p className="text-muted-foreground">Writing a storyboard costs credits, so it needs Full access to Video Studio.</p>}
               </>

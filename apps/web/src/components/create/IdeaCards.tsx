@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Film, HelpCircle, Image as ImageIcon, Layers, Palette, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import {
-  CREATE_FORMAT_LABEL, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, ESTIMATED_CREDITS, MAX_VARIANTS, PLATFORM_LIMITS, STUDIO_RATIOS,
+  CREATE_FORMAT_LABEL, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, DESIGN_DEFAULT_MODEL, DESIGN_MODELS, ESTIMATED_CREDITS, MAX_VARIANTS, PLATFORM_LIMITS, STUDIO_RATIOS,
   answerNote, creditsText, estimateVideo, getVideoType, ideasCredits, isVideoFormat, makingSteps, shapeFor, versionShape,
-  type CreateFormat, type StudioRatio,
+  type CreateFormat, type DesignChoice, type StudioRatio,
 } from "@growth-os/shared";
 import type { ModelInfo } from "@growth-os/ai";
 import type { CreateDraft } from "@growth-os/db";
@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
 import { ConfirmMake } from "./ConfirmMake";
+import { PictureChoices } from "./PictureChoices";
 
 export interface PictureOptions {
   models: ModelInfo[];
@@ -50,7 +51,9 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
   const [note, setNote] = useState("");
   const [answer, setAnswer] = useState("");
   const [more, setMore] = useState(false);
-  const [model, setModel] = useState(draft.settings.model ?? pictures.defaultModel);
+  const [model, setModel] = useState(draft.settings.model ?? (pictures.credits[DESIGN_DEFAULT_MODEL] ? DESIGN_DEFAULT_MODEL : pictures.defaultModel));
+  // a picture is designed, with a headline and the logo, unless "Picture only" is picked
+  const [design, setDesign] = useState<DesignChoice>(draft.settings.design ?? "headline");
   const [ratio, setRatio] = useState<StudioRatio>(draft.settings.aspect_ratio ?? shapeFor(draft.platforms));
   const [count, setCount] = useState(draft.settings.variant_count ?? 1);
   const [scenes, setScenes] = useState(draft.settings.scenes ?? CREATE_VIDEO.scenes);
@@ -74,6 +77,12 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
   const most = Math.min(MAX_VARIANTS, chosen?.maxVariants ?? MAX_VARIANTS);
   const options = Math.min(count, most);
   const drawing = chosen ? (pictures.credits[chosen.id]?.[shape]?.[options - 1] ?? null) : null;
+  /** What this post would cost with another model: the writing and the picture together. */
+  const withModel = (id: string): number | null => {
+    const list = models.some((m) => m.id === id) ? pictures.credits[id] : null;
+    const picture = list?.[shape]?.[options - 1] ?? null;
+    return picture === null ? null : picture + (ESTIMATED_CREDITS["studio.brief"] ?? 1);
+  };
   const price: Record<CreateFormat, number | null> = {
     picture: drawing === null ? null : drawing + (ESTIMATED_CREDITS["studio.brief"] ?? 1),
     slides: ESTIMATED_CREDITS["carousel.outline"] ?? 1,
@@ -188,7 +197,7 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
           <ConfirmMake
             open
             what={`${CREATE_FORMAT_LABEL[idea.format]}: ${idea.title}`}
-            steps={makingSteps(idea.format, { slides: idea.slides ?? undefined, pictureCredits: drawing ?? undefined, soundCredits: sound })}
+            steps={makingSteps(idea.format, { slides: idea.slides ?? undefined, pictureCredits: drawing ?? undefined, soundCredits: sound, designed: design !== "none" })}
             credits={credits}
             balance={balance}
             note={idea.format === "video" && film !== null ? `Filming is asked separately, after you have read the scenes. It is about ${creditsText(film)}.` : undefined}
@@ -200,12 +209,23 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
                 makeIdeaAction({
                   draftId: draft.id,
                   idea: i,
-                  ...(idea.format === "picture" && { model: chosen?.id, aspectRatio: shape, variantCount: options }),
+                  ...(idea.format === "picture" && { model: chosen?.id, aspectRatio: shape, variantCount: options, design }),
                   ...(isVideoFormat(idea.format) && { aspectRatio: shot, scenes, music, voiceover: idea.format === "video" ? filmVoice : slideVoice }),
                 }),
               )
             }
-          />
+          >
+            {idea.format === "picture" && (
+              <PictureChoices
+                design={design}
+                onDesign={setDesign}
+                model={chosen?.id ?? ""}
+                onModel={setModel}
+                priceOf={withModel}
+                otherLabel={chosen && !DESIGN_MODELS.some((m) => m.id === chosen.id) ? chosen.label : undefined}
+              />
+            )}
+          </ConfirmMake>
         );
       })()}
 

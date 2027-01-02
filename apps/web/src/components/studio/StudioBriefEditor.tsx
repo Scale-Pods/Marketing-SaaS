@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@growth-os/shared";
 import { useEffect, useState, useTransition } from "react";
 import { Save, Wand2 } from "lucide-react";
 import type { StudioJob } from "@growth-os/db";
@@ -100,7 +101,7 @@ export function StudioBriefEditor({ studioJob, onSaved, onPicturesStarted }: Stu
         <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
           {credits !== null && (
             <span className="text-xs font-semibold text-primary">
-              About {credits} credits for {count} {noun}
+              About {creditsText(credits)} for {count} {noun}
             </span>
           )}
           <Button variant="ghost" onClick={saveOnly} disabled={isPending} className="min-h-[40px]">

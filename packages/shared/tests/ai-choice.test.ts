@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { AI_CHOICES, aiChoice, creditsText, aiChoiceOf, aiModelName, aiOptions, aiPrice } from "../src/ai-choice";
+import { AI_CHOICES, aiChoice, aiChoiceOf, aiModelName, aiOptions, aiPrice } from "../src/ai-choice";
+import { creditsText } from "../src/money";
 import { askModel, type AskRates } from "../src/ask-ai";
 import { ESTIMATED_CREDITS } from "../src/queues";
 
@@ -24,7 +25,7 @@ assert.deepEqual(aiPrice(aiChoice("openai"), "strategy", strong), { about: 7, mo
 assert.ok(["claude", "gemini", "openai"].every((id) => aiPrice(aiChoice(id), "strategy", strong, { scope: "month" }).about > aiPrice(aiChoice(id), "strategy", strong, { scope: "week" }).about), "a month has more posts to write than a week");
 assert.deepEqual(aiPrice(aiChoice("openai"), "strategy", strong, { scope: "week" }), aiPrice(aiChoice("openai"), "strategy", strong));
 for (const j of ["report", "strategy"] as const) assert.ok(["claude", "gemini", "openai"].every((id) => aiPrice(aiChoice(id), j, id === "gemini" ? { ...strong, input: 0.0015, output: 0.0075 } : strong).about > aiPrice(aiChoice("fast"), j, null).about), "Fast is the cheapest");
-assert.deepEqual([creditsText(1), creditsText(6)], ["1 credit", "6 credits"]);
+assert.deepEqual([creditsText(1), creditsText(6)], ["1 credit ($0.01 · ₹0.95)", "6 credits ($0.06 · ₹5.68)"]);
 // What the same report cost on 31 Dec 2026, and a week's strategy with its goal and stages: the price shown is within a credit of it.
 const gemini: AskRates = { input: 0.0015, cached: 0.00015, write: 0.0015, output: 0.0075 };
 for (const [id, job, rate, charged] of [["openai", "report", strong, 6], ["openai", "strategy", strong, 6], ["openai", "section", strong, 1], ["openai", "calendar", strong, 2], ["gemini", "report", gemini, 6], ["claude", "report", strong, 15]] as const) {

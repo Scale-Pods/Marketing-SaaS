@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@growth-os/shared";
 import { Coins, Receipt } from "lucide-react";
 import type { CreditLedgerEntry } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
@@ -46,7 +47,7 @@ export function CreditsCard({ balance, entries }: CreditsCardProps) {
                 Available workspace credits
               </p>
               <p className="text-2xl font-extrabold text-foreground">
-                {balance.toLocaleString()} credits
+                {creditsText(balance)}
               </p>
             </div>
           </div>

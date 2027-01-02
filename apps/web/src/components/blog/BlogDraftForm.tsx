@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarCheck, Coins, PencilLine, Sparkles, TrendingUp } from "lucide-react";
-import { BLOG_GOALS, BLOG_LENGTHS, BLOG_TONES, ESTIMATED_CREDITS, blogBriefSchema, splitKeywords, type BlogBrief } from "@growth-os/shared";
+import { BLOG_GOALS, BLOG_LENGTHS, BLOG_TONES, ESTIMATED_CREDITS, blogBriefSchema, splitKeywords, type BlogBrief, creditsText } from "@growth-os/shared";
 import { startBlogDraftAction } from "@/app/(app)/blog/actions";
 import { useJob } from "@/lib/use-job";
 import { JobProgress } from "@/components/JobProgress";
@@ -227,7 +227,7 @@ export function BlogDraftForm({ brandId, brandName, reader, website, trends, pla
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Coins className="h-3.5 w-3.5 text-primary" /> Costs about {COST} credit. Nothing is charged if it fails.
+          <Coins className="h-3.5 w-3.5 text-primary" /> Costs about {creditsText(COST)}. Nothing is charged if it fails.
         </span>
         <Link href="/blog" className="btn-ghost min-h-[40px] text-xs">Cancel</Link>
         <Button type="submit" loading={isPending} disabled={!canDraft || brief.topic.trim().length < 5} className="min-h-[40px]">

@@ -1,5 +1,5 @@
 import "server-only";
-import { AppError, OWN_LOOK_ID, STUDIO_RATIOS, getStudioStyle, styleFromPreset, type StudioStyle } from "@growth-os/shared";
+import { AppError, OWN_LOOK_ID, STUDIO_RATIOS, getStudioStyle, styleFromPreset, type StudioStyle, creditsText } from "@growth-os/shared";
 import { cachedCostSource, currentModel, estimateImages, imageModels, supabaseCostSource, type CostSource } from "@growth-os/ai";
 import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
@@ -73,7 +73,7 @@ export async function assertBalance(ctx: OrgContext, needed: number) {
   const { data: bal } = await ctx.supabase.from("credit_balance").select("balance").eq("org_id", ctx.orgId).maybeSingle();
   const have = bal?.balance ?? 0;
   if (have < needed) {
-    throw new AppError("INSUFFICIENT_CREDITS", `This needs about ${needed} credits and you have ${have}. Add credits or wait for your monthly refill.`, 402);
+    throw new AppError("INSUFFICIENT_CREDITS", `This needs about ${creditsText(needed)} and you have ${creditsText(have)}. Add credits or wait for your monthly refill.`, 402);
   }
 }
 

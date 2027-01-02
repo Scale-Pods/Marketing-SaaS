@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { fileTokens, type AskFileWeight } from "./ask-ai";
+import { DESIGN_CHOICES } from "./design";
 import { PLATFORM_LIMITS } from "./publishing";
 import { platformBlock } from "./platform-versions";
 import { LOOK_TEXT_MAX, MAX_VARIANTS, STUDIO_PLATFORMS, STUDIO_RATIOS, type StudioPlatformId } from "./studio";
@@ -147,6 +148,8 @@ export const createPickSchema = z
     draftId: uuid,
     idea: z.number().int().min(0).max(CREATE_LIMITS.ideas - 1),
     model: z.string().max(80).optional(),
+    /** Pictures only: the layout the headline and logo are set in. Left out or "none": the artwork alone. */
+    design: z.enum(DESIGN_CHOICES).default("none"),
     /** Empty: the shape that fits the picked platforms. */
     aspectRatio: z.enum(STUDIO_RATIOS).optional(),
     variantCount: z.number().int().min(1).max(MAX_VARIANTS).default(1),

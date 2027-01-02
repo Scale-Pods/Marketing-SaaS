@@ -1,5 +1,6 @@
 "use client";
 
+import { otherMoney } from "@growth-os/shared";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
@@ -88,6 +89,7 @@ export function PublicPricingView({ plans }: { plans: PlanView[] }) {
                 <div>
                   <span className="text-3xl font-semibold text-foreground">
                     {formatMoney(price, plan.currency)}
+                    <span className="ml-2 text-xs font-medium text-muted-foreground">{otherMoney(price, plan.currency)}</span>
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {" "}

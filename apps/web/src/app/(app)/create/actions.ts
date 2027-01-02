@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   AppError, BRAND_LOOK_ID, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, ESTIMATED_CREDITS, FEATURE_LEVELS, OWN_LOOK_ID,
-  askFormats, createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
+  DESIGN_DEFAULT_MODEL, askFormats, createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
 } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { CreateDraft, Json } from "@growth-os/db";
@@ -133,11 +133,13 @@ export const makeIdeaAction = withOrgAction({ ...CREATE, input: createPickSchema
     settings = { slide_count: idea.slides ?? 4, voiceover, music: i.music, also: videoAlso() };
   } else if (idea.format === "picture") {
     const look = d.style_id === BRAND_LOOK_ID ? null : await assertLook(ctx, d.style_id);
-    const model = i.model ?? DEFAULT_IMAGE_MODEL;
+    const design = i.design === "none" ? null : i.design;
+    const model = i.model ?? (design ? DESIGN_DEFAULT_MODEL : DEFAULT_IMAGE_MODEL);
     const ratio = i.aspectRatio ?? shapeFor(d.platforms);
     assertImageModel(model, ratio, d.file_kind === "picture");
     credits = (ESTIMATED_CREDITS["studio.brief"] ?? 1) + (await estimateStudioImages({ model, aspectRatio: ratio, count: i.variantCount })).credits;
-    settings = { model, aspect_ratio: ratio, variant_count: i.variantCount, also: askedVersions(main, also, { kind: "picture", count: 1, drawn: { ratio, madeOfWords: look?.rendersText ?? false } }) ?? [] };
+    // A designed post sets its own words on every shape, so a look made of words does not stop the other shapes.
+    settings = { model, aspect_ratio: ratio, variant_count: i.variantCount, ...(design && { design }), also: askedVersions(main, also, { kind: "picture", count: 1, drawn: { ratio, madeOfWords: !design && (look?.rendersText ?? false) } }) ?? [] };
   } else {
     const slides = Math.min(idea.slides ?? 5, mostSlides(d.platforms));
     credits = ESTIMATED_CREDITS["carousel.outline"] ?? 1;

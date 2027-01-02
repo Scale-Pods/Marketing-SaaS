@@ -14,6 +14,8 @@ interface ConfirmMakeProps {
   balance: number;
   /** Something to know before saying yes, such as that filming is asked later. */
   note?: string;
+  /** What can still be chosen before saying yes, such as the design of a picture. */
+  children?: React.ReactNode;
   yes: string;
   busy?: boolean;
   onYes: () => void;
@@ -21,11 +23,12 @@ interface ConfirmMakeProps {
 }
 
 /** Asked before anything is made: the steps, what they cost, how long they take, and a yes. */
-export function ConfirmMake({ open, what, steps, credits, balance, note, yes, busy, onYes, onClose }: ConfirmMakeProps) {
+export function ConfirmMake({ open, what, steps, credits, balance, note, children, yes, busy, onYes, onClose }: ConfirmMakeProps) {
   const short = credits > balance;
   return (
-    <Modal open={open} onClose={onClose} title={what} size="md">
+    <Modal open={open} onClose={onClose} title={what} size={children ? "lg" : "md"}>
       <div className="space-y-4 text-xs">
+        {children}
         <div>
           <p className="mb-2 font-semibold text-foreground">What happens</p>
           <ol className="space-y-2">

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { Plus, X, Coins, AlertCircle } from "lucide-react";
-import { WATCH_FREQUENCIES, WATCH_LIMITS, WATCH_SOURCES } from "@growth-os/shared";
+import { WATCH_FREQUENCIES, WATCH_LIMITS, WATCH_SOURCES, creditsText } from "@growth-os/shared";
 import type { Brand, TrendWatch } from "@growth-os/db";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -466,12 +466,12 @@ export function WatchFormModal({
                 <Coins className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
                 <div>
                   <p className="font-semibold">
-                    About {estimate.typical} credits a month, at most {estimate.max}. It stops at your
+                    About {creditsText(estimate.typical)} a month, at most {creditsText(estimate.max)}. It stops at your
                     budget.
                   </p>
                   <p className="mt-0.5 text-muted-foreground">
                     {estimate.searchCredits > 0
-                      ? `Up to ${estimate.checksPerMonth} checks/month. Reddit, Web and YouTube cost about ${estimate.searchCredits} credits on every check and search your first ${WATCH_LIMITS.keywords} keywords.`
+                      ? `Up to ${estimate.checksPerMonth} checks/month. Reddit, Web and YouTube cost about ${creditsText(estimate.searchCredits)} on every check and search your first ${WATCH_LIMITS.keywords} keywords.`
                       : `Up to ${estimate.checksPerMonth} checks/month. Checks that find nothing new cost 0 credits.`}
                   </p>
                   {estimate.searchCredits > 0 && estimate.budgetLastsDays < 30 && (

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BrandContext, OwnLook, PlatformVersion } from "@growth-os/shared";
+import type { BrandContext, OwnLook, PlatformVersion, PostDesign } from "@growth-os/shared";
 import type { StudioCopy, StudioJob, StudioOutput, StudioSlide } from "@growth-os/db";
 import { createRequest, type CreateRequest } from "../create/request";
 import { supabaseResearchStore } from "../research/store";
@@ -24,7 +24,7 @@ export interface StudioStore {
   sourceText(s: StudioJob): Promise<string | null>;
   /** What was asked for on the Create screen, when it came from there. */
   request(s: StudioJob): Promise<CreateRequest | null>;
-  saveBrief(id: string, orgId: string, b: { copy: StudioCopy; subject: string; poster_line: string; image_prompt: string; slides: StudioSlide[]; versions: PlatformVersion[]; look: OwnLook }): Promise<void>;
+  saveBrief(id: string, orgId: string, b: { copy: StudioCopy; subject: string; poster_line: string; image_prompt: string; slides: StudioSlide[]; versions: PlatformVersion[]; look: OwnLook; design?: PostDesign }): Promise<void>;
   saveProgress(id: string, orgId: string, patch: { outputs?: StudioOutput[]; slides?: StudioSlide[] }): Promise<void>;
   finish(id: string, orgId: string, patch: { status: "done" | "failed"; outputs?: StudioOutput[]; slides?: StudioSlide[]; error_message?: string | null; add_credits: number; unsaved?: boolean }): Promise<void>;
   fail(id: string, orgId: string, message: string): Promise<void>;
@@ -118,7 +118,7 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
     async saveBrief(id, orgId, b) {
       const { error } = await db
         .from("studio_jobs")
-        .update({ status: "draft_ready", copy: b.copy, subject: b.subject, poster_line: b.poster_line || null, image_prompt: b.image_prompt, slides: b.slides, versions: b.versions, look: b.look, error_message: null })
+        .update({ status: "draft_ready", copy: b.copy, subject: b.subject, poster_line: b.poster_line || null, image_prompt: b.image_prompt, slides: b.slides, versions: b.versions, look: b.look, ...(b.design && { design: b.design }), error_message: null })
         .eq("id", id)
         .eq("org_id", orgId);
       must(error, "save brief");

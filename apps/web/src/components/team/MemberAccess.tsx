@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { Ban, ChevronLeft, Crown, Eye, Trash2, UserCheck } from "lucide-react";
-import { ACCESS_FEATURES, ACCESS_GROUPS, differsFromRole, fallbackLevel, isCustomised, roleSummary, offeredLevels, shownLevel, type AccessLevelName } from "@growth-os/shared";
+import { ACCESS_FEATURES, ACCESS_GROUPS, differsFromRole, fallbackLevel, isCustomised, roleSummary, offeredLevels, shownLevel, type AccessLevelName, creditsText } from "@growth-os/shared";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -148,7 +148,7 @@ export function MemberAccess({ member, roles, canUseRoles, canManage, viewerIsOw
               onBlur={saveCap}
               onKeyDown={(e) => e.key === "Enter" && saveCap()}
             />
-            {canManage && <p className="text-xs text-muted-foreground">{member.spentThisMonth} credits used this month.</p>}
+            {canManage && <p className="text-xs text-muted-foreground">{creditsText(member.spentThisMonth)} used this month.</p>}
           </Card>
 
           <Card className="space-y-3 p-5">

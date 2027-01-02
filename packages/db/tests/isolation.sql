@@ -7791,6 +7791,54 @@ begin
 end;
 $$;
 
+-- Designed posts --------------------------------------------------------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_k text; res record; r record; v_d uuid; v_s uuid; v_job uuid; v_t text;
+  v_ask jsonb := '{"ask":"A post about bread","platforms":["instagram"],"formats":["picture"]}';
+  v_ideas jsonb := '[{"format":"picture","title":"Bread","look":"A calm still life."},{"format":"picture","title":"Rye","look":"A calm still life."},{"format":"picture","title":"Oven","look":"A calm still life."}]';
+  v_design jsonb := '{"layout":"list","headline":"Fresh every morning"}';
+begin
+  insert into isolation_test.ids values ('dp_owner', '71000000-0000-0000-0000-000000000083');
+  v_owner := isolation_test.id('dp_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'dp_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('dp_owner', $q$select public.create_organization('Org Design','iso-org-design')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-design';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+
+  select row_id into v_d from public.start_create_ideas(v_g, v_brand, v_owner, v_ask);
+  update public.create_drafts set status = 'ready', ideas = v_ideas, job_id = null where id = v_d;
+  select * into r from public.start_create_post(v_g, v_owner, v_d, 0, '{"model":"gpt-image-2.6-sunburst","aspect_ratio":"4:5","variant_count":1,"design":"headline"}');
+  select studio_job_id into v_s from public.create_drafts where id = r.row_id;
+  perform isolation_test.record('design', 'create_step', 'postgres', 'the chosen layout is noted on the picture job', (select design->>'layout' from public.studio_jobs where id = v_s) = 'headline');
+  select * into r from public.start_create_post(v_g, v_owner, v_d, 1, '{"model":"gpt-image-2.6-sunburst","aspect_ratio":"4:5","variant_count":1,"design":"<script>"}');
+  perform isolation_test.record('design', 'create_step', 'postgres', 'an unknown layout is not kept', (select design is null from public.studio_jobs where id = (select studio_job_id from public.create_drafts where id = r.row_id)));
+
+  select * into res from isolation_test.try('postgres', format('select public.start_studio_design(%L, %L, %L, %L)', v_g, v_owner, v_s, v_design));
+  perform isolation_test.record('design', 'start_studio_design', 'postgres', 'refused before the picture is made', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.studio_jobs set status = 'done', outputs = '[{"path":"p","raw_path":"r"}]', design = v_design where id = v_s;
+
+  foreach v_k in array array['dp_owner','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format('select public.start_studio_design(%L, %L, %L, %L)', v_g, v_owner, v_s, v_design));
+    perform isolation_test.record('design', 'server only', v_k, 'browsers cannot call it directly', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select public.start_studio_design(%L, %L, %L, %L)', isolation_test.id('org_b'), v_owner, v_s, v_design));
+  perform isolation_test.record('design', 'start_studio_design', 'postgres', 'another workspace cannot change it', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('postgres', format('select public.start_studio_design(%L, %L, %L, %L)', v_g, v_owner, v_s, '{"layout":"list","headline":""}'));
+  perform isolation_test.record('design', 'start_studio_design', 'postgres', 'a headline is needed', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+
+  select public.start_studio_design(v_g, v_owner, v_s, v_design) into v_job;
+  perform isolation_test.record('design', 'start_studio_design', 'postgres', 'it queues a free redo of the same artwork',
+    (select kind = 'studio.generate' and (input_ref->>'compose')::boolean and org_id = v_g from public.jobs where id = v_job)
+    and (select status = 'generating' and unsaved and job_id = v_job from public.studio_jobs where id = v_s));
+  select * into res from isolation_test.try('postgres', format('select public.start_studio_design(%L, %L, %L, %L)', v_g, v_owner, v_s, v_design));
+  perform isolation_test.record('design', 'start_studio_design', 'postgres', 'not while it is being drawn', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  select * into res from isolation_test.try('dp_owner', format('update public.studio_jobs set design = %L where id = %L', v_design, v_s));
+  perform isolation_test.record('design', 'studio_jobs', 'dp_owner', 'the words cannot be written from the browser', res.state = '42501' or res.rows_affected = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+end;
+$$;
+
 -- ==============================================================================
 do $$
 declare

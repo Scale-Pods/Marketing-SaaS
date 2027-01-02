@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Copy, FileText, Image as ImageIcon } from "lucide-react";
-import { ASK_LEVEL_LABELS, ASK_MODELS, type AskLevel } from "@growth-os/shared";
+import { ASK_LEVEL_LABELS, ASK_MODELS, type AskLevel, creditsText } from "@growth-os/shared";
 import { Markdown } from "@/components/ui/Markdown";
 import { Spinner } from "@/components/ui/Spinner";
 import { ActionCard } from "./ActionCard";
@@ -89,7 +89,7 @@ export function Messages({ messages, looking, onAskAgain, onSay }: Props) {
                   {modelName(m.model)}
                   {m.level ? ` · ${ASK_LEVEL_LABELS[m.level as AskLevel]}` : ""}
                   {/* fractions are carried to a later answer, so 0 here never means free */}
-                  {m.credits === 0 ? " · under 1 credit" : ` · ${m.credits} ${m.credits === 1 ? "credit" : "credits"}`}
+                  {m.credits === 0 ? " · under 1 credit" : ` · ${creditsText(m.credits)}`}
                   {m.status === "stopped" ? " · Stopped" : ""}
                 </span>
                 <CopyButton text={m.body} />

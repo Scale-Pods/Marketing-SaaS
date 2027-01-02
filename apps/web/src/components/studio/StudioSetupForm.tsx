@@ -15,7 +15,7 @@ import {
   shapeFor,
   versionShape,
   type StudioPlatformId,
-  type StudioRatio,
+  type StudioRatio, creditsText,
 } from "@growth-os/shared";
 import type { ModelInfo } from "@growth-os/ai";
 import type { Brand, CalendarItem, Strategy, TrendSignal } from "@growth-os/db";
@@ -320,7 +320,7 @@ export function StudioSetupForm({
                   className={clsx("rounded-xl border-2 px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45", model === m.id ? "border-primary bg-fill-secondary" : "border-border bg-fill-tertiary")}
                 >
                   <div className="text-xs font-semibold text-foreground">{m.label}</div>
-                  <div className="mt-1 text-[11px] font-semibold text-primary">{credits === null ? "Not available yet" : `About ${credits} ${credits === 1 ? "credit" : "credits"} a picture`}</div>
+                  <div className="mt-1 text-[11px] font-semibold text-primary">{credits === null ? "Not available yet" : `About ${creditsText(credits)} a picture`}</div>
                 </button>
               );
             })}
@@ -354,7 +354,7 @@ export function StudioSetupForm({
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Coins className="h-3.5 w-3.5 text-primary" /> Writing the brief costs about {ESTIMATED_CREDITS["studio.brief"]} credit. No pictures are made yet.
+          <Coins className="h-3.5 w-3.5 text-primary" /> Writing the brief costs about {creditsText(ESTIMATED_CREDITS["studio.brief"] ?? 1)}. No pictures are made yet.
         </span>
         <Button onClick={writeBrief} loading={isPending} disabled={!ready || uploading} className="min-h-[40px]">
           <Sparkles className="mr-1.5 h-4 w-4" /> Write the brief

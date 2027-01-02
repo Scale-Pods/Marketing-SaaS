@@ -344,7 +344,7 @@ const repeatPlans: JourneyAction = {
     const freshTrends = args.fresh_trends !== false && Boolean(state.trends);
     const price = repeatPrice(option, freshTrends ? state.trends!.credits : 0);
     const monthlyLimit = Math.min(whole(args.monthly_limit) ?? suggestedLimit(scope, price), PLAN_REPEAT_MAX_LIMIT);
-    if (monthlyLimit < price.most) throw new Refused(`One plan can take up to ${price.most} credits, so the monthly limit has to be at least ${price.most}.`);
+    if (monthlyLimit < price.most) throw new Refused(`One plan can take up to ${creditsText(price.most)}, so the monthly limit has to be at least ${price.most}.`);
     const goal = goalOf(args.goal);
     const goalTarget = goal ? whole(args.goal_target) : undefined;
     return {

@@ -8,7 +8,7 @@ import {
   ESTIMATED_CREDITS,
   STUDIO_PLATFORMS,
   type CarouselRatio,
-  type StudioPlatformId,
+  type StudioPlatformId, creditsText,
 } from "@growth-os/shared";
 import type { Brand, CalendarItem, Strategy, TrendSignal } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
@@ -207,7 +207,7 @@ export function CarouselSetupForm({ brands, selectedBrandId, onBrandChange, sign
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <span className="text-xs text-muted-foreground">Drafting costs about {ESTIMATED_CREDITS["carousel.outline"]} credit. Rendering is free.</span>
+        <span className="text-xs text-muted-foreground">Drafting costs about {creditsText(ESTIMATED_CREDITS["carousel.outline"] ?? 1)}. Rendering is free.</span>
         <Button onClick={draft} loading={isPending} disabled={!ready} className="min-h-[40px]">
           <Sparkles className="mr-1.5 h-4 w-4" /> Draft outline
         </Button>

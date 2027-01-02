@@ -1,4 +1,4 @@
-import { LOOK_TEXT_MAX, MAX_HASHTAGS, PLATFORM_LIMITS, POSTER_LINE_MAX_WORDS, YOUTUBE_TITLE_MAX, type BrandContext, type OwnLook, type StudioPlatformId } from "@growth-os/shared";
+import { LOOK_TEXT_MAX, MAX_HASHTAGS, PLATFORM_LIMITS, POSTER_LINE_MAX_WORDS, YOUTUBE_TITLE_MAX, type BrandContext, type OwnLook, type StudioPlatformId, DESIGN_LIMITS, readDesignWords, type DesignWords } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, languageShape, requestPart, requestRule, sameLanguageRule, systemFor, type Prompt } from "./common";
 import { readHashtags, readVersions, versionRules, versionShapeJson, type VersionWords } from "./versions";
@@ -26,6 +26,8 @@ export interface StudioBriefInput {
   request?: string | null;
   /** They attached a picture of something the post must show. */
   showsPicture?: boolean;
+  /** The headline and points are set on top of the picture afterwards, so they are written too. */
+  design?: boolean;
 }
 
 export interface StudioBriefSlide {
@@ -46,6 +48,8 @@ export interface StudioBrief {
   versions: VersionWords;
   /** The art direction for a look in the customer's own words. */
   look: Required<Omit<OwnLook, "text">> | null;
+  /** The words set on a designed picture. */
+  design: DesignWords | null;
 }
 
 /** The subject rules (from the old "Studio Brief" workflow): a scene a photographer could shoot, nothing else. */
@@ -68,6 +72,14 @@ const LOOK_RULES = [
 
 const SHOW_RULE =
   'The customer attached a picture of the thing this post is about, and the picture model gets it too. The subject is a scene around that thing: call it "the item in the attached picture", say in a few words what it is, and never change how it looks.';
+
+/** What is written for the top of the picture. It is set by us, so the picture model never draws words. */
+const designRules = (): string[] => [
+  'Also write "design": the words set on top of the picture, like a social media designer would. "eyebrow": a label of 2 or 3 words. "headline": at most 6 words, strong and plain, not the caption\'s first line repeated. "accent": 1 to 3 consecutive words copied exactly from the headline, to be coloured. "subline": one sentence of at most 12 words. "points": 3 items of at most 4 words each. "button": a short call to action, one of the brand\'s approved ones if any fits, at most 5 words.',
+  `Keep "headline" under ${DESIGN_LIMITS.headline} characters, "subline" under ${DESIGN_LIMITS.subline} and each point under ${DESIGN_LIMITS.point}. Use a number only if it appears in the approved facts or in the customer's own request. Write them in the language of the caption.`,
+  'The "subject" is then the artwork beside those words: one clear focal thing or a small group, on a simple uncluttered background, with no words in it.',
+];
+const SHAPE_OF_DESIGN = ',"design":{"eyebrow":"","headline":"","accent":"","subline":"","points":["","",""],"button":""}';
 
 const SHAPE_OF_LOOK = ',"look":{"direction":"","avoid":"","has_words":false,"brand_colours":true}';
 
@@ -98,6 +110,7 @@ export function buildStudioBriefPrompt(ctx: BrandContext, input: StudioBriefInpu
       ...(input.showsPicture ? [SHOW_RULE] : []),
       ...(input.ownLook ? LOOK_RULES : []),
       posterRule,
+      ...(input.design ? designRules() : []),
       ...requestRule(input.request),
       ...(input.request ? ['Nobody reads the "subject" and the description of the look: those are always in English.'] : []),
       ...versionRules(also, "full"),
@@ -108,7 +121,7 @@ export function buildStudioBriefPrompt(ctx: BrandContext, input: StudioBriefInpu
 
   // All the words first, the picture last: it is described in English, and the model stays in the language it wrote last.
   const versions = versionShapeJson(also, "full");
-  const more = input.ownLook ? SHAPE_OF_LOOK : "";
+  const more = (input.design ? SHAPE_OF_DESIGN : "") + (input.ownLook ? SHAPE_OF_LOOK : "");
   const shape = carousel
     ? `{${languageShape(input.request)}"hook":"","body":"","hashtags":["#"],"cta":""${versions},"subject":"(scene for the cover)","poster_line":"","slides":[{"title":"","caption":"","subject":"","poster_line":""}]${more}}  with EXACTLY ${slides} slides. Slide 1 is the cover, the last slide is the call to action. Each slide has its own subject.`
     : `{${languageShape(input.request)}"hook":"","body":"","hashtags":["#"],"cta":""${versions},"subject":"","poster_line":"","slides":[]${more}}`;
@@ -152,7 +165,7 @@ function readLook(value: unknown): NonNullable<StudioBrief["look"]> {
 }
 
 /** Checks the model's answer. Throws (so the gateway retries once) when the shape or the subject rules are broken. */
-export function validateStudioBrief(value: unknown, expectSlides: number, want: { also?: readonly StudioPlatformId[]; look?: boolean } = {}): StudioBrief {
+export function validateStudioBrief(value: unknown, expectSlides: number, want: { also?: readonly StudioPlatformId[]; look?: boolean; design?: boolean } = {}): StudioBrief {
   if (!value || typeof value !== "object") throw new Error("not an object");
   const v = value as Record<string, unknown>;
   const hook = str(v.hook, 300);
@@ -168,7 +181,9 @@ export function validateStudioBrief(value: unknown, expectSlides: number, want: 
     slides: [],
     versions: readVersions(v.versions, want.also ?? [], "full"),
     look: want.look ? readLook(v.look) : null,
+    design: want.design ? readDesignWords(v.design) : null,
   };
+  if (want.design && !brief.design?.headline) throw new Error("the picture's headline is missing");
   if (expectSlides > 0) {
     if (!Array.isArray(v.slides) || v.slides.length !== expectSlides) throw new Error(`expected exactly ${expectSlides} slides`);
     brief.slides = v.slides.map((raw, i) => {

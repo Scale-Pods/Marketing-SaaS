@@ -51,6 +51,7 @@ import { brandNameFrom, websiteProfileHandler } from "./website-profile";
 import { supabaseStudioChain, supabaseStudioStore } from "./studio/store";
 import { buildImageDeps } from "./studio/ai-deps";
 import { studioBriefHandler, studioGenerateHandler } from "./studio/handlers";
+import { postComposer } from "./render/design";
 import { contentReviseHandler, supabaseReviseStore } from "./review/handlers";
 import { blogDraftHandler, supabaseBlogStore } from "./blog/handlers";
 import { analyticsInsightsHandler, supabaseInsightsStore } from "./insights";
@@ -222,7 +223,7 @@ async function main() {
     [QUEUE_NAMES.AI_VIDEO]: byKind({ "video.generate": videoGenerateHandler(media) }),
     [QUEUE_NAMES.RENDER_VIDEO]: byKind({ "video.motion": videoMotionHandler({ ...media, renderer: carouselRenderer(browsers, { ffmpegBin: process.env.FFMPEG_BIN }) }) }),
     [QUEUE_NAMES.AI_IMAGE]: byKind({
-      "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log, chain: studioChain }),
+      "studio.generate": studioGenerateHandler({ store: studio, images: buildImageDeps(db, process.env), objects, log, chain: studioChain, compose: postComposer(browsers, fontsDir) }),
     }),
     [QUEUE_NAMES.TRENDS_SCAN]: trendScanHandler({ store: research, gateway, model, collectors, log }),
     [QUEUE_NAMES.ALERTS_RUN]: alertsRunHandler({

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AI_CHOICE_IDS, AppError, PLAN_REPEAT_MAX_AHEAD_DAYS, STRATEGY_GOAL_IDS, addDays } from "@growth-os/shared";
+import { AI_CHOICE_IDS, AppError, PLAN_REPEAT_MAX_AHEAD_DAYS, STRATEGY_GOAL_IDS, addDays, creditsText } from "@growth-os/shared";
 import { withOrgAction } from "@/lib/api/with-org";
 import { refuseIfAiPaused } from "@/lib/api/jobs";
 import { planBuildOffer } from "@/lib/plan-build";
@@ -40,7 +40,7 @@ export const startPlanBuildAction = withOrgAction(
 
     const offer = await planBuildOffer({ brandId: i.brandId, scope: i.scope, ai: i.ai, only: i.only });
     if (offer.most > i.agreedMost) throw new AppError("VALIDATION_ERROR", "The price has changed since this was shown. Ask again for the new one.", 409);
-    if (offer.balance < offer.most) throw new AppError("INSUFFICIENT_CREDITS", `This can take up to ${offer.most} credits and you have ${offer.balance}. Add credits, or choose a cheaper AI.`, 402);
+    if (offer.balance < offer.most) throw new AppError("INSUFFICIENT_CREDITS", `This can take up to ${creditsText(offer.most)} and you have ${creditsText(offer.balance)}. Add credits, or choose a cheaper AI.`, 402);
 
     const admin = createAdminClient();
     const { data: id, error } = await admin.rpc("start_plan_build", {

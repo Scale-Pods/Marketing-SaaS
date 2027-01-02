@@ -338,6 +338,57 @@ async function main() {
     assert.deepEqual(im.log.map((x) => x.split(":")[0]), ["reserve", "settle"]);
   }
 
+  // ---- a designed post: the words are written with it, the artwork carries none, and no invented figure gets on it ----
+  {
+    const store = new MemStore(studioRow({ style_id: "typographic-poster", design: { layout: "headline" } }));
+    const design = { eyebrow: "New", headline: "Changeovers in minutes", accent: "in minutes", subline: "Ten times faster: 300% more.", points: ["Set up once", "Run all day", "Rest easy"], button: "Book a demo" };
+    const g = textGateway(() => ({ hook: "Faster", body: "b", hashtags: [], cta: "", subject: SUBJECT, poster_line: "", slides: [], design }));
+    await studioBriefHandler({ store, gateway: g.d, model: "gpt-6-luna", log: quietLog })(ctxFor({}));
+    const saved = store.row().design!;
+    assert.equal(saved.layout, "headline");
+    assert.equal(saved.headline, "Changeovers in minutes");
+    assert.equal(saved.accent, "in minutes");
+    assert.equal(saved.subline, "", "a line with an unapproved figure is left off");
+    assert.equal(saved.points!.length, 3);
+    assert.match(store.row().image_prompt!, /simple, even, uncluttered background/);
+    assert.match(store.row().image_prompt!, /lettering or words/, "even a look made of type draws no words");
+  }
+
+  // ---- drawing a designed post, then changing its words for free -------------------------------------------------
+  {
+    const words = { layout: "headline", eyebrow: "", headline: "A calm week", accent: "", subline: "", points: [], button: "" };
+    const store = new MemStore(studioRow({ status: "generating", image_prompt: `${SUBJECT} Photo.`, variant_count: 1, design: words, versions: [{ platform: "linkedin", aspect_ratio: "1:1" }] }));
+    const objects = memObjects();
+    const drawn: string[] = [];
+    const compose = async (a: { ratio: string; design: { headline: string } }) => {
+      drawn.push(`${a.ratio} ${a.design.headline}`);
+      return sharp({ create: { width: 800, height: a.ratio === "1:1" ? 800 : 1000, channels: 3, background: "#101010" } }).jpeg().toBuffer();
+    };
+    const im = imageDeps(["ok"]);
+    const r = await studioGenerateHandler({ store, images: im.d, objects, log: quietLog, compose })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } }));
+    const first = store.row().outputs[0]!;
+    assert.deepEqual(drawn, ["4:5 A calm week", "1:1 A calm week"]);
+    assert.deepEqual([first.width, first.height], [800, 1000]);
+    assert.ok(first.fits?.["1:1"] && objects.files.has(first.raw_path) && objects.files.has(first.path));
+    assert.notDeepEqual(objects.files.get(first.raw_path), objects.files.get(first.path), "the artwork is kept without the words");
+    assert.ok((r.costCredits ?? 0) > 0);
+
+    // new words: the same artwork, nothing bought, nothing charged
+    const artwork = objects.files.get(first.raw_path)!;
+    store.row().design = { ...words, headline: "A quieter week" };
+    store.row().status = "generating";
+    drawn.length = 0;
+    const again = await studioGenerateHandler({ store, images: im.d, objects, log: quietLog, compose })(
+      ctxFor({ id: "job-1", kind: "studio.generate", input_ref: { studio_job_id: "studio-1", compose: true } }),
+    );
+    assert.equal(im.prompts().length, 1, "no second picture is asked for");
+    assert.equal(again.costCredits ?? 0, 0);
+    assert.deepEqual(drawn, ["4:5 A quieter week", "1:1 A quieter week"]);
+    assert.equal(store.row().status, "done");
+    assert.equal(store.row().outputs.length, 1);
+    assert.ok(objects.files.get(store.row().outputs[0]!.raw_path)!.length > 0 && artwork.length > 0);
+  }
+
   // ---- the other platforms' shapes are cut from the same picture: one purchase, more files ----------------------
   {
     const store = new MemStore(studioRow({

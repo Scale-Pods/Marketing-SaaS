@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyNote } from "@growth-os/shared";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -44,7 +45,7 @@ export function CreditsPill() {
         <Coins className="w-2.5 h-2.5" />
       </div>
       <span className="whitespace-nowrap font-mono tracking-tight">
-        {balance === null ? "— Credits" : `${balance.toLocaleString()} Credits`}
+        {balance === null ? "— Credits" : `${balance.toLocaleString()} Credits${moneyNote(balance)}`}
       </span>
     </Link>
   );

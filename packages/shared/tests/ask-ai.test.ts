@@ -30,8 +30,8 @@ const sonnet: AskRates = { input: 0.002, cached: 0.0001, write: 0.0025, output: 
 assert.equal(askCostUsd(sonnet, { input: 20_000, cached: 0, write: 0, output: 1_000 }), 0.05);
 assert.ok(typicalCredits(sonnet, "medium", 0) > 1 && typicalCredits(sonnet, "medium", 0) < 10);
 assert.ok(typicalCredits(sonnet, "high", 40_000) > typicalCredits(sonnet, "medium", 0));
-assert.equal(creditsLabel(0.3), "under 1 credit");
-assert.equal(creditsLabel(5.2), "about 5 credits");
+assert.equal(creditsLabel(0.3), "under 1 credit ($0.01 · ₹0.95)");
+assert.equal(creditsLabel(5.2), "about 5 credits ($0.05 · ₹4.73)");
 const hold = holdCredits(sonnet, "medium", 0);
 assert.ok(hold > typicalCredits(sonnet, "medium", 0), "the hold covers more than a typical question");
 assert.equal(holdCredits({ input: 0.0001, cached: 0, write: 0.000125, output: 0.0005 }, "low", 0), 1, "never less than one");

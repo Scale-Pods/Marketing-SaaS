@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@growth-os/shared";
 import Link from "next/link";
 import { AlertTriangle, Coins, Lock } from "lucide-react";
 
@@ -25,7 +26,7 @@ export function LowCreditsBanner({
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 flex-shrink-0 text-primary" />
         <span>
-          <strong>Low credits:</strong> {balance.toLocaleString()} credits left in this workspace.
+          <strong>Low credits:</strong> {creditsText(balance)} left in this workspace.
         </span>
       </div>
       <Link

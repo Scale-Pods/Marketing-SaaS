@@ -285,7 +285,7 @@ function RepeatSettings({ state, aiOptions, today, busy, onClose, onSave, onStop
             <input type="text" inputMode="numeric" maxLength={6} value={limitText} aria-invalid={tooLow} onChange={(e) => setLimit(e.target.value.replace(/\D/g, ""))} className="input w-28 !py-1.5" /> credits a month
           </span>
           <span className={tooLow ? "block font-normal text-destructive" : "block font-normal text-muted-foreground"}>
-            {tooLow ? `One plan can take up to ${price.most} credits, so the limit has to be at least ${price.most}.` : "A plan that could pass it is not made, and you are told. Making the posts is separate: you start that yourself."}
+            {tooLow ? `One plan can take up to ${creditsText(price.most)}, so the limit has to be at least ${price.most}.` : "A plan that could pass it is not made, and you are told. Making the posts is separate: you start that yourself."}
           </span>
         </label>
 

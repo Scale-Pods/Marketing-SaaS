@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@growth-os/shared";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -74,7 +75,7 @@ export function WatchList({ brands, defaultBrandId, watches, latestRuns, recentC
                     <div>Last check: {formatRelativeTime(w.last_run_at, "not yet")}</div>
                     <div>Next: {nextCheck(w)}</div>
                     <div className="col-span-2 flex items-center gap-1.5">
-                      <Coins className="h-3 w-3" /> {w.spent_credits_month} of {w.monthly_budget_credits} credits this month
+                      <Coins className="h-3 w-3" /> {w.spent_credits_month} of {creditsText(w.monthly_budget_credits)} this month
                     </div>
                   </div>
                 </Link>

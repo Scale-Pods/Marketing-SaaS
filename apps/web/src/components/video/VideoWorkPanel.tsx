@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookmarkCheck, Check, Clock, Download, Film, Music, RefreshCw, Save, Sparkles, Trash2, Volume2 } from "lucide-react";
-import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, allShotsMade, runNeeds, shotProblem, type StudioPlatformId, type VideoEstimate, type VideoRedo } from "@growth-os/shared";
+import { ASSEMBLY_MAKE_SECONDS, ENGINE_LABEL, ON_SCREEN_TEXT_MAX, SHOT_MAKE_SECONDS, VOICES, allShotsMade, runNeeds, shotProblem, type StudioPlatformId, type VideoEstimate, type VideoRedo, creditsText } from "@growth-os/shared";
 import type { VideoJob, VideoShot } from "@growth-os/db";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -168,7 +168,7 @@ export function ResultCard({ video, signedUrls, access, onChanged }: { video: Vi
           <p className="text-xs text-muted-foreground">
             {video.outputs.seconds ? `${Math.round(video.outputs.seconds)} seconds` : ""}
             {video.outputs.width ? ` · ${video.outputs.width}×${video.outputs.height}` : ""}
-            {video.cost_usd > 0 ? ` · cost $${video.cost_usd.toFixed(2)} (${video.cost_credits} credits)` : " · free"}
+            {video.cost_usd > 0 ? ` · cost ${creditsText(video.cost_credits)}` : " · free"}
           </p>
         </div>
         <div className="flex items-center gap-2">

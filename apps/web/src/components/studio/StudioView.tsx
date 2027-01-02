@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@growth-os/shared";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles, Wand2 } from "lucide-react";
@@ -140,7 +141,7 @@ export function StudioView({
               <dt className="text-muted-foreground">{viewing.post_type === "carousel" ? "Slides" : "Options"}</dt>
               <dd className="text-foreground">{viewing.post_type === "carousel" ? (viewing.slides?.length || viewing.slide_count) : viewing.variant_count}</dd>
               <dt className="text-muted-foreground">Spent</dt>
-              <dd className="text-foreground">{viewing.cost_credits > 0 ? `${viewing.cost_credits} ${viewing.cost_credits === 1 ? "credit" : "credits"}` : "Nothing yet"}</dd>
+              <dd className="text-foreground">{viewing.cost_credits > 0 ? creditsText(viewing.cost_credits) : "Nothing yet"}</dd>
             </dl>
             {panel(viewing, setViewingId)}
           </div>

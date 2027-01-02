@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@growth-os/shared";
 import { formatDistanceToNow } from "date-fns";
 import { Image as ImageIcon, Layers } from "lucide-react";
 import type { ModelInfo } from "@growth-os/ai";
@@ -54,7 +55,7 @@ export function StudioHistory({ jobs, signedUrls, models, onSelect }: StudioHist
                 <div className="truncate text-[10px] text-muted-foreground">{formatDistanceToNow(new Date(job.created_at), { addSuffix: true })}</div>
                 <div className="truncate text-[10px] text-muted-foreground">
                   {models.find((m) => m.id === job.model)?.label ?? job.model}
-                  {job.cost_credits > 0 ? ` · ${job.cost_credits} ${job.cost_credits === 1 ? "credit" : "credits"}` : ""}
+                  {job.cost_credits > 0 ? ` · ${creditsText(job.cost_credits)}` : ""}
                 </div>
               </div>
             </button>

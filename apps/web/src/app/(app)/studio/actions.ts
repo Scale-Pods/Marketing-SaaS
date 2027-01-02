@@ -2,13 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, ESTIMATED_CREDITS, HASHTAG, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, CHANGE_LIMITS, MAX_VARIANTS, otherPlatforms, shapeFor } from "@growth-os/shared";
+import { AppError, ESTIMATED_CREDITS, HASHTAG, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, CHANGE_LIMITS, MAX_VARIANTS, designSchema, finishedDesign, otherPlatforms, shapeFor } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { StudioCopy, StudioJob, StudioSlide } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
 import { changeNote, markSaved, restoreWords, startChange } from "@/lib/api/post-change";
 import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
+import { enqueueJob } from "@/lib/server-only/queue";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { assertImageModel as imageModel, assertLook as lookExists, estimateStudioImages, startStudioJob } from "@/lib/api/studio-jobs";
 
@@ -184,6 +185,32 @@ export const generateStudioAction = withOrgAction(
     return { ...r, estimate };
   },
 );
+
+/** Other words or another layout on a designed picture. The same artwork is used, so it costs nothing. */
+export const updateStudioDesignAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, design: designSchema }).strict() }, async (ctx, i) => {
+  const s = await loadStudio(ctx, i.studioJobId);
+  if (!finishedDesign(s.design)) throw new AppError("VALIDATION_ERROR", "That picture has no words to change.", 400);
+  const admin = createAdminClient();
+  const design = { ...i.design, accent: i.design.headline.includes(i.design.accent) ? i.design.accent : "", points: i.design.points.filter(Boolean) };
+  const { data: jobId, error } = await admin.rpc("start_studio_design", { p_org: ctx.orgId, p_user: ctx.user.id, p_row: s.id, p_design: design });
+  if (error || !jobId) {
+    if (error?.code === "P0001") throw new AppError("VALIDATION_ERROR", error.message, 400);
+    ctx.log.error("could not start setting the words", { error: error?.message });
+    throw new AppError("INTERNAL_ERROR", "Could not change the picture. Please try again.", 500);
+  }
+  try {
+    await enqueueJob("studio.generate", jobId);
+  } catch (e) {
+    ctx.log.error("could not enqueue setting the words", { job_id: jobId, error: e instanceof Error ? e.message : String(e) });
+    const message = "The job queue is not reachable right now. Your picture is as it was. Please try again in a minute.";
+    await admin.from("jobs").update({ status: "failed", error_code: "QUEUE_UNAVAILABLE", error_message: message, finished_at: new Date().toISOString() }).eq("id", jobId);
+    await admin.from("studio_jobs").update({ status: "done", error_message: message }).eq("id", s.id).eq("job_id", jobId);
+    throw new AppError("INTERNAL_ERROR", message, 503);
+  }
+  revalidatePath("/studio");
+  revalidatePath("/create");
+  return { jobId };
+});
 
 /** New words for a finished post, as asked (about 1 credit). The words before are kept. */
 export const changeStudioWordsAction = withOrgAction(

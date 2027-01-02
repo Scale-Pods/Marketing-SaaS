@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyNote } from "@growth-os/shared";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -151,7 +152,7 @@ export function WatchDetail({ watch, brands, runs, events, coverage, filtered, s
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <MetricTile icon={<Zap />} label="New stories (7 days)" value={week.reduce((n, r) => n + r.kept, 0)} />
         <MetricTile icon={<Send />} accent="blue" label="Alerts (7 days)" value={week.reduce((n, r) => n + r.alerts, 0)} />
-        <MetricTile icon={<Coins />} accent="orange" label="Credits this month" value={watch.spent_credits_month} subtext={`of ${watch.monthly_budget_credits} budget`} />
+        <MetricTile icon={<Coins />} accent="orange" label="Credits this month" value={watch.spent_credits_month} subtext={`of ${watch.monthly_budget_credits} budget${moneyNote(watch.spent_credits_month)}`} />
         <MetricTile icon={<Clock />} label="Last check" value={shortAgo(watch.last_run_at)} subtext={`${formatFrequency(watch.frequency_minutes)} · next ${nextCheck(watch)}`} />
       </div>
 

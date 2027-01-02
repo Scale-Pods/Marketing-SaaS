@@ -3,7 +3,8 @@
 import { useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, RefreshCw } from "lucide-react";
-import { OWN_LOOK_ID, getStudioStyle } from "@growth-os/shared";
+import { OWN_LOOK_ID, getStudioStyle, finishedDesign } from "@growth-os/shared";
+import { DesignWords } from "./DesignWords";
 import type { StudioJob } from "@growth-os/db";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -89,6 +90,7 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
   }
 
   const busy = working || Boolean(liveJobId && !finished);
+  const design = finishedDesign(studioJob.design);
   // Work on a post that is already made: it stays on the screen while the change is on its way.
   const changing = busy && ((studioJob.outputs ?? []).length > 0 || (studioJob.slides ?? []).some((s) => s.output));
 
@@ -123,6 +125,8 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
       {studioJob.status === "draft_ready" && !busy && <StudioBriefEditor key={studioJob.updated_at} studioJob={studioJob} onSaved={() => router.refresh()} onPicturesStarted={started} />}
 
       {((studioJob.status === "done" && !busy) || changing) && <StudioResults studioJob={studioJob} signedUrls={signedUrls} canSaveLook={canSaveLook} onRedoStarted={started} onSaved={() => router.refresh()} changing={changing} />}
+
+      {studioJob.status === "done" && !busy && design && <DesignWords key={studioJob.updated_at} studioJobId={studioJob.id} design={design} onStarted={started} />}
     </div>
   );
 }

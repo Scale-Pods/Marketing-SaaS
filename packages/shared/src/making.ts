@@ -2,7 +2,7 @@
  * What making something looks like, step by step: shown before anyone says yes, and followed live while it is made.
  * Shared by the screens and the worker. Pure rules, no database.
  */
-import { creditsText } from "./ai-choice";
+import { creditsText } from "./money";
 import type { CreateFormat } from "./create";
 
 /** What a running job reports: a percentage, or how many of its parts are done (and how far into the next one). */
@@ -16,7 +16,7 @@ export interface JobProgressReport {
   stage?: string;
 }
 
-export type StepId = "brief" | "picture" | "outline" | "draw" | "animate" | "join" | "scenes" | "voice" | "music" | "film";
+export type StepId = "brief" | "picture" | "outline" | "draw" | "animate" | "join" | "scenes" | "voice" | "music" | "film" | "design";
 
 export interface MakingStep {
   id: StepId;
@@ -37,6 +37,8 @@ export interface MakingOptions {
   scenes?: number;
   /** For one picture or several, of a picture post. */
   pictureCredits?: number;
+  /** The picture gets a headline and logo set on top. */
+  designed?: boolean;
   /** For a voice and music over moving slides. */
   soundCredits?: number;
 }
@@ -47,8 +49,9 @@ export function makingSteps(format: CreateFormat, o: MakingOptions = {}): Making
   switch (format) {
     case "picture":
       return [
-        { id: "brief", label: "Write the post", seconds: 15, cost: creditsText(1) },
+        { id: "brief", label: o.designed ? "Write the post and the headline" : "Write the post", seconds: 15, cost: creditsText(1) },
         { id: "picture", label: "Make the picture", seconds: 45, cost: o.pictureCredits !== undefined ? creditsText(o.pictureCredits) : "the price of the picture" },
+        ...(o.designed ? [{ id: "design" as const, label: "Set the headline and your logo on it", seconds: 10, cost: "free" }] : []),
       ];
     case "slides":
       return [
@@ -87,7 +90,7 @@ export function stepOf(kind: string, stage: string | undefined): StepId | null {
     case "studio.brief":
       return "brief";
     case "studio.generate":
-      return "picture";
+      return stage === "design" ? "design" : "picture";
     case "carousel.outline":
       return "outline";
     case "carousel.render":
@@ -120,6 +123,7 @@ export function progressText(kind: string, p: JobProgressReport | null | undefin
   if (p.stage === "voiceover") return "Recording the voice";
   if (p.stage === "music") return "Making the music";
   if (p.stage === "pdf") return "Putting the PDF together";
+  if (p.stage === "design") return "Setting the words";
   if (!p.total) return null;
   const at = Math.min(p.total, (p.done ?? 0) + 1);
   const unit = kind === "video.generate" ? "Scene" : kind === "studio.generate" ? "Picture" : "Slide";

@@ -78,7 +78,6 @@ export function aiPrice(choice: AiChoice, job: AiJob, rates: AskRates | null, ex
 }
 
 /** "1 credit", "6 credits". */
-export const creditsText = (n: number): string => `${n} credit${n === 1 ? "" : "s"}`;
 
 export interface AiOption extends AiPrice {
   id: AiChoiceId;

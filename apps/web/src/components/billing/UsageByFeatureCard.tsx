@@ -1,3 +1,4 @@
+import { creditsText } from "@growth-os/shared";
 import { BarChart3 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -44,7 +45,7 @@ export function UsageByFeatureCard({
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-foreground">{u.feature}</span>
                   <span className="font-mono text-muted-foreground">
-                    {u.credits.toLocaleString()} credits
+                    {creditsText(u.credits)}
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-fill-tertiary">

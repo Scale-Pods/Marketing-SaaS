@@ -1,5 +1,6 @@
 "use client";
 
+import { otherMoney } from "@growth-os/shared";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -327,6 +328,7 @@ export function PlanPicker({ allPlans, currentPlanId, trialEndsAt, subscription,
 
                 <div className="pt-1">
                   <span className="text-2xl font-extrabold text-foreground">{formatMoney(price, plan.currency)}</span>
+                  <span className="text-xs text-muted-foreground">{otherMoney(price, plan.currency)}</span>
                   <span className="text-xs text-muted-foreground"> / month{yearly ? " (billed yearly)" : ""}</span>
                   <p className="mt-1 text-xs font-medium text-primary">
                     {plan.monthlyCredits === null ? "Unlimited credits" : `${plan.monthlyCredits.toLocaleString()} credits / month`}

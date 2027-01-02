@@ -1,5 +1,5 @@
 import "server-only";
-import { AppError, ESTIMATED_CREDITS } from "@growth-os/shared";
+import { AppError, ESTIMATED_CREDITS, creditsText } from "@growth-os/shared";
 import type { Json } from "@growth-os/db";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 import { enqueueJob } from "@/lib/server-only/queue";
@@ -34,8 +34,8 @@ export async function startContentJob(
     throw new AppError(
       "INSUFFICIENT_CREDITS",
       needed > estimated
-        ? `This costs about ${estimated} credits, and ${needed} are set aside while it runs, but ${have}. Pick a cheaper AI, or add credits.`
-        : `This needs about ${estimated} credits and ${have}. Add credits or wait for your monthly refill.`,
+        ? `This costs about ${creditsText(estimated)}, and ${needed} are set aside while it runs, but ${have}. Pick a cheaper AI, or add credits.`
+        : `This needs about ${creditsText(estimated)} and ${have}. Add credits or wait for your monthly refill.`,
       402,
     );
   }

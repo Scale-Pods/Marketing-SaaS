@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { roleSummary } from "@growth-os/shared";
+import { roleSummary, creditsText } from "@growth-os/shared";
 import { createInvitationAction, revokeInvitationAction } from "@/app/(app)/settings/team/actions";
 import type { CustomRole, TeamMember } from "./types";
 import { ROLES, ROLE_INFO, STATUS_INFO, initials } from "./roles";
@@ -142,7 +142,7 @@ export function TeamList({ members, invites, roles, canUseRoles, canManage, isOw
                   {canManage && (
                     <>
                       <span className="hidden w-36 shrink-0 text-xs text-muted-foreground lg:block">
-                        {m.creditCap === null ? `${m.spentThisMonth} credits used` : `${m.spentThisMonth} of ${m.creditCap} credits`}
+                        {m.creditCap === null ? `${creditsText(m.spentThisMonth)} used` : `${m.spentThisMonth} of ${creditsText(m.creditCap)}`}
                       </span>
                       <span className="hidden w-28 shrink-0 text-xs text-muted-foreground xl:block">
                         {m.lastActiveAt ? formatDistanceToNow(new Date(m.lastActiveAt), { addSuffix: true }) : "Not seen yet"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { otherMoney } from "@growth-os/shared";
 import { useState, useTransition } from "react";
 import { Coins, Plus } from "lucide-react";
 import { Card } from "@/components/ui/Card";
@@ -53,6 +54,7 @@ export function BuyCreditsSection() {
               </div>
               <p className="text-2xl font-extrabold text-foreground">
                 &#8377;{pack.priceInr.toLocaleString()}
+                <span className="ml-2 text-xs font-medium text-muted-foreground">{otherMoney(pack.priceInr * 100, "INR")}</span>
               </p>
               <p className="text-xs text-muted-foreground">{pack.note}</p>
             </div>

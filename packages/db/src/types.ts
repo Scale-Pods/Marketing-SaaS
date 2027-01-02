@@ -661,7 +661,7 @@ export type CreateDraft = {
   question: { text: string; answers: string[] } | null;
   material: string | null;
   picked: number | null;
-  settings: { model?: string; aspect_ratio?: StudioAspectRatio; variant_count?: number; slide_count?: number; also?: Json; scenes?: number; seconds?: number; voiceover?: boolean; music?: boolean; estimate_usd?: number };
+  settings: { model?: string; aspect_ratio?: StudioAspectRatio; variant_count?: number; slide_count?: number; also?: Json; scenes?: number; seconds?: number; voiceover?: boolean; music?: boolean; estimate_usd?: number; design?: "headline" | "picture" | "list" };
   studio_job_id: string | null;
   carousel_job_id: string | null;
   video_job_id: string | null;
@@ -838,6 +838,8 @@ export type StudioJob = {
   versions: PostVersion[];
   /** With style_id "own": what was typed about the look, and the art direction made of it. */
   look: { text?: string; direction?: string; avoid?: string; renders_text?: boolean; brand_colours?: boolean };
+  /** Designed posts: the layout, and the words set on the artwork. Null: the picture has no words of ours. */
+  design: { layout: string; eyebrow?: string; headline?: string; accent?: string; subline?: string; points?: string[]; button?: string } | null;
   subject: string | null;
   poster_line: string | null;
   image_prompt: string | null;
@@ -2324,6 +2326,7 @@ export type Database = {
       start_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_style: string; p_model: string; p_posts: Json }; Returns: string };
       set_plan_run: { Args: { p_org: string; p_strategy: string; p_user: string; p_running: boolean }; Returns: string | null };
       start_create_ideas: { Args: { p_org: string; p_brand: string; p_user: string; p_input: Json }; Returns: { job_id: string; row_id: string }[] };
+      start_studio_design: { Args: { p_org: string; p_user: string; p_row: string; p_design: Json }; Returns: string };
       start_create_post: { Args: { p_org: string; p_user: string; p_draft: string; p_idea: number; p_settings: Json }; Returns: { kind: string | null; job_id: string | null; row_id: string }[] };
       create_next: { Args: { p_job?: string }; Returns: { kind: string; job_id: string }[] };
       plan_run_next: { Args: { p_run?: string; p_job?: string }; Returns: { kind: string; job_id: string }[] };

@@ -297,12 +297,15 @@ export function buildImagePrompt(a: {
   reference?: "look" | "show" | null;
   /** The picture is also cut to another shape. */
   willBeCut?: boolean;
+  /** Words are set around the artwork afterwards. */
+  forDesign?: boolean;
 }): string {
   const subject = [
     a.subject.replace(/\s+/g, " ").trim(),
     a.reference === "show" && "Show the item from the attached picture as it is: the same shape, colours, material and details. Everything around it is new.",
     a.reference === "look" && "The attached picture is an example of the look only: never copy its subject, people, words or logos.",
     a.willBeCut && "Keep everything that matters near the middle, with calm space along every edge.",
+    a.forDesign && "One clear focal subject, complete and not touching the edges, on a simple, even, uncluttered background.",
   ]
     .filter(Boolean)
     .join(" ");

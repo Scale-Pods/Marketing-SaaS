@@ -1,4 +1,4 @@
-import { AppError, OWN_LOOK_ID, buildImagePrompt, cleanPosterLine, fitWords, keepPictures, getStudioStyle, ownLookStyle, styleFromPreset, versionShape, type OwnLook, type PlatformVersion, type StudioRatio, type StudioStyle } from "@growth-os/shared";
+import { AppError, MAX_IMAGE_SIDE, OWN_LOOK_ID, buildImagePrompt, cleanPosterLine, finishedDesign, fitWords, isDesignLayout, keepPictures, getStudioStyle, ownLookStyle, styleFromPreset, versionShape, type DesignWords, type OwnLook, type PlatformVersion, type PostDesign, type StudioRatio, type StudioStyle } from "@growth-os/shared";
 import {
   buildPictureChangePrompt,
   buildStudioBriefPrompt,
@@ -16,7 +16,9 @@ import type { Handler, Logger } from "../runner";
 import type { ObjectStore } from "../r2";
 import { removeUnapprovedStatistics } from "../research/clean";
 import { alsoFor, writtenVersions } from "../versions";
-import { cutImage, finishImage } from "./image-ops";
+import sharp from "sharp";
+import type { Composer } from "../render/design";
+import { cutImage, finishImage, thumbnail } from "./image-ops";
 import type { StudioChain, StudioStore } from "./store";
 
 interface BriefDeps {
@@ -34,6 +36,8 @@ interface GenerateDeps {
   objects: ObjectStore;
   log: Logger;
   chain?: StudioChain;
+  /** Sets the headline and logo on the artwork of a designed post. */
+  compose?: Composer;
 }
 
 /**
@@ -62,6 +66,20 @@ async function lookFor(store: StudioStore, s: StudioJob): Promise<StudioStyle> {
   const own = await store.workspaceLook(s.org_id, s.style_id);
   if (!own) throw new AppError("VALIDATION_ERROR", "That look is no longer available. Choose another one.", 400);
   return styleFromPreset({ ...own, style_key: own.id, default_ratio: "1:1" });
+}
+
+/** The words for the picture, with anything that states an unapproved figure taken out. */
+function approved(words: DesignWords, ctx: Parameters<typeof findUnapprovedStatistics>[1], hook: string): DesignWords {
+  const safe = (t: string) => (findUnapprovedStatistics(t, ctx).length ? "" : t);
+  const headline = safe(words.headline) || safe(hook.split(" ").slice(0, 6).join(" ")) || words.eyebrow;
+  return {
+    eyebrow: safe(words.eyebrow),
+    headline,
+    accent: headline.includes(words.accent) ? words.accent : "",
+    subline: safe(words.subline),
+    points: words.points.map(safe).filter(Boolean),
+    button: safe(words.button),
+  };
 }
 
 function studioIdFrom(input: unknown): { studioJobId: string; slide: number | null } {
@@ -94,6 +112,8 @@ export function studioBriefHandler(d: BriefDeps): Handler {
       const typed = s.look?.text?.trim() ?? "";
       const askLook = own && (typed !== "" || !hasPicture);
       const known = own ? ownLookStyle({}, hasPicture) : await lookFor(d.store, s);
+      // A designed post: the layout was chosen with it, and the words are written now.
+      const layout = s.post_type === "single" && isDesignLayout((s.design as { layout?: unknown } | null)?.layout) ? (s.design as unknown as PostDesign).layout : null;
       const also = alsoFor(s.versions ?? []);
       const slides = s.post_type === "carousel" ? (s.slide_count ?? 5) : 0;
       const prompt = buildStudioBriefPrompt(ctx, {
@@ -108,6 +128,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         sourceText: await d.store.sourceText(s),
         request: request?.text,
         showsPicture: picture === "show",
+        design: layout !== null,
       });
       const res = await generateJson(d.gateway, {
         orgId: job.org_id,
@@ -116,13 +137,15 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         model: d.model,
         system: prompt.system,
         user: prompt.user,
-        maxOutputTokens: (slides ? 2500 : 1200) + also.length * VERSION_TOKENS + (askLook ? 300 : 0),
-        validate: (v) => validateStudioBrief(v, slides, { also, look: askLook }),
+        maxOutputTokens: (slides ? 2500 : 1200) + also.length * VERSION_TOKENS + (askLook ? 300 : 0) + (layout ? 300 : 0),
+        validate: (v) => validateStudioBrief(v, slides, { also, look: askLook, design: layout !== null }),
       });
       const b = res.data;
       const look: OwnLook = askLook ? { ...(typed ? { text: typed } : {}), ...b.look } : {};
-      const style = askLook ? ownLookStyle(look, hasPicture) : known;
-      if (!style) throw new AppError("PROVIDER_ERROR", "The look could not be worked out. Nothing was charged. Please try again.", 502);
+      const found = askLook ? ownLookStyle(look, hasPicture) : known;
+      if (!found) throw new AppError("PROVIDER_ERROR", "The look could not be worked out. Nothing was charged. Please try again.", 502);
+      // The words of a designed post are set by us, so its artwork never carries any.
+      const style = layout ? { ...found, rendersText: false } : found;
 
       // Approved facts only: invented statistics are cut from the copy, and a poster line carrying one is dropped.
       const clean = (t: string) => removeUnapprovedStatistics(t, ctx);
@@ -132,7 +155,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
       // A picture made of words is not cut: the words would be lost. For a described look that is known only now.
       const asked = (s.versions ?? []).map((v) => (v.aspect_ratio ? { ...v, aspect_ratio: versionShape(v.platform, ratio, style.rendersText) } : v));
       const prompted = (subject: string, line: string) =>
-        buildImagePrompt({ subject, style, colors: ctx.colors, posterLine: line, reference: picture, willBeCut: otherShapes(asked, ratio).length > 0 });
+        buildImagePrompt({ subject, style, colors: ctx.colors, posterLine: line, reference: picture, willBeCut: !layout && otherShapes(asked, ratio).length > 0, forDesign: layout !== null });
 
       const studioSlides: StudioSlide[] = b.slides.map((sl, idx) => {
         const line = style.rendersText ? safeLine(sl.poster_line || sl.title) : "";
@@ -156,6 +179,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         slides: studioSlides,
         versions: writtenVersions(asked, b.versions, ctx),
         look,
+        ...(layout && b.design && { design: { layout, ...approved(b.design, ctx, clean(b.hook)) } }),
       });
       await continueBatch("brief", s, d.chain, d.store, d.log);
       return { output: { studioJobId: s.id }, costCredits: res.credits };
@@ -197,6 +221,73 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
       throw new AppError("INTERNAL_ERROR", `${what} (${name}). Nothing was charged. Please tell your workspace owner.`, 503, { cause });
     };
 
+    const design = s.post_type === "single" ? finishedDesign(s.design) : null;
+    if (design && !d.compose) throw new AppError("INTERNAL_ERROR", "Designed posts cannot be drawn here.", 500);
+    const brand = design ? await d.store.loadBrandContext(job.org_id, job.brand_id) : null;
+    const logoBytes = () => d.store.logoKey(s.org_id, s.brand_id).then((k) => (k ? d.objects.get(k).catch(() => null) : null));
+
+    /** One artwork made into the files of a post: its own shape, and the other platforms' shapes. */
+    const filesOf = async (data: Uint8Array, name: string, logo: Buffer | null): Promise<StudioOutput> => {
+      const made = async (shape: StudioRatio) => {
+        const image = await d.compose!({ design: design!, ratio: shape, art: data, brand: brand!, logo });
+        const size = await sharp(image).metadata();
+        return { image, thumb: await thumbnail(image), width: size.width ?? 0, height: size.height ?? 0 };
+      };
+      const f = design
+        ? await made(ratio).then(async (m) => ({
+            stamped: m.image,
+            // the artwork is kept whole: every shape and every change of words starts from it
+            raw: await sharp(data).rotate().resize({ width: MAX_IMAGE_SIDE, height: MAX_IMAGE_SIDE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92, mozjpeg: true }).toBuffer(),
+            thumb: m.thumb,
+            width: m.width,
+            height: m.height,
+            stamped_ok: Boolean(logo),
+          }))
+        : await finishImage(data, ratio, logo);
+      const out: StudioOutput = {
+        path: `${folder}/${name}.jpg`,
+        raw_path: `${folder}/${name}-raw.jpg`,
+        thumb_path: `${folder}/${name}-thumb.jpg`,
+        width: f.width,
+        height: f.height,
+        stamped: f.stamped_ok,
+      };
+      await Promise.all([
+        d.objects.put(out.path, f.stamped, "image/jpeg"),
+        d.objects.put(out.raw_path, f.raw, "image/jpeg"),
+        d.objects.put(out.thumb_path, f.thumb, "image/jpeg"),
+      ]).catch(storageFailed("The picture was made but could not be saved"));
+      // The other platforms get the same picture in their own shape: made here, not bought again.
+      for (const shape of otherShapes(s.versions ?? [], ratio)) {
+        const cut = design ? await made(shape) : await cutImage(data, shape, logo);
+        const base = `${folder}/${name}-${shape.replace(":", "x")}`;
+        const fit = { path: `${base}.jpg`, thumb_path: `${base}-thumb.jpg`, width: cut.width, height: cut.height };
+        await Promise.all([d.objects.put(fit.path, cut.image, "image/jpeg"), d.objects.put(fit.thumb_path, cut.thumb, "image/jpeg")]).catch(storageFailed("The picture was made but could not be saved"));
+        await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: fit.path, sizeBytes: cut.image.length, width: cut.width, height: cut.height, userId: job.created_by });
+        out.fits = { ...out.fits, [shape]: fit };
+      }
+      await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: out.path, sizeBytes: f.stamped.length, width: f.width, height: f.height, userId: job.created_by });
+      return out;
+    };
+
+    // Only the words or the layout changed: the same artwork is set again. Nothing is bought.
+    if ((job.input_ref as { compose?: unknown } | null)?.compose === true) {
+      try {
+        if (!design || s.outputs.length === 0) throw new AppError("VALIDATION_ERROR", "There is no picture to set the words on. Make it again.", 400);
+        const logo = await logoBytes();
+        const outputs: StudioOutput[] = [];
+        for (const [i, o] of s.outputs.entries()) {
+          await heartbeat({ done: i, total: s.outputs.length, stage: "design" });
+          outputs.push(await filesOf(await d.objects.get(o.raw_path), `${job.id}-${i}`, logo));
+        }
+        await d.store.finish(s.id, job.org_id, { status: "done", outputs, error_message: null, add_credits: 0, unsaved: true });
+        return { output: { studioJobId: s.id, composed: outputs.length } };
+      } catch (e) {
+        await d.store.finish(s.id, job.org_id, { status: "done", error_message: e instanceof AppError ? e.message : "The words could not be set. Your picture is as it was.", add_credits: 0 });
+        throw e;
+      }
+    }
+
     // What to make: [slide index or variant number, prompt]
     const targets: { key: number; prompt: string }[] = change
       ? [{ key: 0, prompt: from && change.note ? buildPictureChangePrompt(change.note) : "" }]
@@ -214,7 +305,7 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
       await d.objects.put(`${folder}/write-check.txt`, Buffer.from("ok"), "text/plain").catch(storageFailed("File storage is not accepting new files, so no picture was made"));
 
       const [logo, reference] = await Promise.all([
-        d.store.logoKey(s.org_id, s.brand_id).then((k) => (k ? d.objects.get(k).catch(() => null) : null)),
+        logoBytes(),
         // For a change the picture itself is the example: the copy without the logo, which is put on again afterwards.
         from || s.reference_media_path ? d.objects.get(from ? from.raw_path : s.reference_media_path!).then((b): ImageBytes => ({ data: b, mimeType: "image/jpeg" })) : Promise.resolve(null),
       ]);
@@ -243,31 +334,8 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
             }
             try {
               const img = await generate({ prompt: t.prompt, reference });
-              const f = await finishImage(img.data, ratio, logo);
-              const name = `${job.id}-${t.key}`;
-              const out: StudioOutput = {
-                path: `${folder}/${name}.jpg`,
-                raw_path: `${folder}/${name}-raw.jpg`,
-                thumb_path: `${folder}/${name}-thumb.jpg`,
-                width: f.width,
-                height: f.height,
-                stamped: f.stamped_ok,
-              };
-              await Promise.all([
-                d.objects.put(out.path, f.stamped, "image/jpeg"),
-                d.objects.put(out.raw_path, f.raw, "image/jpeg"),
-                d.objects.put(out.thumb_path, f.thumb, "image/jpeg"),
-              ]).catch(storageFailed("The picture was made but could not be saved"));
-              // The other platforms get the same picture in their own shape: cut here, not bought again.
-              for (const shape of otherShapes(s.versions ?? [], ratio)) {
-                const cut = await cutImage(img.data, shape, logo);
-                const base = `${folder}/${name}-${shape.replace(":", "x")}`;
-                const fit = { path: `${base}.jpg`, thumb_path: `${base}-thumb.jpg`, width: cut.width, height: cut.height };
-                await Promise.all([d.objects.put(fit.path, cut.image, "image/jpeg"), d.objects.put(fit.thumb_path, cut.thumb, "image/jpeg")]).catch(storageFailed("The picture was made but could not be saved"));
-                await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: fit.path, sizeBytes: cut.image.length, width: cut.width, height: cut.height, userId: job.created_by });
-                out.fits = { ...out.fits, [shape]: fit };
-              }
-              await d.store.recordAsset({ orgId: s.org_id, brandId: s.brand_id, path: out.path, sizeBytes: f.stamped.length, width: f.width, height: f.height, userId: job.created_by });
+              if (design) await heartbeat({ done, total: targets.length, stage: "design" });
+              const out = await filesOf(img.data, `${job.id}-${t.key}`, logo);
               if (s.post_type === "single") outputs.push(out);
               else {
                 const i = slides.findIndex((x) => x.idx === t.key);

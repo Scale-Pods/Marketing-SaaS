@@ -1,5 +1,6 @@
 // Ask AI: which models can be chosen, what a question is likely to cost, and the limits. Shared by the screen and the
 // server so both say the same thing. Prices live in the database (`ai_cost_table`, "<model>@in" and so on).
+import { creditsText, moneyNote } from "./money";
 import { z } from "zod";
 import { CREDIT_DEFAULTS } from "./constants";
 
@@ -141,9 +142,8 @@ export function typicalCredits(rates: AskRates, level: AskLevel, chatChars: numb
 }
 
 export function creditsLabel(credits: number): string {
-  if (credits < 1) return "under 1 credit";
-  const n = Math.round(credits);
-  return n === 1 ? "about 1 credit" : `about ${n} credits`;
+  if (credits < 1) return `under 1 credit${moneyNote(1)}`;
+  return `about ${creditsText(Math.round(credits))}`;
 }
 
 /** The credits set aside before the call: enough for lookups and a long answer. */
