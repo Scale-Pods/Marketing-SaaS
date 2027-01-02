@@ -138,6 +138,8 @@ export const JOB_KIND_LABELS: Record<string, { label: string; href: string }> = 
   "studio.generate": { label: "AI Studio pictures", href: "/studio" },
   "carousel.outline": { label: "Carousel outline", href: "/carousel-studio" },
   "carousel.render": { label: "Carousel render", href: "/carousel-studio" },
+  "studio.revise": { label: "Change to a post", href: "/studio" },
+  "carousel.revise": { label: "Change to a carousel", href: "/carousel-studio" },
   "video.storyboard": { label: "Video storyboard", href: "/video-studio" },
   "video.generate": { label: "Video", href: "/video-studio" },
   "video.motion": { label: "Video", href: "/video-studio" },

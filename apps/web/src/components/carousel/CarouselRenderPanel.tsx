@@ -3,15 +3,16 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowRight, BookmarkCheck, Download, Film, Maximize2, RefreshCw } from "lucide-react";
-import type { CarouselExport, StudioPlatformId } from "@growth-os/shared";
+import { ESTIMATED_CREDITS, SLIDE_TAPS, type CarouselExport, type StudioPlatformId } from "@growth-os/shared";
 import type { CarouselJob } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { ChangeBox, EarlierWords } from "@/components/posts/ChangeBox";
 import { PlatformTabs, PostText } from "@/components/posts/PlatformWords";
 import { sendToReview } from "@/lib/client/send-to-review";
-import { renderCarouselAction, saveCarouselToContentAction } from "@/app/(app)/carousel-studio/actions";
+import { changeCarouselAction, renderCarouselAction, restoreCarouselAction, saveCarouselToContentAction } from "@/app/(app)/carousel-studio/actions";
 import { ExportChoice } from "./ExportChoice";
 
 interface CarouselRenderPanelProps {
@@ -19,10 +20,12 @@ interface CarouselRenderPanelProps {
   signedUrls: Record<string, string>;
   onRenderStarted: (jobId: string) => void;
   onSaved: () => void;
+  /** A change is being made: the slides stay on the screen, and nothing else can be started. */
+  changing?: boolean;
 }
 
 /** The finished slides: view and download them, keep them, or send them for review. */
-export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onSaved }: CarouselRenderPanelProps) {
+export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onSaved, changing }: CarouselRenderPanelProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [exports, setExports] = useState<CarouselExport[]>(carousel.exports?.length ? carousel.exports : ["png", "pdf"]);
@@ -31,6 +34,8 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
   const [sent, setSent] = useState(false);
   const [shown, setShown] = useState<StudioPlatformId>(carousel.platform);
 
+  const disabled = isPending || Boolean(changing);
+  const history = carousel.history ?? [];
   const slides = carousel.outputs?.slides ?? [];
   const pdfUrl = carousel.outputs?.pdf_path ? signedUrls[carousel.outputs.pdf_path] : undefined;
 
@@ -43,6 +48,29 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
       }
       notify("Rendering your slides…", "success");
       onRenderStarted(res.data.jobId);
+    });
+  }
+
+  function change(note: string, done: () => void) {
+    startTransition(async () => {
+      const res = await changeCarouselAction({ carouselJobId: carousel.id, note });
+      if (!res.ok) {
+        notify(res.error.message, "error");
+        return;
+      }
+      done();
+      onRenderStarted(res.data.jobId);
+    });
+  }
+
+  function bringBack(index: number) {
+    startTransition(async () => {
+      const res = await restoreCarouselAction({ carouselJobId: carousel.id, index });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        notify("Brought back. Drawing the slides again…", "success");
+        onRenderStarted(res.data.jobId);
+      }
     });
   }
 
@@ -117,8 +145,17 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
         })}
       </div>
 
+      {carousel.error_message && (
+        <p role="status" className="panel !p-3 text-xs text-foreground">
+          {carousel.error_message}
+        </p>
+      )}
+
       <PlatformTabs platforms={[carousel.platform, ...carousel.versions.map((v) => v.platform)]} value={shown} onChange={setShown} />
       <PostText words={carousel.versions.find((v) => v.platform === shown) ?? carousel.copy ?? {}} />
+
+      <EarlierWords history={history} onBringBack={bringBack} disabled={disabled} />
+      <ChangeBox disabled={disabled} wordTaps={SLIDE_TAPS} wordCredits={ESTIMATED_CREDITS["carousel.revise"] ?? 1} onWords={change} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
         {contentId ? (
@@ -128,19 +165,20 @@ export function CarouselRenderPanel({ carousel, signedUrls, onRenderStarted, onS
         ) : (
           <span className="text-xs text-muted-foreground">Send it for review, or just save it in Creative Review.</span>
         )}
+        {contentId && carousel.unsaved && !sent && <span className="text-xs text-muted-foreground">Changed since you saved. Press Save to update it in Creative Review.</span>}
         <div className="flex gap-2">
-          <Button variant="ghost" onClick={() => keep(false)} disabled={isPending || slides.length === 0} className="min-h-[40px]">
+          <Button variant="ghost" onClick={() => keep(false)} disabled={disabled || slides.length === 0} className="min-h-[40px]">
             Save
           </Button>
-          <Button onClick={() => keep(true)} loading={isPending} disabled={slides.length === 0 || sent} className="min-h-[40px]">
+          <Button onClick={() => keep(true)} loading={isPending} disabled={slides.length === 0 || sent || changing} className="min-h-[40px]">
             {sent ? "Sent" : "Send to Review"} <ArrowRight className="ml-1.5 h-4 w-4" />
           </Button>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
-        <ExportChoice value={exports} onChange={setExports} disabled={isPending} />
-        <Button variant="ghost" onClick={render} disabled={isPending} className="min-h-[40px]">
+        <ExportChoice value={exports} onChange={setExports} disabled={disabled} />
+        <Button variant="ghost" onClick={render} disabled={disabled} className="min-h-[40px]">
           <RefreshCw className="mr-1.5 h-4 w-4" /> Render again
         </Button>
       </div>

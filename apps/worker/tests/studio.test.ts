@@ -476,6 +476,45 @@ async function main() {
     await assert.rejects(studioGenerateHandler({ store, images: imageDeps([new ProviderFailure("no", 400, false)]).d, objects: memObjects(), log: quietLog, chain: c.chain })(ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } })));
     assert.deepEqual(c.calls, [], "a failed picture is never saved");
   }
+  // ---- changing one picture: made from that picture, added beside it, one picture paid for ----------------------
+  {
+    const old = { path: "org/a.jpg", raw_path: "org/a-raw.jpg", thumb_path: "org/a-thumb.jpg", width: 10, height: 10 };
+    const row = () => studioRow({ status: "generating", variant_count: 2, image_prompt: `${SUBJECT} Photo.`, outputs: [old], cost_credits: 13, auto_mode: "images", batch_id: "batch-1" });
+    const job = (from: number) => ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1", change: { note: "Brighter", was: "done", from } } });
+
+    let store = new MemStore(row());
+    const objects = memObjects();
+    objects.files.set(old.raw_path, await pngSquare());
+    let im = imageDeps(["ok"]);
+    const references: unknown[] = [];
+    const real = im.d.imageProviderFor("x");
+    im.d.imageProviderFor = () => ({ generate: async (req) => (references.push(req.reference), real.generate(req)) });
+    const c = chainSpy();
+    await studioGenerateHandler({ store, images: im.d, objects, log: quietLog, chain: c.chain })(job(0));
+    assert.equal(im.prompts().length, 1, "one picture, whatever the post first made");
+    assert.match(im.prompts()[0]!, /Make only this change: Brighter/);
+    assert.ok(references[0], "the picture itself goes along, without the logo");
+    assert.equal(store.row().outputs.length, 2);
+    assert.deepEqual(store.row().outputs[0], old, "the earlier picture is kept");
+    assert.equal(store.row().status, "done");
+    assert.deepEqual(c.calls, [], "a changed picture is chosen by a person, never saved by itself");
+
+    // it cannot be made: the post keeps its pictures, with the reason, and nothing is charged
+    store = new MemStore(row());
+    im = imageDeps([new ProviderFailure("no", 400, false)]);
+    await assert.rejects(studioGenerateHandler({ store, images: im.d, objects, log: quietLog })(job(0)));
+    assert.equal(store.row().status, "done");
+    assert.match(store.row().error_message!, /Nothing was charged/);
+    assert.equal(store.row().outputs.length, 1);
+    assert.deepEqual(im.log.map((x) => x.split(":")[0]), ["reserve", "release"]);
+
+    // a picture that is not there buys nothing
+    store = new MemStore(row());
+    im = imageDeps(["ok"]);
+    await assert.rejects(studioGenerateHandler({ store, images: im.d, objects, log: quietLog })(job(5)));
+    assert.equal(store.row().status, "done");
+    assert.deepEqual(im.log, []);
+  }
 }
 
 main().then(() => process.stdout.write("✓ studio worker tests PASSED\n"));

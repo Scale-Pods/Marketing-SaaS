@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, CAROUSEL_EXPORTS, CAROUSEL_RATIOS, CAROUSEL_SLIDE_LIMITS, ESTIMATED_CREDITS, HASHTAG, STUDIO_PLATFORMS, carouselOutlineSchema, outlineProblem } from "@growth-os/shared";
+import { AppError, CAROUSEL_EXPORTS, CAROUSEL_RATIOS, CAROUSEL_SLIDE_LIMITS, CHANGE_LIMITS, ESTIMATED_CREDITS, HASHTAG, STUDIO_PLATFORMS, carouselOutlineSchema, outlineProblem } from "@growth-os/shared";
 import type { CarouselJob, Json } from "@growth-os/db";
+import { changeNote, markSaved, restoreWords, startChange } from "@/lib/api/post-change";
 import { plannedSource } from "@/lib/api/planned-source";
 import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
@@ -133,6 +134,29 @@ export const updateCarouselOutlineAction = withOrgAction(
   },
 );
 
+/** New words on the slides and in the post, as asked (about 1 credit). The slides are then drawn again, free. */
+export const changeCarouselAction = withOrgAction(
+  { feature: FEATURE, level: "full", input: z.object({ carouselJobId: uuid, note: changeNote }).strict() },
+  async (ctx, i) => {
+    const c = await loadCarousel(ctx, i.carouselJobId);
+    const r = await startChange(ctx, { kind: "carousel.revise", rowId: c.id, note: i.note, was: c.status, credits: ESTIMATED_CREDITS["carousel.revise"] ?? 1 });
+    revalidatePath("/carousel-studio");
+    return r;
+  },
+);
+
+/** Bring earlier words back and draw the slides again. Free. */
+export const restoreCarouselAction = withOrgAction(
+  { feature: FEATURE, level: "edit", input: z.object({ carouselJobId: uuid, index: z.number().int().min(0).max(CHANGE_LIMITS.history - 1) }).strict() },
+  async (ctx, i) => {
+    const c = await loadCarousel(ctx, i.carouselJobId);
+    await restoreWords(ctx, "carousel_jobs", { ...c, outline: c.outline as unknown[] }, i.index);
+    const r = await startCarouselJob(ctx, "carousel.render", c.brand_id, { carousel_job_id: c.id, exports: c.exports });
+    revalidatePath("/carousel-studio");
+    return r;
+  },
+);
+
 /** Step 2 (free: no AI): render the slides. PNG always; PDF and MP4 when asked (MP4 takes longer). */
 export const renderCarouselAction = withOrgAction(
   { feature: FEATURE, level: "edit", input: z.object({ carouselJobId: uuid, exports: z.array(z.enum(CAROUSEL_EXPORTS)).max(3).default(["png", "pdf"]) }).strict() },
@@ -148,6 +172,7 @@ export const renderCarouselAction = withOrgAction(
 export const saveCarouselToContentAction = withOrgAction({ feature: FEATURE, level: "edit", input: z.object({ carouselJobId: uuid }).strict() }, async (ctx, i) => {
   const { data, error } = await ctx.supabase.rpc("save_carousel_to_content", { p_carousel: i.carouselJobId });
   if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
+  await markSaved(ctx, "carousel_jobs", i.carouselJobId);
   revalidatePath("/carousel-studio");
   revalidatePath("/review");
   return savedPosts(ctx, "carousel_jobs", i.carouselJobId, data as string);

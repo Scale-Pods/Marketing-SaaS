@@ -61,6 +61,7 @@ import { join } from "node:path";
 import { BrowserPool } from "./render/browser";
 import { CREATE_STEPS, POST_STEPS, REPEAT_STEPS, planRunner } from "./plan-run";
 import { createIdeasHandler } from "./create/handler";
+import { carouselReviseHandler, studioReviseHandler, supabaseChangeStore } from "./studio/change";
 import { supabaseCreateStore } from "./create/store";
 import { carouselRenderer } from "./render/carousel";
 import { supabaseCarouselStore } from "./render/store";
@@ -176,6 +177,10 @@ async function main() {
     const id = await boss.send(queue, { jobId }, { ...QUEUE_RETRY });
     if (!id) throw new Error("not queued");
   });
+  // Changing a finished post by saying what to change.
+  const changes = supabaseChangeStore(db, async (queue, jobId) => {
+    if (!(await boss.send(queue, { jobId }, { ...QUEUE_RETRY }))) throw new Error("not queued");
+  });
   const collectors = collectorsFromEnv({ NODE_ENV: process.env.NODE_ENV, TREND_COLLECTORS: process.env.TREND_COLLECTORS, APIFY_TOKEN: process.env.APIFY_TOKEN });
   // Fails at startup in production if SOCIAL_PROVIDER is not chosen (never falls back to the fake there).
   const provider = getSocialProvider(process.env, { credentials: supabaseCredentialStore(db) });
@@ -202,6 +207,8 @@ async function main() {
       "strategy.regenerate_section": strategySectionHandler(researchDeps),
       "studio.brief": studioBriefHandler({ store: studio, gateway, model, log, chain: studioChain }),
       "carousel.outline": carouselOutlineHandler({ store: carousels, gateway, model, log }),
+      "studio.revise": studioReviseHandler({ store: changes, gateway, model, log }),
+      "carousel.revise": carouselReviseHandler({ store: changes, gateway, model, log }),
       "video.storyboard": videoStoryboardHandler({ store: videos, gateway, model, log }),
       "content.revise": contentReviseHandler({ store: supabaseReviseStore(db), gateway, model, log }),
       "blog.draft": blogDraftHandler({ store: supabaseBlogStore(db), gateway, model, log }),

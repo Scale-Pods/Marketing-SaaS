@@ -7544,6 +7544,77 @@ set constraints all immediate;
 
 -- ==============================================================================
 -- REPORT
+-- Changing a finished post by saying what should change -------------------------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_k text; v_q text; res record; v_job uuid; v_s uuid; v_c uuid; v_t text;
+  v_sql text := 'select public.start_post_change(%L, %L, %L, %L, %L, %s)';
+begin
+  insert into isolation_test.ids values ('ch_owner', '71000000-0000-0000-0000-000000000079');
+  v_owner := isolation_test.id('ch_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ch_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('ch_owner', $q$select public.create_organization('Org Change','iso-org-change')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-change';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+  insert into public.studio_jobs (org_id, brand_id, status, topic, platform, aspect_ratio, style_id, model, image_prompt, outputs)
+  values (v_g, v_brand, 'done', 'Change me', 'instagram', '4:5', 'editorial-photo', 'gpt-image-2.6-flare', 'A loaf of bread on a table.', '[{"path":"a","raw_path":"a","thumb_path":"a"}]') returning id into v_s;
+  insert into public.carousel_jobs (org_id, brand_id, status, topic, platform, outline)
+  values (v_g, v_brand, 'done', 'Slides', 'linkedin', '[{"type":"cover"},{"type":"step"},{"type":"cta"}]') returning id into v_c;
+
+  -- ---- only the server starts one ------------------------------------------------------------------------------------------
+  foreach v_k in array array['ch_owner','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format(v_sql, 'studio.revise', v_g, v_owner, v_s, 'Shorter', 'null'));
+    perform isolation_test.record('change', 'server only', v_k, 'browsers cannot start a change', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try(v_k, format('update public.studio_jobs set history = ''[]'' where id = %L', v_s));
+    perform isolation_test.record('change', 'studio_jobs', v_k, 'nor rewrite the earlier words', res.state = '42501' or coalesce(res.rows_affected, 0) = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  end loop;
+
+  -- ---- what is refused -----------------------------------------------------------------------------------------------------
+  foreach v_q in array array[
+    format(v_sql, 'studio.brief', v_g, v_owner, v_s, 'x', 'null'),
+    format(v_sql, 'studio.revise', isolation_test.id('org_b'), v_owner, v_s, 'x', 'null'),
+    format(v_sql, 'carousel.revise', isolation_test.id('org_b'), v_owner, v_c, 'x', 'null'),
+    format(v_sql, 'studio.revise', v_g, v_owner, v_s, '  ', 'null'),
+    format(v_sql, 'studio.generate', v_g, v_owner, v_s, 'x', 'null'),
+    format(v_sql, 'studio.generate', v_g, v_owner, v_s, 'x', '1'),
+    format(v_sql, 'studio.generate', v_g, v_owner, v_s, 'x', '-1')] loop
+    select * into res from isolation_test.try('postgres', v_q);
+    perform isolation_test.record('change', 'start_post_change', 'postgres', 'refused: ' || left(split_part(v_q, 'start_post_change', 2), 60), res.state = 'P0001', coalesce(res.state || ' ' || res.msg, 'ACCEPTED'));
+  end loop;
+  perform isolation_test.record('change', 'start_post_change', 'postgres', 'nothing refused leaves a job or moves the post', not exists (select 1 from public.jobs where org_id = v_g) and (select status from public.studio_jobs where id = v_s) = 'done');
+
+  -- ---- one change at a time, and the job carries only ids and what was asked ----------------------------------------------------
+  v_job := public.start_post_change('studio.revise', v_g, v_owner, v_s, 'Shorter');
+  perform isolation_test.record('change', 'start_post_change', 'postgres', 'one job for the words', (select kind || status from public.jobs where id = v_job) = 'studio.revisequeued'
+    and (select input_ref from public.jobs where id = v_job) = jsonb_build_object('studio_job_id', v_s, 'change', jsonb_build_object('note', 'Shorter', 'was', 'done'))
+    and (select status from public.studio_jobs where id = v_s and job_id = v_job) = 'drafting');
+  select * into res from isolation_test.try('postgres', format(v_sql, 'studio.generate', v_g, v_owner, v_s, 'Brighter', '0'));
+  perform isolation_test.record('change', 'start_post_change', 'postgres', 'a second change while one runs pays for nothing', res.state = 'P0001' and (select count(*) from public.jobs where org_id = v_g) = 1, coalesce(res.msg, 'ACCEPTED'));
+
+  -- ---- a worker that dies leaves the post as it was -----------------------------------------------------------------------------
+  update public.jobs set status = 'running', heartbeat_at = now() - interval '30 minutes' where id = v_job;
+  perform public.rescue_stuck_jobs();
+  perform isolation_test.record('change', 'rescue_stuck_jobs', 'postgres', 'the words stay and the reason is said', (select status || error_message from public.studio_jobs where id = v_s) like 'done%try again%', (select status from public.studio_jobs where id = v_s));
+  v_job := public.start_post_change('studio.generate', v_g, v_owner, v_s, 'Brighter', 0);
+  perform isolation_test.record('change', 'start_post_change', 'postgres', 'one job for the picture, from the one chosen', (select input_ref->'change'->>'from' from public.jobs where id = v_job) = '0' and (select status from public.studio_jobs where id = v_s) = 'generating');
+  update public.jobs set status = 'running', heartbeat_at = now() - interval '30 minutes' where id = v_job;
+  perform public.rescue_stuck_jobs();
+  perform isolation_test.record('change', 'rescue_stuck_jobs', 'postgres', 'the pictures stay too', (select status from public.studio_jobs where id = v_s) = 'done' and (select jsonb_array_length(outputs) from public.studio_jobs where id = v_s) = 1);
+
+  v_job := public.start_post_change('carousel.revise', v_g, v_owner, v_c, 'Warmer');
+  perform isolation_test.record('change', 'start_post_change', 'postgres', 'slides are claimed the same way', (select status from public.carousel_jobs where id = v_c and job_id = v_job) = 'drafting');
+  update public.jobs set status = 'running', heartbeat_at = now() - interval '30 minutes' where id = v_job;
+  perform public.rescue_stuck_jobs();
+  perform isolation_test.record('change', 'rescue_stuck_jobs', 'postgres', 'and stay as they were', (select status from public.carousel_jobs where id = v_c) = 'done');
+
+  update public.organizations set status = 'suspended' where id = v_g;
+  select * into res from isolation_test.try('postgres', format(v_sql, 'studio.revise', v_g, v_owner, v_s, 'x', 'null'));
+  perform isolation_test.record('change', 'start_post_change', 'postgres', 'a suspended workspace changes nothing', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  update public.organizations set status = 'active' where id = v_g;
+end;
+$$;
+
 -- ==============================================================================
 do $$
 declare

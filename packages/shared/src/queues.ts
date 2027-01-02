@@ -54,6 +54,9 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
   "alerts.run": QUEUE_NAMES.ALERTS_RUN,
   "studio.brief": QUEUE_NAMES.AI_TEXT,
   "studio.generate": QUEUE_NAMES.AI_IMAGE,
+  /** Changing the words of a finished post. */
+  "studio.revise": QUEUE_NAMES.AI_TEXT,
+  "carousel.revise": QUEUE_NAMES.AI_TEXT,
   "carousel.outline": QUEUE_NAMES.AI_TEXT,
   "carousel.render": QUEUE_NAMES.RENDER_CAROUSEL,
   "video.storyboard": QUEUE_NAMES.AI_TEXT,
@@ -73,7 +76,7 @@ export const JOB_KIND_TO_QUEUE: Record<string, JobQueueName> = {
 /** Kinds that spend credits: refused up front while a workspace has AI spending paused (the database refuses too). */
 export const SPENDING_JOB_KINDS: ReadonlySet<string> = new Set([
   "ai.text", "ai.image", "ai.video", "intelligence.generate", "strategy.generate", "strategy.regenerate_section",
-  "trends.scan", "alerts.run", "studio.brief", "studio.generate", "carousel.outline", "video.storyboard",
+  "trends.scan", "alerts.run", "studio.brief", "studio.generate", "studio.revise", "carousel.revise", "carousel.outline", "video.storyboard",
   "video.generate", "content.revise", "blog.draft", "analytics.insights", "brand.website", "create.ideas",
 ]);
 
@@ -99,6 +102,8 @@ export const JOB_ETA_SECONDS: Record<string, number> = {
   "alerts.run": 30,
   "studio.brief": 20,
   "studio.generate": 45,
+  "studio.revise": 15,
+  "carousel.revise": 20,
   "carousel.outline": 20,
   /** PNG and PDF: about 5 s a slide. With MP4: about 25 s a slide. */
   "carousel.render": 60,
@@ -127,6 +132,9 @@ export const ESTIMATED_CREDITS: Record<string, number> = {
   "trends.scan": 4,
   /** The brief (copy + image subject). Image generation is priced from the cost table per image, see estimateStudioGenerate. */
   "studio.brief": 1,
+  /** New words for a finished post. A new picture is priced like any picture. */
+  "studio.revise": 1,
+  "carousel.revise": 1,
   /** Rendering itself is free (no AI); only the outline is metered. */
   "carousel.outline": 1,
   /** The storyboard. AI clips are priced from the cost table per second of video (see estimateVideo). */

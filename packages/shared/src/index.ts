@@ -60,3 +60,4 @@ export * from "./business-profile";
 export * from "./platform-versions";
 export * from "./create";
 export * from "./plan-schedule";
+export * from "./post-change";

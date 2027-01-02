@@ -26,7 +26,7 @@ export interface StudioStore {
   request(s: StudioJob): Promise<CreateRequest | null>;
   saveBrief(id: string, orgId: string, b: { copy: StudioCopy; subject: string; poster_line: string; image_prompt: string; slides: StudioSlide[]; versions: PlatformVersion[]; look: OwnLook }): Promise<void>;
   saveProgress(id: string, orgId: string, patch: { outputs?: StudioOutput[]; slides?: StudioSlide[] }): Promise<void>;
-  finish(id: string, orgId: string, patch: { status: "done" | "failed"; outputs?: StudioOutput[]; slides?: StudioSlide[]; error_message?: string | null; add_credits: number }): Promise<void>;
+  finish(id: string, orgId: string, patch: { status: "done" | "failed"; outputs?: StudioOutput[]; slides?: StudioSlide[]; error_message?: string | null; add_credits: number; unsaved?: boolean }): Promise<void>;
   fail(id: string, orgId: string, message: string): Promise<void>;
   /** A readable note on a studio row without changing its status (e.g. a batch step that could not be chained). */
   note(id: string, orgId: string, message: string): Promise<void>;
@@ -133,6 +133,7 @@ export function supabaseStudioStore(db: SupabaseClient): StudioStore {
       const patch: Record<string, unknown> = { status: p.status, error_message: p.error_message ?? null, cost_credits: (cur?.cost_credits ?? 0) + p.add_credits };
       if (p.outputs) patch.outputs = p.outputs;
       if (p.slides) patch.slides = p.slides;
+      if (p.unsaved) patch.unsaved = true;
       const { error } = await db.from("studio_jobs").update(patch).eq("id", id).eq("org_id", orgId);
       must(error, "finish studio job");
     },

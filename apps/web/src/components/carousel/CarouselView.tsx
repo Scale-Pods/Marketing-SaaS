@@ -180,7 +180,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
               )}
 
               {/* While rendering, the slide count above says more than the job bar would. */}
-              {liveJobId && !finished && !(current.status === "rendering" && total > 0) && <JobProgress jobId={liveJobId} label={current.status === "drafting" ? "Drafting your slides" : "Rendering your carousel"} />}
+              {liveJobId && !finished && !(current.status === "rendering" && total > 0) && <JobProgress jobId={liveJobId} label={current.status === "drafting" ? ((current.outline?.length ?? 0) > 0 ? "Changing the words" : "Drafting your slides") : "Rendering your carousel"} />}
 
               {current.status === "failed" && !busy && (
                 <div role="alert" className="panel flex flex-col justify-between gap-3 !bg-destructive/10 p-4 sm:flex-row sm:items-center">

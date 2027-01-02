@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AppError, ESTIMATED_CREDITS, HASHTAG, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, MAX_VARIANTS, otherPlatforms, shapeFor } from "@growth-os/shared";
+import { AppError, ESTIMATED_CREDITS, HASHTAG, LOOK_TEXT_MAX, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_RATIOS, CAROUSEL_SLIDES, CHANGE_LIMITS, MAX_VARIANTS, otherPlatforms, shapeFor } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { StudioCopy, StudioJob, StudioSlide } from "@growth-os/db";
 import { plannedSource } from "@/lib/api/planned-source";
+import { changeNote, markSaved, restoreWords, startChange } from "@/lib/api/post-change";
 import { alsoInput, askedVersions, editedVersions, savedPosts, versionEditsInput } from "@/lib/api/platform-versions";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
@@ -184,12 +185,47 @@ export const generateStudioAction = withOrgAction(
   },
 );
 
+/** New words for a finished post, as asked (about 1 credit). The words before are kept. */
+export const changeStudioWordsAction = withOrgAction(
+  { feature: FEATURE, level: "full", input: z.object({ studioJobId: uuid, note: changeNote }).strict() },
+  async (ctx, i) => {
+    const s = await loadStudio(ctx, i.studioJobId);
+    const r = await startChange(ctx, { kind: "studio.revise", rowId: s.id, note: i.note, was: s.status, credits: ESTIMATED_CREDITS["studio.revise"] ?? 1 });
+    revalidatePath("/studio");
+    return r;
+  },
+);
+
+/** One more picture, made from one that is there and changed as asked. The price of one picture, shown beforehand. */
+export const changeStudioPictureAction = withOrgAction(
+  { feature: FEATURE, level: "full", input: z.object({ studioJobId: uuid, note: changeNote, from: z.number().int().min(0).max(CHANGE_LIMITS.pictures - 1) }).strict() },
+  async (ctx, i) => {
+    const s = await loadStudio(ctx, i.studioJobId);
+    imageModel(s.model, s.aspect_ratio, true);
+    const estimate = await estimateStudioImages({ model: s.model, aspectRatio: s.aspect_ratio, count: 1 });
+    const r = await startChange(ctx, { kind: "studio.generate", rowId: s.id, note: i.note, from: i.from, was: s.status, credits: estimate.credits });
+    revalidatePath("/studio");
+    return r;
+  },
+);
+
+/** Bring earlier words back. Free. */
+export const restoreStudioWordsAction = withOrgAction(
+  { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, index: z.number().int().min(0).max(CHANGE_LIMITS.history - 1) }).strict() },
+  async (ctx, i) => {
+    await restoreWords(ctx, "studio_jobs", await loadStudio(ctx, i.studioJobId), i.index);
+    revalidatePath("/studio");
+    return { studioJobId: i.studioJobId };
+  },
+);
+
 /** Keep the result: a finished studio job becomes a ready post for each platform (the chosen variant, or every finished slide). */
 export const saveStudioToContentAction = withOrgAction(
-  { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, variant: z.number().int().min(0).max(MAX_VARIANTS - 1).default(0) }).strict() },
+  { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, variant: z.number().int().min(0).max(CHANGE_LIMITS.pictures - 1).default(0) }).strict() },
   async (ctx, i) => {
     const { data, error } = await ctx.supabase.rpc("save_studio_to_content", { p_studio: i.studioJobId, p_variant: i.variant });
     if (error) throw new AppError(error.code === "42501" ? "FORBIDDEN" : "VALIDATION_ERROR", error.message, error.code === "42501" ? 403 : 400);
+    await markSaved(ctx, "studio_jobs", i.studioJobId);
     revalidatePath("/studio");
     revalidatePath("/review");
     return savedPosts(ctx, "studio_jobs", i.studioJobId, data as string);
@@ -200,7 +236,7 @@ const MAX_SAVED_LOOKS = 40;
 
 /** Keep the look of a finished post for next time. Looks belong to the whole workspace, so an owner or admin decides. */
 export const saveLookAction = withOrgAction(
-  { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, label: z.string().trim().min(1).max(80), variant: z.number().int().min(0).max(MAX_VARIANTS - 1).default(0) }).strict() },
+  { feature: FEATURE, level: "edit", input: z.object({ studioJobId: uuid, label: z.string().trim().min(1).max(80), variant: z.number().int().min(0).max(CHANGE_LIMITS.pictures - 1).default(0) }).strict() },
   async (ctx, i) => {
     if (ctx.role !== "owner" && ctx.role !== "admin") throw new AppError("FORBIDDEN", "Only an owner or admin can save a look for the workspace.", 403);
     const s = await loadStudio(ctx, i.studioJobId);

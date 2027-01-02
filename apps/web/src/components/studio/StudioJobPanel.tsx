@@ -89,6 +89,8 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
   }
 
   const busy = working || Boolean(liveJobId && !finished);
+  // Work on a post that is already made: it stays on the screen while the change is on its way.
+  const changing = busy && ((studioJob.outputs ?? []).length > 0 || (studioJob.slides ?? []).some((s) => s.output));
 
   return (
     <div className="space-y-5">
@@ -104,7 +106,7 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
         <BackToPlan strategyId={studioJob.source_ref.strategy_id} />
       </div>
 
-      {liveJobId && !finished && <JobProgress jobId={liveJobId} label={studioJob.status === "drafting" ? "Writing the brief" : "Making pictures"} />}
+      {liveJobId && !finished && <JobProgress jobId={liveJobId} label={studioJob.status === "drafting" ? (changing ? "Changing the words" : "Writing the brief") : "Making pictures"} />}
 
       {studioJob.status === "failed" && !busy && (
         <div role="alert" className="panel flex flex-col justify-between gap-3 !bg-destructive/10 p-4 sm:flex-row sm:items-center">
@@ -120,7 +122,7 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
 
       {studioJob.status === "draft_ready" && !busy && <StudioBriefEditor key={studioJob.updated_at} studioJob={studioJob} onSaved={() => router.refresh()} onPicturesStarted={started} />}
 
-      {studioJob.status === "done" && !busy && <StudioResults studioJob={studioJob} signedUrls={signedUrls} canSaveLook={canSaveLook} onRedoStarted={started} onSaved={() => router.refresh()} />}
+      {((studioJob.status === "done" && !busy) || changing) && <StudioResults studioJob={studioJob} signedUrls={signedUrls} canSaveLook={canSaveLook} onRedoStarted={started} onSaved={() => router.refresh()} changing={changing} />}
     </div>
   );
 }

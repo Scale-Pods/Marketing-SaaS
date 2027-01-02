@@ -4,14 +4,15 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, BookmarkCheck, Check, Info, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
-import { OWN_LOOK_ID, type StudioPlatformId } from "@growth-os/shared";
+import { ESTIMATED_CREDITS, OWN_LOOK_ID, PICTURE_TAPS, WORD_TAPS, type StudioPlatformId } from "@growth-os/shared";
 import type { StudioJob, StudioOutput } from "@growth-os/db";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
+import { ChangeBox, EarlierWords } from "@/components/posts/ChangeBox";
 import { PlatformTabs, PostText } from "@/components/posts/PlatformWords";
 import { sendToReview } from "@/lib/client/send-to-review";
-import { estimateStudioAction, generateStudioAction, saveStudioToContentAction } from "@/app/(app)/studio/actions";
+import { changeStudioPictureAction, changeStudioWordsAction, estimateStudioAction, generateStudioAction, restoreStudioWordsAction, saveStudioToContentAction } from "@/app/(app)/studio/actions";
 import { Lightbox } from "./Lightbox";
 import { SaveLook } from "./SaveLook";
 
@@ -21,19 +22,26 @@ interface StudioResultsProps {
   canSaveLook: boolean;
   onRedoStarted: (jobId: string) => void;
   onSaved: () => void;
+  /** A change is being made: what is there stays on the screen, and nothing else can be started. */
+  changing?: boolean;
 }
 
-export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarted, onSaved }: StudioResultsProps) {
+export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarted, onSaved, changing }: StudioResultsProps) {
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [picked, setPicked] = useState(0);
+  const many = studioJob.outputs?.length ?? 0;
+  // After a change the newest picture is the one to look at.
+  const [picked, setPicked] = useState(many > studioJob.variant_count ? many - 1 : 0);
   const [zoom, setZoom] = useState<{ url: string; index: number } | null>(null);
   const [redoCredits, setRedoCredits] = useState<number | null>(null);
+  const [pictureCredits, setPictureCredits] = useState<number | null>(null);
   const [contentId, setContentId] = useState<string | null>(studioJob.content_item_id);
   const [sent, setSent] = useState(false);
   const [shown, setShown] = useState<StudioPlatformId>(studioJob.platform);
 
+  const disabled = isPending || Boolean(changing);
   const carousel = studioJob.post_type === "carousel";
+  const history = studioJob.history ?? [];
   const outputs = studioJob.outputs ?? [];
   const slides = studioJob.slides ?? [];
   // What is posted on the platform being looked at: its own words, and the picture cut to its shape.
@@ -43,12 +51,28 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
   const urlOf = (o: StudioOutput | null | undefined) => (o ? (signedUrls[fitOf(o)?.path ?? o.path] ?? signedUrls[o.path] ?? signedUrls[o.thumb_path]) : undefined);
 
   useEffect(() => setContentId(studioJob.content_item_id), [studioJob.id, studioJob.content_item_id]);
+  // A changed post has not been sent yet.
+  const changed = `${many}:${history.length}:${studioJob.copy?.body ?? ""}`;
+  useEffect(() => setSent(false), [changed]);
+  const [known, setKnown] = useState(many);
+  useEffect(() => {
+    if (many === known) return;
+    setKnown(many);
+    setPicked(Math.max(0, many - 1));
+  }, [many, known]);
 
   useEffect(() => {
     let cancelled = false;
-    void estimateStudioAction({ model: studioJob.model, aspectRatio: studioJob.aspect_ratio, count: carousel ? 1 : Math.max(1, studioJob.variant_count) }).then((res) => {
+    const count = carousel ? 1 : Math.max(1, studioJob.variant_count);
+    const price = (n: number) => estimateStudioAction({ model: studioJob.model, aspectRatio: studioJob.aspect_ratio, count: n });
+    void price(count).then((res) => {
       if (!cancelled && res.ok) setRedoCredits(res.data.credits);
     });
+    // One picture changed costs what one picture costs.
+    if (!carousel)
+      void price(1).then((res) => {
+        if (!cancelled && res.ok) setPictureCredits(res.data.credits);
+      });
     return () => {
       cancelled = true;
     };
@@ -63,6 +87,30 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
       }
       notify(slide === undefined ? "Making new options…" : `Redoing slide ${slide + 1}…`, "success");
       onRedoStarted(res.data.jobId);
+    });
+  }
+
+  /** Starts a change and hands its job on, so its progress is shown. */
+  function change(start: () => Promise<{ ok: true; data: { jobId: string } } | { ok: false; error: { message: string } }>, done?: () => void) {
+    startTransition(async () => {
+      const res = await start();
+      if (!res.ok) {
+        notify(res.error.message, "error");
+        return;
+      }
+      done?.();
+      onRedoStarted(res.data.jobId);
+    });
+  }
+
+  function bringBack(index: number) {
+    startTransition(async () => {
+      const res = await restoreStudioWordsAction({ studioJobId: studioJob.id, index });
+      if (!res.ok) notify(res.error.message, "error");
+      else {
+        notify("Brought back", "success");
+        onSaved();
+      }
     });
   }
 
@@ -100,14 +148,7 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
     <Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-foreground">{carousel ? "Slides" : (studioJob.outputs ?? []).length > 1 ? "Pick one" : "Your post"}</h3>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">This post cost {studioJob.cost_credits} credits</span>
-          {!carousel && (
-            <Button variant="ghost" onClick={() => redo()} disabled={isPending} className="min-h-[36px]">
-              <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Re-roll{redoCredits !== null ? ` (${redoCredits} credits)` : ""}
-            </Button>
-          )}
-        </div>
+        <span className="text-xs text-muted-foreground">This post cost {studioJob.cost_credits} credits</span>
       </div>
 
       <PlatformTabs platforms={[studioJob.platform, ...studioJob.versions.map((v) => v.platform)]} value={shown} onChange={setShown} />
@@ -141,7 +182,7 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
                       Slide {i + 1}: {s.title}
                     </p>
                     <p className="truncate text-[11px] text-muted-foreground">{s.caption}</p>
-                    <Button variant="ghost" onClick={() => redo(s.idx)} disabled={isPending} className="min-h-[36px] w-full">
+                    <Button variant="ghost" onClick={() => redo(s.idx)} disabled={disabled} className="min-h-[36px] w-full">
                       <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Redo this slide{redoCredits !== null ? ` (${redoCredits})` : ""}
                     </Button>
                   </div>
@@ -176,6 +217,17 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
 
       <PostText words={words} />
 
+      <EarlierWords history={history} onBringBack={bringBack} disabled={disabled} />
+
+      <ChangeBox
+        disabled={disabled}
+        wordTaps={WORD_TAPS}
+        wordCredits={ESTIMATED_CREDITS["studio.revise"] ?? 1}
+        onWords={(note, done) => change(() => changeStudioWordsAction({ studioJobId: studioJob.id, note }), done)}
+        picture={carousel ? undefined : { taps: PICTURE_TAPS, credits: pictureCredits, onChange: (note, done) => change(() => changeStudioPictureAction({ studioJobId: studioJob.id, note, from: picked }), done) }}
+        another={carousel ? undefined : { label: studioJob.variant_count > 1 ? `${studioJob.variant_count} more versions` : "Another version", credits: redoCredits, run: () => redo() }}
+      />
+
       {canSaveLook && complete && studioJob.style_id === OWN_LOOK_ID && studioJob.look.direction && (
         <SaveLook key={studioJob.id} studioJobId={studioJob.id} variant={carousel ? 0 : picked} suggested={(studioJob.look.text ?? "").slice(0, 40)} onSaved={onSaved} />
       )}
@@ -188,11 +240,12 @@ export function StudioResults({ studioJob, signedUrls, canSaveLook, onRedoStarte
         ) : (
           <span className="text-xs text-muted-foreground">{complete ? "Send it for review, or just save it in Creative Review." : "Every slide needs a picture before this can be kept."}</span>
         )}
+        {contentId && studioJob.unsaved && !sent && <span className="text-xs text-muted-foreground">Changed since you saved. Press Save to update it in Creative Review.</span>}
         <div className="flex gap-2">
-          <Button variant="ghost" onClick={() => keep(false)} disabled={isPending || !complete} className="min-h-[40px]">
+          <Button variant="ghost" onClick={() => keep(false)} disabled={disabled || !complete} className="min-h-[40px]">
             Save
           </Button>
-          <Button onClick={() => keep(true)} loading={isPending} disabled={!complete || sent} className="min-h-[40px]">
+          <Button onClick={() => keep(true)} loading={isPending} disabled={!complete || sent || changing} className="min-h-[40px]">
             {sent ? "Sent" : "Send to Review"} <ArrowRight className="ml-1.5 h-4 w-4" />
           </Button>
         </div>

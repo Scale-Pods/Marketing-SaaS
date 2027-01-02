@@ -76,6 +76,8 @@ export const CREATE_STEP_LABEL: Record<string, string> = {
   "studio.generate": "Making the picture",
   "carousel.outline": "Writing the slides",
   "carousel.render": "Drawing the slides",
+  "studio.revise": "Changing the words",
+  "carousel.revise": "Changing the words",
 };
 
 /** Something to start from, already filled in. */

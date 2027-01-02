@@ -1,5 +1,6 @@
-import { AppError, OWN_LOOK_ID, buildImagePrompt, cleanPosterLine, fitWords, getStudioStyle, ownLookStyle, styleFromPreset, versionShape, type OwnLook, type PlatformVersion, type StudioRatio, type StudioStyle } from "@growth-os/shared";
+import { AppError, OWN_LOOK_ID, buildImagePrompt, cleanPosterLine, fitWords, keepPictures, getStudioStyle, ownLookStyle, styleFromPreset, versionShape, type OwnLook, type PlatformVersion, type StudioRatio, type StudioStyle } from "@growth-os/shared";
 import {
+  buildPictureChangePrompt,
   buildStudioBriefPrompt,
   findUnapprovedStatistics,
   VERSION_TOKENS,
@@ -180,7 +181,13 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
 
     const ratio = s.aspect_ratio as StudioRatio;
     const folder = `org/${s.org_id}/brand/${s.brand_id}/studio/${s.id}`;
-    const fail = async (message: string) => d.store.fail(s.id, job.org_id, message);
+    // One more picture from one that is there, changed as asked.
+    const change = (job.input_ref as { change?: { note?: string; from?: number } } | null)?.change;
+    const from = change ? s.outputs[change.from ?? -1] : undefined;
+    // A post that already has pictures keeps them whatever happens to the next one.
+    const kept = s.post_type === "single" ? (s.outputs ?? []) : [];
+    const fail = async (message: string) =>
+      kept.length > 0 ? d.store.finish(s.id, job.org_id, { status: "done", error_message: message, add_credits: 0 }) : d.store.fail(s.id, job.org_id, message);
     // Carries the storage service's own error name (AccessDenied, NoSuchBucket ...), so it can be acted on.
     const storageFailed = (what: string) => (e: unknown): never => {
       if (e instanceof AppError) throw e;
@@ -191,13 +198,15 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
     };
 
     // What to make: [slide index or variant number, prompt]
-    const targets: { key: number; prompt: string }[] =
-      s.post_type === "single"
+    const targets: { key: number; prompt: string }[] = change
+      ? [{ key: 0, prompt: from && change.note ? buildPictureChangePrompt(change.note) : "" }]
+      : s.post_type === "single"
         ? Array.from({ length: s.variant_count }, (_, i) => ({ key: i, prompt: s.image_prompt ?? "" }))
         : s.slides.filter((sl) => slide === null || sl.idx === slide).map((sl) => ({ key: sl.idx, prompt: sl.image_prompt }));
     if (targets.length === 0 || targets.some((t) => t.prompt.trim().length < 10)) {
-      await fail("There is no image prompt to work from. Write the brief again.");
-      throw new AppError("VALIDATION_ERROR", "There is no image prompt to work from. Write the brief again.", 400);
+      const why = change ? "The picture to change is no longer there. Choose another one." : "There is no image prompt to work from. Write the brief again.";
+      await fail(why);
+      throw new AppError("VALIDATION_ERROR", why, 400);
     }
 
     try {
@@ -206,7 +215,8 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
 
       const [logo, reference] = await Promise.all([
         d.store.logoKey(s.org_id, s.brand_id).then((k) => (k ? d.objects.get(k).catch(() => null) : null)),
-        s.reference_media_path ? d.objects.get(s.reference_media_path).then((b): ImageBytes => ({ data: b, mimeType: "image/jpeg" })) : Promise.resolve(null),
+        // For a change the picture itself is the example: the copy without the logo, which is put on again afterwards.
+        from || s.reference_media_path ? d.objects.get(from ? from.raw_path : s.reference_media_path!).then((b): ImageBytes => ({ data: b, mimeType: "image/jpeg" })) : Promise.resolve(null),
       ]);
 
       const slides: StudioSlide[] = s.slides.map((sl) => (targets.some((t) => t.key === sl.idx) ? { ...sl, status: "generating", error: null } : sl));
@@ -277,12 +287,15 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
       const anyFailed = s.post_type === "carousel" ? slides.some((x) => x.status === "failed") : outputs.length < targets.length;
       await d.store.finish(s.id, job.org_id, {
         status: "done",
-        outputs: s.post_type === "single" ? outputs : undefined,
+        outputs: s.post_type === "single" ? keepPictures(kept, outputs) : undefined,
         slides: s.post_type === "carousel" ? slides : undefined,
         error_message: anyFailed ? "Some images could not be made. You were charged only for the ones that were. You can try those again." : null,
         add_credits: run.credits,
+        // another picture beside the ones that may already be saved
+        unsaved: kept.length > 0,
       });
-      await continueBatch("pictures", s, d.chain, d.store, d.log);
+      // Only the first pictures of a batch item are saved by themselves; later ones are chosen by a person.
+      if (kept.length === 0) await continueBatch("pictures", s, d.chain, d.store, d.log);
       return { output: { studioJobId: s.id, images: run.images, logoStamped: Boolean(logo) }, costCredits: run.credits };
     } catch (e) {
       await fail(e instanceof AppError ? e.message : "The images could not be made. Nothing was charged. Please try again.");

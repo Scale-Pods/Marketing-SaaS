@@ -185,19 +185,24 @@ function PictureResult({ studioJob, signedUrls, savedLooks, canSaveLook }: { stu
 function SlidesResult({ carousel, signedUrls }: { carousel: CarouselJob; signedUrls: Record<string, string> }) {
   const router = useRouter();
   const [started, setStarted] = useState<string | null>(null);
-  const live = started ?? (carousel.status === "rendering" ? carousel.job_id : null);
+  // A change is two jobs: the words, then the drawing. The row says which one is running.
+  const working = carousel.status === "drafting" || carousel.status === "rendering";
+  const live = working ? carousel.job_id : started;
   const { finished } = useJob(live);
-  const refreshedFor = useRef<string | null>(null);
+  const refreshedFor = useRef(new Set<string>());
   useEffect(() => {
-    if (live && finished && refreshedFor.current !== live) {
-      refreshedFor.current = live;
+    if (live && finished && !refreshedFor.current.has(live)) {
+      refreshedFor.current.add(live);
       router.refresh();
     }
   }, [live, finished, router]);
 
-  if (live && !finished) return <JobProgress jobId={live} label={CREATE_STEP_LABEL} />;
+  const busy = Boolean(live && !finished);
+  // Slides that are already drawn stay on the screen while a change is made.
+  if (busy && !carousel.outputs?.slides?.length) return <JobProgress jobId={live!} label={CREATE_STEP_LABEL} />;
   return (
     <>
+      {busy && <JobProgress jobId={live!} label={CREATE_STEP_LABEL} />}
       {carousel.status === "failed" && carousel.error_message && (
         <p role="alert" className="panel !bg-destructive/10 p-4 text-sm text-destructive">
           {carousel.error_message}
@@ -207,6 +212,7 @@ function SlidesResult({ carousel, signedUrls }: { carousel: CarouselJob; signedU
         key={carousel.updated_at}
         carousel={carousel}
         signedUrls={signedUrls}
+        changing={busy || working}
         onRenderStarted={(jobId) => {
           setStarted(jobId);
           router.refresh();

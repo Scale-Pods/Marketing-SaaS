@@ -793,6 +793,9 @@ export type PostVersion = {
   content_item_id?: string | null;
 };
 
+/** One earlier version of a post's words (same shape as EarlierWords in packages/shared). */
+export type EarlierPostWords = { copy: StudioCopy; versions: PostVersion[]; outline?: Json[]; note: string; at: string };
+
 export type StudioCopy = { hook?: string; body?: string; hashtags?: string[]; cta?: string };
 
 export type StudioSlide = {
@@ -807,6 +810,10 @@ export type StudioSlide = {
 };
 
 export type StudioJob = {
+  /** Earlier versions of the words, the newest last. */
+  history?: EarlierPostWords[];
+  /** Changed since it was last saved to Creative Review. */
+  unsaved?: boolean;
   id: string;
   org_id: string;
   brand_id: string;
@@ -850,6 +857,10 @@ export type StudioJob = {
 };
 
 export type CarouselJob = {
+  /** Earlier versions of the words, the newest last. */
+  history?: EarlierPostWords[];
+  /** Changed since it was last saved to Creative Review. */
+  unsaved?: boolean;
   id: string;
   org_id: string;
   brand_id: string;
@@ -2334,6 +2345,7 @@ export type Database = {
       plan_repeat_next: { Args: { p_job?: string; p_repeat?: string }; Returns: { kind: string; job_id: string }[] };
       plan_repeat_spent: { Args: { p_repeat: string }; Returns: number | null };
       can_approve_strategy: { Args: { p_strategy: string }; Returns: boolean };
+      start_post_change: { Args: { p_kind: string; p_org: string; p_user: string; p_row: string; p_note: string; p_from?: number }; Returns: string };
       start_studio_job: {
         Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };
         Returns: { job_id: string; row_id: string }[];
