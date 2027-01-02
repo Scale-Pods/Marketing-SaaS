@@ -76,13 +76,15 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
   const strategyCols = "id, status, scope, platform, content_type, goal, goal_target, starts_on, source_signal_ids, source_signals_snapshot, sections, content_calendar, ai_summary, error_detail, ai_model";
   return {
     async loadBrandContext(orgId, brandId) {
-      const [brand, profile, kit, voice, facts, pillars] = await Promise.all([
+      const [brand, profile, kit, voice, facts, pillars, lessons] = await Promise.all([
         db.from("brands").select("*").eq("id", brandId).eq("org_id", orgId).maybeSingle(),
         db.from("brand_profiles").select("*").eq("brand_id", brandId).eq("org_id", orgId).maybeSingle(),
         db.from("brand_kits").select("*").eq("brand_id", brandId).eq("org_id", orgId).maybeSingle(),
         db.from("brand_voice").select("*").eq("brand_id", brandId).eq("org_id", orgId).maybeSingle(),
         db.from("brand_facts").select("*").eq("brand_id", brandId).eq("org_id", orgId),
         db.from("brand_pillars").select("*").eq("brand_id", brandId).eq("org_id", orgId),
+        // what a person typed first, then what was noticed lately
+        db.from("brand_lessons").select("lesson, source").eq("brand_id", brandId).eq("org_id", orgId).order("updated_at", { ascending: false }).limit(25),
       ]);
       must(brand.error, "load brand");
       if (!brand.data) throw new Error("brand not found");
@@ -93,6 +95,7 @@ export function supabaseResearchStore(db: SupabaseClient): ResearchStore {
         voice: (voice.data as BrandVoice | null) ?? null,
         facts: (facts.data as BrandFact[] | null) ?? [],
         pillars: (pillars.data as BrandPillar[] | null) ?? [],
+        lessons: ((lessons.data ?? []) as { lesson: string; source: string }[]).sort((a, b) => Number(b.source === "added") - Number(a.source === "added")).map((l) => l.lesson),
       });
     },
     async listCompetitors(orgId, brandId) {

@@ -3,6 +3,7 @@ import { AppError, BRAND_LOOK_ID, CREATE_LIMITS, mostSlides, ownWords, pdfPages 
 import { CREATE_MAX_OUTPUT_TOKENS, buildCreateIdeasPrompt, findUnapprovedStatistics, generateJson, validateCreateIdeas, type GatewayDeps, type TextArgs } from "@growth-os/ai";
 import type { CreateDraft } from "@growth-os/db";
 import type { ObjectStore } from "../r2";
+import { tryRemember } from "../memory";
 import { removeUnapprovedStatistics, stripTokens } from "../research/clean";
 import type { Handler, Logger } from "../runner";
 import type { CreateStore } from "./store";
@@ -52,13 +53,14 @@ export function createIdeasHandler(d: Deps): Handler {
       await heartbeat({ percent: 20, label: draft.file_path ? "Looking at your file" : "Reading what you wrote" });
       // The pages of a PDF are paid for once: new ideas go by what was read the first time.
       const known = draft.file_kind === "pdf" ? draft.material : null;
-      const [ctx, files, sourceText, trend, recent, pastLooks] = await Promise.all([
+      const [ctx, files, sourceText, trend, recent, pastLooks, memory] = await Promise.all([
         d.store.loadBrandContext(job.org_id, job.brand_id),
         known ? [] : attached(draft, d.objects),
         d.store.sourceText(draft),
         d.store.trendTopic(draft),
         d.store.recent(job.org_id, job.brand_id),
         d.store.pastLooks(job.org_id, job.brand_id),
+        d.store.memory(job.org_id, job.brand_id),
       ]);
       const input = {
         ask: draft.ask,
@@ -70,6 +72,7 @@ export function createIdeasHandler(d: Deps): Handler {
         brandLook: draft.style_id === BRAND_LOOK_ID,
         pastLooks,
         recent,
+        memory,
         known,
         file: draft.file_kind && !known ? { kind: draft.file_kind, use: draft.file_use } : null,
         sourceText,
@@ -93,6 +96,7 @@ export function createIdeasHandler(d: Deps): Handler {
       const short = (t: string) => stripTokens(t, findUnapprovedStatistics(t, own));
       const ideas = res.data.ideas.map((i) => ({ ...i, title: short(i.title), what: removeUnapprovedStatistics(i.what, own) || short(i.what), opening: short(i.opening) }));
       await d.store.save(draft.id, job.org_id, { ideas, question, material: material || null });
+      await tryRemember(d.store.remember, { orgId: job.org_id, brandId: job.brand_id, lesson: res.data.lesson, source: "idea", userId: job.created_by }, d.log);
       d.log.info("ideas ready", { org_id: job.org_id, job_id: job.id, draft_id: draft.id, file: draft.file_kind ?? "none", asked: Boolean(question) });
       return { output: { draftId: draft.id }, costCredits: res.credits };
     } catch (e) {

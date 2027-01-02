@@ -151,3 +151,27 @@ export const makeIdeaAction = withOrgAction({ ...CREATE, input: createPickSchema
   revalidatePath("/create");
   return { draftId: r.row_id };
 });
+
+/** Something to remember for every later post of this brand, typed by a person. Free. */
+export const addLessonAction = withOrgAction({ ...CREATE, input: z.object({ brandId: z.string().uuid(), text: z.string().trim().min(4, "Write a few words.").max(160) }).strict() }, async (ctx, i) => {
+  const { data, error } = await createAdminClient().rpc("remember_lesson", { p_org: ctx.orgId, p_brand: i.brandId, p_lesson: i.text, p_source: "added", p_user: ctx.user.id });
+  if (error) {
+    if (error.code === "P0001") throw new AppError("VALIDATION_ERROR", error.message, 400);
+    ctx.log.error("could not remember", { error: error.message });
+    throw new AppError("INTERNAL_ERROR", "Could not save that. Please try again.", 500);
+  }
+  if (!data) throw new AppError("VALIDATION_ERROR", "Write a few words.", 400);
+  revalidatePath("/create");
+  return { id: data };
+});
+
+/** Forget one thing that was remembered. */
+export const forgetLessonAction = withOrgAction({ ...CREATE, input: z.object({ id: z.string().uuid() }).strict() }, async (ctx, i) => {
+  // RLS: only a row of the caller's own workspace is visible; the server then removes it.
+  const { data } = await ctx.supabase.from("brand_lessons").select("id").eq("id", i.id).eq("org_id", ctx.orgId).maybeSingle();
+  if (!data) throw new AppError("NOT_FOUND", "That is not there any more.", 404);
+  const { error } = await createAdminClient().from("brand_lessons").delete().eq("id", i.id).eq("org_id", ctx.orgId);
+  if (error) throw new AppError("INTERNAL_ERROR", "Could not forget it. Please try again.", 500);
+  revalidatePath("/create");
+  return { id: i.id };
+});

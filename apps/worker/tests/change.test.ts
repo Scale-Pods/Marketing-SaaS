@@ -29,6 +29,7 @@ const answer = { language: "English", hook: "Sunday bread", body: "Open Sundays,
 
 function setup(rows: { studio?: StudioJob; carousel?: CarouselJob }, reply: unknown = answer, draw?: () => Promise<void>) {
   const saves: { table: string; jobId: string; patch: Record<string, unknown> }[] = [];
+  const learnt: string[] = [];
   const kept: [string, string, string][] = [];
   let drawn = 0;
   const store: ChangeStore = {
@@ -38,6 +39,7 @@ function setup(rows: { studio?: StudioJob; carousel?: CarouselJob }, reply: unkn
     request: async () => ({ text: "They asked for: Sundays", given: "We open on Sundays, 20% off" }),
     save: async (table, _i, _o, jobId, patch) => void saves.push({ table, jobId, patch }),
     keepAsItWas: async (table, _i, _o, _j, status, message) => void kept.push([table, status, message]),
+    remember: async (l) => void learnt.push(`${l.source}:${l.lesson}`),
     drawSlides: async () => {
       drawn++;
       await draw?.();
@@ -57,7 +59,7 @@ function setup(rows: { studio?: StudioJob; carousel?: CarouselJob }, reply: unkn
     const handler = kind === "studio.revise" ? studioReviseHandler : carouselReviseHandler;
     return handler({ store, gateway, model: "m", log, now: () => new Date("2027-01-02T00:00:00Z") })(ctx);
   };
-  return { run, saves, kept, sent, bill, drawn: () => drawn };
+  return { run, saves, kept, sent, bill, learnt, drawn: () => drawn };
 }
 
 const studioInput = { studio_job_id: "s1", change: { note: "Shorter", was: "done" } };
@@ -78,6 +80,11 @@ void (async () => {
   assert.equal(p.cost_credits, 14);
   assert.equal((p as { unsaved?: boolean }).unsaved, true, "a saved post is now out of date");
   assert.equal(t.sent.length, 1);
+
+  assert.deepEqual(t.learnt, [], "nothing lasting was said");
+  t = setup({ studio: post() }, { ...answer, lesson: "Keep it short" });
+  await t.run("studio.revise", studioInput);
+  assert.deepEqual(t.learnt, ["change:Keep it short"]);
 
   // ---- a job that no longer owns the row does nothing and costs nothing ----
   for (const row of [post({ job_id: "job-2" }), post({ status: "done" })]) {

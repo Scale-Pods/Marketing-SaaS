@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { OWN_LOOK_ID, getStudioStyle, type BrandContext, type CreateIdea, type CreateQuestion, type OwnLook } from "@growth-os/shared";
+import type { BrandMemory } from "@growth-os/ai";
 import type { CreateDraft } from "@growth-os/db";
+import { brandMemory, rememberIn, type Remember } from "../memory";
 import { supabaseResearchStore } from "../research/store";
 import { describeSource } from "../studio/store";
 import { trendTopic } from "./request";
@@ -16,6 +18,10 @@ export interface CreateStore {
   recent(orgId: string, brandId: string): Promise<string[]>;
   /** How pictures looked that this brand approved. */
   pastLooks(orgId: string, brandId: string): Promise<string[]>;
+  /** What their own history says they like. */
+  memory(orgId: string, brandId: string): Promise<BrandMemory>;
+  /** Keeps what they said about ideas, for later posts. */
+  remember: Remember;
   save(id: string, orgId: string, r: { ideas: CreateIdea[]; question: CreateQuestion | null; material: string | null }): Promise<void>;
   /** Ideas that were there before stay on the screen. */
   fail(d: CreateDraft, message: string): Promise<void>;
@@ -34,6 +40,8 @@ export function supabaseCreateStore(db: SupabaseClient): CreateStore {
       return (data as CreateDraft | null) ?? null;
     },
     loadBrandContext: (o, b) => research.loadBrandContext(o, b),
+    memory: (o, b) => brandMemory(db, o, b),
+    remember: rememberIn(db),
     async sourceText(d) {
       if (d.source_post_id) {
         const { data, error } = await db.from("scheduled_posts").select("platform, caption").eq("id", d.source_post_id).eq("org_id", d.org_id).eq("brand_id", d.brand_id).maybeSingle();

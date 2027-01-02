@@ -402,6 +402,7 @@ begin
     insert into public.plan_repeat_runs (org_id, repeat_id, starts_on, state, message) values (isolation_test.id('org_' || v_o), v_r, current_date, 'skipped', 'Secret reason');
     insert into public.plan_builds (org_id, brand_id, want_report, want_trends, want_plan, starts_on, state, message) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), true, true, true, current_date, 'failed', 'Secret reason');
     insert into public.create_drafts (org_id, brand_id, status, ask, platforms, formats, ideas) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'ready', 'Secret ask', '{x}', '{picture}', '[{"format":"picture","title":"Secret idea"}]');
+    insert into public.brand_lessons (org_id, brand_id, lesson, source) values (isolation_test.id('org_' || v_o), isolation_test.id('brand_' || v_o), 'Secret taste', 'added');
   end loop;
 end;
 $$;
@@ -7682,6 +7683,50 @@ begin
   update public.jobs set status = 'failed', error_code = 'VALIDATION_ERROR' where id = r.job_id;
   perform public.create_next(r.job_id);
   perform isolation_test.record('create_video', 'create_next', 'postgres', 'scenes that fail are told with their reason', (select status || error_message from public.create_drafts where id = r.row_id) = 'failedThe scenes could not be written.', (select status from public.create_drafts where id = r.row_id));
+end;
+$$;
+
+-- What Growth OS remembers about a brand --------------------------------------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_k text; res record; v_id uuid; v_n int;
+begin
+  insert into isolation_test.ids values ('ml_owner', '71000000-0000-0000-0000-000000000081');
+  v_owner := isolation_test.id('ml_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ml_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('ml_owner', $q$select public.create_organization('Org Memory','iso-org-memory')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-memory';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+
+  foreach v_k in array array['ml_owner','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format('select public.remember_lesson(%L, %L, ''Keep it short'', ''added'')', v_g, v_brand));
+    perform isolation_test.record('memory', 'server only', v_k, 'browsers cannot teach it directly', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+    select * into res from isolation_test.try(v_k, format('insert into public.brand_lessons (org_id, brand_id, lesson, source) values (%L, %L, ''Sneaked in'', ''added'')', v_g, v_brand));
+    perform isolation_test.record('memory', 'brand_lessons', v_k, 'nor write the table', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select public.remember_lesson(%L, %L, ''Keep it short'', ''change'')', v_g, isolation_test.id('brand_b')));
+  perform isolation_test.record('memory', 'remember_lesson', 'postgres', 'another workspace''s brand is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+
+  v_id := public.remember_lesson(v_g, v_brand, '  Keep   captions short. ', 'change', v_owner);
+  perform public.remember_lesson(v_g, v_brand, 'keep captions short', 'idea');
+  perform isolation_test.record('memory', 'remember_lesson', 'postgres', 'the same one is kept once, tidied', (select count(*) from public.brand_lessons where org_id = v_g) = 1 and (select lesson || source from public.brand_lessons where id = v_id) = 'Keep captions shortchange', (select string_agg(lesson, ',') from public.brand_lessons where org_id = v_g));
+  perform isolation_test.record('memory', 'remember_lesson', 'postgres', 'a figure, price, link or handle from the AI is not a taste',
+    public.remember_lesson(v_g, v_brand, 'The loaf costs 7 dollars', 'change') is null and public.remember_lesson(v_g, v_brand, 'Mention @nina', 'change') is null
+    and public.remember_lesson(v_g, v_brand, 'Link to www.nina.example', 'review') is null and public.remember_lesson(v_g, v_brand, 'सिर्फ ५ शब्द', 'idea') is null
+    and public.remember_lesson(v_g, v_brand, 'ok', 'change') is null);
+  perform isolation_test.record('memory', 'remember_lesson', 'postgres', 'a person may type a figure', public.remember_lesson(v_g, v_brand, 'Always say we open at 8', 'added', v_owner) is not null);
+  for v_n in 1..20 loop
+    perform public.remember_lesson(v_g, v_brand, 'Taste number ' || chr(96 + v_n), 'change');
+  end loop;
+  perform isolation_test.record('memory', 'remember_lesson', 'postgres', 'only the newest fifteen noticed ones are kept, and typed ones stay', (select count(*) filter (where source <> 'added') from public.brand_lessons where brand_id = v_brand) = 15 and (select count(*) filter (where source = 'added') from public.brand_lessons where brand_id = v_brand) = 1);
+  for v_n in 1..9 loop
+    perform public.remember_lesson(v_g, v_brand, 'Own rule ' || chr(96 + v_n), 'added');
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select public.remember_lesson(%L, %L, ''One too many'', ''added'')', v_g, v_brand));
+  perform isolation_test.record('memory', 'remember_lesson', 'postgres', 'ten typed ones at most', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+  perform isolation_test.record('memory', 'brand_lessons', 'ml_owner', 'positive control: a member sees them', isolation_test.count_as('ml_owner', format('select count(*)::int from public.brand_lessons where org_id = %L', v_g)) = 25);
+  perform isolation_test.record('memory', 'brand_lessons', 'b_owner', 'a stranger sees none', isolation_test.count_as('b_owner', format('select count(*)::int from public.brand_lessons where org_id = %L', v_g)) in (0, -1));
 end;
 $$;
 

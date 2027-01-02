@@ -190,6 +190,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
           "Press “Make this one”. You get the finished post, with its own text and its own cut of the picture for each platform. “More settings” has the shape, the picture model and how many pictures to choose from.",
           "Not quite right? Under “Change it”, tap a ready change or say it in your own words, such as “shorter and warmer” or “a darker table”. Each button shows its price. Earlier pictures stay to pick from, and “Earlier words” brings old text back for free.",
           "“Save” keeps it and “Send to Review” asks for approval, as everywhere else. “The other ideas” stay under it, so you can make those too.",
+          "Growth OS learns how you like your posts from the changes you ask for. “What Growth OS remembers” lists it: delete anything that is wrong, or add your own. Every later post follows it.",
           "Everything you asked for is kept under “Recent”. If a step fails, the reason is shown and “Try again” carries on from that step.",
         ],
         tip: "Use the studios below when you want to edit the picture instructions or each slide yourself.",

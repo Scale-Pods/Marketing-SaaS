@@ -4,6 +4,7 @@ import { buildRevisePrompt, generateJson, validateRevision, type GatewayDeps, ty
 import type { Handler, Logger } from "../runner";
 import { removeUnapprovedStatistics } from "../research/clean";
 import { supabaseResearchStore } from "../research/store";
+import { rememberIn, tryRemember, type Remember } from "../memory";
 
 export interface ReviseItem {
   id: string;
@@ -22,6 +23,8 @@ export interface ReviseStore {
   getItem(id: string, orgId: string): Promise<ReviseItem | null>;
   loadBrandContext(orgId: string, brandId: string): Promise<BrandContext>;
   applyRevision(item: ReviseItem, actor: string | null, rev: Revision, note: string): Promise<void>;
+  /** Keeps what the note says about their taste, for later posts. */
+  remember: Remember;
 }
 
 export function supabaseReviseStore(db: SupabaseClient): ReviseStore {
@@ -38,6 +41,7 @@ export function supabaseReviseStore(db: SupabaseClient): ReviseStore {
       return (data as ReviseItem | null) ?? null;
     },
     loadBrandContext: (orgId, brandId) => research.loadBrandContext(orgId, brandId),
+    remember: rememberIn(db),
     async applyRevision(item, actor, rev, note) {
       const { error } = await db.rpc("apply_content_revision", {
         p_item: item.id,
@@ -104,6 +108,7 @@ export function contentReviseHandler(d: ReviseDeps): Handler {
       cta: removeUnapprovedStatistics(res.data.cta, ctx),
     };
     await d.store.applyRevision(item, job.created_by, rev, note);
+    await tryRemember(d.store.remember, { orgId: job.org_id, brandId: item.brand_id, lesson: res.data.lesson ?? "", source: "review", userId: job.created_by }, d.log);
     d.log.info("content revised", { content_item_id: item.id, org_id: job.org_id, job_id: job.id });
     return { output: { contentItemId: item.id }, costCredits: res.credits };
   };

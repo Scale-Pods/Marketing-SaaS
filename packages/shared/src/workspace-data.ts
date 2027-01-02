@@ -85,6 +85,7 @@ export const EXPORT_TABLES: readonly { table: string; omit?: readonly string[] }
   { table: "trend_deliveries" },
   { table: "trend_stats_daily" },
   { table: "create_drafts" },
+  { table: "brand_lessons" },
   { table: "studio_jobs" },
   { table: "carousel_jobs" },
   { table: "video_jobs" },

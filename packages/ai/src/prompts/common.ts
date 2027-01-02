@@ -52,3 +52,10 @@ export const sameLanguageRule = (request: string | null | undefined, also: reado
 export const languageShape = (request: string | null | undefined): string => (request ? '"language":"",' : "");
 
 export const JSON_ONLY = "Reply with ONLY valid JSON in exactly the shape described. No commentary and no code fences.";
+
+/** For a step that hears what someone wants changed: what of it should be remembered for every later post. */
+export const lessonRule = (of: string): string =>
+  `Also fill "lesson": if ${of} shows a lasting taste of theirs that later posts should follow (length, tone, how to open or end, emojis, hashtags, words to use or avoid), say it as one instruction of at most 12 plain English words, such as "Keep captions short". If it is only about this one post (a fact, price, date, name, subject, language or a fix), "lesson" is "".`;
+
+/** The lesson out of an answer, or "" when there is none. */
+export const readLesson = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 160) : "");

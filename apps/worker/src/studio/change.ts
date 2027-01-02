@@ -3,6 +3,7 @@ import { AppError, QUEUE_NAMES, carouselOutlineSchema, fitWords, keepSaved, reme
 import { CHANGE_MAX_OUTPUT_TOKENS, buildChangeWordsPrompt, generateJson, validateChangedWords, type ChangedWords, type ChangeWordsInput, type GatewayDeps } from "@growth-os/ai";
 import type { CarouselJob, StudioJob } from "@growth-os/db";
 import { createRequest, type CreateRequest } from "../create/request";
+import { rememberIn, tryRemember, type Remember } from "../memory";
 import { removeUnapprovedStatistics } from "../research/clean";
 import { supabaseResearchStore } from "../research/store";
 import type { Handler, Logger } from "../runner";
@@ -21,6 +22,8 @@ export interface ChangeStore {
   keepAsItWas(table: Table, id: string, orgId: string, jobId: string, status: string, message: string): Promise<void>;
   /** Draws the slides again (no AI, no credits). */
   drawSlides(c: CarouselJob): Promise<void>;
+  /** Keeps what the change says about their taste, for later posts. */
+  remember: Remember;
 }
 
 interface Deps {
@@ -116,6 +119,7 @@ export function studioReviseHandler(d: Deps): Handler {
         unsaved: true,
         error_message: null,
       });
+      await tryRemember(d.store.remember, { orgId: job.org_id, brandId: job.brand_id, lesson: res.data.lesson, source: "change", userId: job.created_by }, d.log);
       return { output: { studioJobId: s.id }, costCredits: res.credits };
     } catch (e) {
       await d.store.keepAsItWas("studio_jobs", s.id, job.org_id, job.id, change.was, same ? UNCHANGED : message(e));
@@ -165,6 +169,7 @@ export function carouselReviseHandler(d: Deps): Handler {
         unsaved: true,
         error_message: null,
       });
+      await tryRemember(d.store.remember, { orgId: job.org_id, brandId: job.brand_id, lesson: res.data.lesson, source: "change", userId: job.created_by }, d.log);
       // The words are paid for and saved: a drawing that cannot start now is said, not treated as a failure.
       try {
         await d.store.drawSlides(c);
@@ -195,6 +200,7 @@ export function supabaseChangeStore(db: SupabaseClient, send: (queue: string, jo
   return {
     studio: (id, orgId) => row<StudioJob>("studio_jobs", id, orgId),
     carousel: (id, orgId) => row<CarouselJob>("carousel_jobs", id, orgId),
+    remember: rememberIn(db),
     loadBrandContext: (o, b) => research.loadBrandContext(o, b),
     request: (column, orgId, id) => createRequest(db, orgId, column, id),
     async save(table, id, orgId, jobId, patch) {

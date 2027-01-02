@@ -24,6 +24,10 @@ assert.match(p.user, /"versions":\{"x":/);
 // a full post comes back with every version, or it is refused
 const answer = { language: "English", hook: "Sunday bread", body: "Open Sundays.", hashtags: ["bread", "#sunday"], cta: "Come by", versions: { x: { body: "Sundays: open.", hashtags: [] } } };
 const r = validateChangedWords(answer, input, ctx);
+assert.equal(r.lesson, "");
+assert.equal(validateChangedWords({ ...answer, lesson: "  Keep   captions short " }, input, ctx).lesson, "Keep captions short");
+assert.match(p.system, /lasting taste/);
+assert.match(p.user, /"lesson":""/);
 assert.deepEqual(r.copy.hashtags, ["#bread", "#sunday"]);
 assert.equal(r.versions.x?.body, "Sundays: open.");
 assert.equal(r.slides, undefined);

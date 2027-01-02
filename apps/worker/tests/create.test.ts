@@ -21,6 +21,7 @@ const answer = { ideas: [idea, { ...idea, format: "slides", slides: 9 }, idea], 
 
 function setup(d: CreateDraft, reply: unknown = answer) {
   const saved: Parameters<CreateStore["save"]>[2][] = [];
+  const learnt: string[] = [];
   const failed: string[] = [];
   const store: CreateStore = {
     getByJob: async (jobId, orgId) => (d.job_id === jobId && d.org_id === orgId ? d : null),
@@ -29,6 +30,8 @@ function setup(d: CreateDraft, reply: unknown = answer) {
     trendTopic: async () => (d.signal_id ? "Bread up 300%" : null),
     recent: async () => ["An older post"],
     pastLooks: async () => ["A look they liked"],
+    memory: async () => ({ approved: ["An approved opening"], sentBack: [], best: [], pictureAsks: [] }),
+    remember: async (l) => void learnt.push(`${l.source}:${l.lesson}`),
     save: async (_i, _o, r) => void saved.push(r),
     fail: async (_d, m) => void failed.push(m),
   };
@@ -44,7 +47,7 @@ function setup(d: CreateDraft, reply: unknown = answer) {
     sleep: async () => {},
   };
   const ctx: HandlerContext = { job: { id: "job-1", org_id: ORG, brand_id: BRAND, kind: "create.ideas", status: "running", input_ref: {}, created_by: "u" }, heartbeat: async () => {} };
-  return { run: (over: Partial<HandlerContext["job"]> = {}) => createIdeasHandler({ store, objects, gateway, model: "m", log })({ ...ctx, job: { ...ctx.job, ...over } }), saved, failed, files, sent, bill };
+  return { run: (over: Partial<HandlerContext["job"]> = {}) => createIdeasHandler({ store, objects, gateway, model: "m", log })({ ...ctx, job: { ...ctx.job, ...over } }), saved, failed, files, sent, bill, learnt };
 }
 
 void (async () => {
@@ -58,6 +61,11 @@ void (async () => {
   assert.equal(s.ideas[0]!.what, "A loaf on a table. Warm and simple.", "an invented figure goes with its sentence");
   assert.equal(s.ideas[0]!.opening, "Sunday bread, 20% off, fresher");
   assert.equal(s.ideas[1]!.slides, 4, "X takes four pictures at most");
+  assert.match(t.sent[0]!.user, /An approved opening/, "their own history shows their taste");
+  assert.deepEqual(t.learnt, [], "nothing was said about ideas");
+  const again = setup(draft({ notes: ["Funnier"] }), { ...answer, lesson: "Be playful" });
+  await again.run();
+  assert.deepEqual(again.learnt, ["idea:Be playful"]);
   assert.equal(s.question?.text, "From what time?");
   assert.match(t.sent[0]!.user, /Where it came from[\s\S]*A look they liked[\s\S]*An older post/);
   assert.equal(t.sent[0]!.files, undefined);

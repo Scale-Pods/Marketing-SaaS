@@ -39,6 +39,16 @@ void (async () => {
   const r = validateCreateIdeas(good, base);
   assert.equal(r.ideas[1]!.slides, 4, "never more slides than every platform takes");
 
+  // ---- what their history says, and what to remember ----
+  const memory = { approved: ["Sunday, sorted"], sentBack: ["Too long"], best: ["Rye is back"], pictureAsks: ["Brighter"] };
+  const mp = buildCreateIdeasPrompt(ctx, { ...base, memory });
+  assert.match(mp.system, /show their taste/);
+  assert.match(mp.user, /Sunday, sorted[\s\S]*Too long[\s\S]*Rye is back[\s\S]*Brighter/);
+  assert.doesNotMatch(mp.user, /"lesson"/, "nothing was said about ideas yet");
+  assert.match(buildCreateIdeasPrompt(ctx, { ...base, notes: ["Funnier"] }).user, /"lesson":""/);
+  assert.equal(validateCreateIdeas({ ...good, lesson: "Be playful" }, { ...base, notes: ["Funnier"] }).lesson, "Be playful");
+  assert.equal(validateCreateIdeas({ ...good, lesson: "Be playful" }, base).lesson, "");
+
   // ---- videos: what kind of footage, how many moving slides, and both kinds when a video is asked for ----
   const videos: CreateIdeasInput = { ...base, formats: ["video", "motion"], platforms: ["youtube", "instagram"] };
   const vp = buildCreateIdeasPrompt(ctx, videos);

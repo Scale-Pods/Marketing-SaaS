@@ -163,4 +163,10 @@ assert.ok(!bareHeader.includes("Brand guidelines:") && !bareHeader.includes("Bra
 assert.strictEqual(buildBrandContext({ brand: mockBrand, profile: { brand_guidelines: "x".repeat(5000) } }).guidelines.length, 3000, "guidelines are capped");
 console.log("✓ business profile fields test PASSED");
 
+// what was remembered is in the header, tidied, and only when there is something
+const taught = buildBrandContext({ brand: mockBrand, lessons: ["  Keep captions\n short ", "", "No emojis"] });
+assert.deepStrictEqual(taught.lessons, ["Keep captions short", "No emojis"]);
+assert.match(renderPromptHeader(taught), /WHAT THEY PREFER[\s\S]*- Keep captions short\n- No emojis/);
+assert.doesNotMatch(renderPromptHeader(buildBrandContext({ brand: mockBrand })), /WHAT THEY PREFER/);
+
 console.log("\nAll brandContext unit tests PASSED successfully!");

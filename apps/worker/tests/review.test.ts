@@ -23,6 +23,10 @@ function item(over: Partial<ReviseItem> = {}): ReviseItem {
 }
 
 class MemStore implements ReviseStore {
+  learnt: string[] = [];
+  remember = async (l: { source: string; lesson: string }) => {
+    this.learnt.push(`${l.source}:${l.lesson}`);
+  };
   applied: Array<{ id: string; actor: string | null; body: string; hashtags: string[]; note: string; title: string }> = [];
   constructor(private row: ReviseItem) {}
   async getItem(id: string, orgId: string) {
@@ -81,6 +85,10 @@ async function main() {
     assert.ok(!store.applied[0]!.body.includes("300%"), "an invented statistic is cut");
     assert.deepEqual(store.applied[0]!.hashtags, ["#robots", "#factory"], "hashtags are normalised");
     assert.ok((r.costCredits ?? 0) >= 1, "the revision is metered");
+    assert.deepEqual(store.learnt, [], "no lasting taste in this answer");
+    const taught = new MemStore(item());
+    await contentReviseHandler({ store: taught, gateway: gateway(() => ({ body: "Short.", hashtags: [], lesson: "Keep it short" })).d, model: "gpt-6-luna", log: quietLog })(ctxFor({ content_item_id: "item-1", note: "shorter" }));
+    assert.deepEqual(taught.learnt, ["review:Keep it short"]);
     assert.ok(g.log[0]!.startsWith("reserve:") && g.log.some((l) => l.startsWith("settle:")), "credits are reserved, then settled");
   }
 

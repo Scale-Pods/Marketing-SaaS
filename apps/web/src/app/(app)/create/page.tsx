@@ -5,6 +5,7 @@ import { DEFAULT_ENGINE, DEFAULT_RESOLUTION, MAX_VARIANTS, canOpenScreen, create
 import type { CarouselJob, CreateDraft, StudioJob, VideoJob } from "@growth-os/db";
 import { CreateBox } from "@/components/create/CreateBox";
 import { CreateRecent, type RecentDraft } from "@/components/create/CreateRecent";
+import { Remembered, type RememberedLesson } from "@/components/create/Remembered";
 import { DraftView } from "@/components/create/DraftView";
 import { BackToPlan } from "@/components/journey/BackToPlan";
 import { JourneyBar } from "@/components/journey/JourneyBar";
@@ -120,8 +121,9 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const [starts, recentRes] = await Promise.all([
+  const [starts, lessonsRes, recentRes] = await Promise.all([
     loadCreateStarts(brandId, canOpen),
+    supabase.from("brand_lessons").select("id, lesson, source").eq("org_id", org.id).eq("brand_id", brandId).order("updated_at", { ascending: false }).limit(25),
     supabase.from("create_drafts").select("id, status, ask, ideas, picked, created_at, platforms, formats, studio_job_id, carousel_job_id, video_job_id").eq("org_id", org.id).eq("brand_id", brandId).order("created_at", { ascending: false }).limit(RECENT),
   ]);
   const recent = recentRes.data ?? [];
@@ -168,6 +170,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
           canAttach={["edit", "full"].includes(levelOf("studio"))}
         />
       )}
+      <Remembered brandId={brandId} lessons={(lessonsRes.data ?? []) as RememberedLesson[]} canEdit={formats.length > 0} />
       <CreateRecent drafts={recentDrafts} />
       {studios.length > 0 && (
         <p className="text-xs text-muted-foreground">

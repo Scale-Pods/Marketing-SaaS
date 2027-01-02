@@ -2121,6 +2121,7 @@ export type Database = {
       plan_repeats: { Row: PlanRepeat; Insert: never; Update: never; Relationships: [] };
       plan_builds: { Row: PlanBuild; Insert: never; Update: never; Relationships: [] };
       create_drafts: { Row: CreateDraft; Insert: never; Update: Partial<CreateDraft>; Relationships: [] };
+      brand_lessons: { Row: { id: string; org_id: string; brand_id: string; lesson: string; source: "change" | "idea" | "review" | "added"; created_by: string | null; created_at: string; updated_at: string }; Insert: never; Update: never; Relationships: [] };
       plan_repeat_runs: { Row: PlanRepeatRun; Insert: never; Update: never; Relationships: [] };
       strategy_signals: {
         Row: { id: string; org_id: string; strategy_id: string; signal_id: string; created_at: string };
@@ -2346,6 +2347,7 @@ export type Database = {
       plan_repeat_next: { Args: { p_job?: string; p_repeat?: string }; Returns: { kind: string; job_id: string }[] };
       plan_repeat_spent: { Args: { p_repeat: string }; Returns: number | null };
       can_approve_strategy: { Args: { p_strategy: string }; Returns: boolean };
+      remember_lesson: { Args: { p_org: string; p_brand: string; p_lesson: string; p_source: "change" | "idea" | "review" | "added"; p_user?: string | null }; Returns: string | null };
       start_post_change: { Args: { p_kind: string; p_org: string; p_user: string; p_row: string; p_note: string; p_from?: number }; Returns: string };
       start_studio_job: {
         Args: { p_kind: string; p_org: string; p_brand: string; p_user: string | null; p_input?: Json };

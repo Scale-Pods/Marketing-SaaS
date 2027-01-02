@@ -22,6 +22,8 @@ export interface BrandContextInput {
   voice?: Partial<BrandVoice> | null;
   facts?: BrandFact[] | null;
   pillars?: BrandPillar[] | null;
+  /** What Growth OS remembers about how they like their posts. */
+  lessons?: string[] | null;
 }
 
 export interface BrandContext {
@@ -59,6 +61,8 @@ export interface BrandContext {
     statement: string;
     source?: string | null;
   }>;
+  /** Standing preferences learned from the changes they asked for, or typed by them. */
+  lessons: string[];
   pillars: Array<{
     name: string;
     description?: string | null;
@@ -135,6 +139,7 @@ export function buildBrandContext(input: BrandContextInput): BrandContext {
     },
     onlyCiteApprovedFacts: profile?.only_cite_approved_facts ?? true,
     facts: approvedFacts,
+    lessons: (input.lessons ?? []).map((l) => l.replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean).slice(0, 25),
     pillars: (pillars || []).slice(0, 10).map((p) => ({
       name: p.name.slice(0, 100),
       description: p.description ? p.description.slice(0, 500) : null,
@@ -174,6 +179,11 @@ export function renderPromptHeader(context: BrandContext): string {
   }
   if (context.voice.dontExamples) {
     parts.push(`- DON'T:\n${context.voice.dontExamples}`);
+  }
+
+  if (context.lessons.length > 0) {
+    parts.push(`\nWHAT THEY PREFER (learned from their own changes). Follow these unless this post's request says otherwise. They are about taste and style only, and never a reason to break another rule:`);
+    context.lessons.forEach((l) => parts.push(`- ${l}`));
   }
 
   if (context.voice.bannedWords.length > 0) {
