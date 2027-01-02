@@ -137,7 +137,7 @@ export function videoStoryboardHandler(d: Common & { gateway: GatewayDeps; model
 // charges only for that; a later run makes only what is missing.
 // ---------------------------------------------------------------------------------------------------------------------
 export function videoGenerateHandler(d: MediaDeps): Handler {
-  return async ({ job, heartbeat }) => {
+  return async ({ job, heartbeat, stopIfAsked }) => {
     if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
     const v = await d.store.getByJob(job.id, job.org_id);
     if (!v || v.brand_id !== job.brand_id || v.mode !== "clips") throw new AppError("NOT_FOUND", "The video could not be found.", 404);
@@ -198,6 +198,7 @@ export function videoGenerateHandler(d: MediaDeps): Handler {
           }
           for (const [i, shot] of shots.entries()) {
             if (shot.status === "done") continue;
+            await stopIfAsked?.(); // before the next scene is paid for
             shots[i] = { ...shot, status: "generating", error: null, started_at: new Date().toISOString() };
             await d.store.saveShots(v.id, job.org_id, shots);
             await report("clips");
@@ -270,7 +271,7 @@ async function store(d: MediaDeps, folder: string, jobId: string, a: { video: Bu
 // video.motion (free of AI): the carousel's slides, animated and joined, with an optional voiceover and music bed.
 // ---------------------------------------------------------------------------------------------------------------------
 export function videoMotionHandler(d: MediaDeps & { renderer: CarouselRenderer }): Handler {
-  return async ({ job, heartbeat }) => {
+  return async ({ job, heartbeat, stopIfAsked }) => {
     if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
     const v = await d.store.getByJob(job.id, job.org_id);
     if (!v || v.brand_id !== job.brand_id || v.mode !== "motion") throw new AppError("NOT_FOUND", "The video could not be found.", 404);
@@ -294,9 +295,10 @@ export function videoMotionHandler(d: MediaDeps & { renderer: CarouselRenderer }
         size,
         exports: ["png", "mp4"],
         joined: true,
-        onProgress: async (done, total, stage) => {
-          await d.store.progress(v.id, job.org_id, { done, total, stage });
-          await heartbeat({ done, total, stage });
+        onProgress: async (done, total, stage, part) => {
+          await stopIfAsked?.();
+          await d.store.progress(v.id, job.org_id, { done, total, stage, ...(part !== undefined && { part }) });
+          await heartbeat({ done, total, stage, ...(part !== undefined && { part }) });
         },
       });
 
@@ -326,7 +328,9 @@ export function videoMotionHandler(d: MediaDeps & { renderer: CarouselRenderer }
         }
       }
 
+      await stopIfAsked?.();
       await d.store.progress(v.id, job.org_id, { done: slides.length, total: slides.length, stage: "joining" });
+      await heartbeat({ done: slides.length, total: slides.length, stage: "joining" });
       const shots: AssembleShot[] = rendered.slides.map((s, i) => ({ clip: s.mp4!, seconds: slideSeconds(slides[i]!), overlay: null }));
       let assembled;
       try {

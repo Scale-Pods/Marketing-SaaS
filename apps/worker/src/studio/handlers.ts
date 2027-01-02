@@ -172,7 +172,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
  * and charges only for the images actually made. One reservation per job, so a dead worker's credits are returned.
  */
 export function studioGenerateHandler(d: GenerateDeps): Handler {
-  return async ({ job, heartbeat }) => {
+  return async ({ job, heartbeat, stopIfAsked }) => {
     if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
     const { studioJobId, slide } = studioIdFrom(job.input_ref);
     const s = await d.store.getStudio(studioJobId, job.org_id);
@@ -225,12 +225,22 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
       const outputs: StudioOutput[] = [];
       let done = 0;
       let lastRefusal: string | null = null;
+      let stopped = false;
       const run = await runImages(
         d.images,
         { orgId: job.org_id, userId: job.created_by, jobId: job.id, model: s.model, aspectRatio: ratio, maxImages: targets.length },
         targets.map((t) => t.prompt),
         async (generate) => {
           for (const t of targets) {
+            // Stop: nothing further is drawn. What is already drawn is kept, and is all that is paid for.
+            try {
+              await stopIfAsked?.();
+            } catch (e) {
+              if (done === 0) throw e;
+              stopped = true;
+              for (const [i, sl] of slides.entries()) if (sl.status === "generating") slides[i] = { ...sl, status: "failed", error: "You stopped this." };
+              break;
+            }
             try {
               const img = await generate({ prompt: t.prompt, reference });
               const f = await finishImage(img.data, ratio, logo);
@@ -289,13 +299,17 @@ export function studioGenerateHandler(d: GenerateDeps): Handler {
         status: "done",
         outputs: s.post_type === "single" ? keepPictures(kept, outputs) : undefined,
         slides: s.post_type === "carousel" ? slides : undefined,
-        error_message: anyFailed ? "Some images could not be made. You were charged only for the ones that were. You can try those again." : null,
+        error_message: stopped
+          ? "You stopped this. The pictures already made are kept, and only they were paid for."
+          : anyFailed
+            ? "Some images could not be made. You were charged only for the ones that were. You can try those again."
+            : null,
         add_credits: run.credits,
         // another picture beside the ones that may already be saved
         unsaved: kept.length > 0,
       });
       // Only the first pictures of a batch item are saved by themselves; later ones are chosen by a person.
-      if (kept.length === 0) await continueBatch("pictures", s, d.chain, d.store, d.log);
+      if (kept.length === 0 && !stopped) await continueBatch("pictures", s, d.chain, d.store, d.log);
       return { output: { studioJobId: s.id, images: run.images, logoStamped: Boolean(logo) }, costCredits: run.credits };
     } catch (e) {
       await fail(e instanceof AppError ? e.message : "The images could not be made. Nothing was charged. Please try again.");

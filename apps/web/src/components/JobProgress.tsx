@@ -2,7 +2,7 @@
 
 import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
-import { JOB_ETA_SECONDS } from "@growth-os/shared";
+import { JOB_ETA_SECONDS, jobPercent, progressText, type JobProgressReport } from "@growth-os/shared";
 import { PodLoader } from "@/components/ui/PodLoader";
 import { useJob } from "@/lib/use-job";
 
@@ -29,8 +29,9 @@ export function JobProgress({ jobId, label, onRetry }: JobProgressProps) {
   if (!job) return <p className="text-xs text-muted-foreground">Loading status…</p>;
 
   // The last step a job reported stays behind when it is done.
-  const percent = job.status === "done" ? 100 : Math.min(100, Math.max(0, Number(job.progress?.percent ?? 0)));
-  const step = typeof job.progress?.label === "string" ? job.progress.label : null;
+  const report = job.progress as JobProgressReport | null;
+  const percent = job.status === "done" ? 100 : jobPercent(report);
+  const step = progressText(job.kind, report);
 
   return (
     <div className="rounded-xl border border-border/60 bg-card p-4" role="status" aria-live="polite">

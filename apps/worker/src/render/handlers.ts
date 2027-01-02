@@ -76,7 +76,7 @@ export function carouselOutlineHandler(d: OutlineDeps): Handler {
  * slide, a thumbnail, optionally an MP4 per slide and one PDF, stored under the brand's folder in R2.
  */
 export function carouselRenderHandler(d: RenderDeps): Handler {
-  return async ({ job, heartbeat }) => {
+  return async ({ job, heartbeat, stopIfAsked }) => {
     if (!job.brand_id) throw new AppError("VALIDATION_ERROR", "This job has no brand.", 400);
     const id = (job.input_ref as { carousel_job_id?: unknown } | null)?.carousel_job_id;
     if (typeof id !== "string") throw new AppError("VALIDATION_ERROR", "This job has no carousel.", 400);
@@ -108,9 +108,10 @@ export function carouselRenderHandler(d: RenderDeps): Handler {
         theme,
         size,
         exports,
-        onProgress: async (done, total, stage) => {
+        onProgress: async (done, total, stage, part) => {
+          await stopIfAsked?.();
           await d.store.progress(c.id, job.org_id, { done, total, stage });
-          await heartbeat({ done, total, stage });
+          await heartbeat({ done, total, stage, ...(part !== undefined && { part }) });
         },
       });
 

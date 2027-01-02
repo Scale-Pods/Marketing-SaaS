@@ -20,11 +20,14 @@ export interface CarouselRenderer {
     exports: CarouselExport[];
     /** The slides become one video, so nothing on them asks to swipe. */
     joined?: boolean;
-    onProgress?: (done: number, total: number, stage: string) => Promise<void>;
+    /** Called after each slide, and now and then while one is being drawn (`part`: how far into the next one). */
+    onProgress?: (done: number, total: number, stage: string, part?: number) => Promise<void>;
   }): Promise<RenderedCarousel>;
 }
 
 const FFMPEG_TIMEOUT_MS = 180_000;
+/** A slide's video takes most of a minute: how far it is gets said a few times on the way. */
+const REPORT_EVERY_FRAMES = 12;
 
 function ffmpeg(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -65,6 +68,7 @@ export function carouselRenderer(pool: BrowserPool, opts: { ffmpegBin?: string }
               const dir = join(work, String(index));
               await mkdir(dir, { recursive: true });
               for (let i = 0; i < frames; i++) {
+                if (i % REPORT_EVERY_FRAMES === 0 && i > 0) await onProgress?.(index, outline.length, "slides", i / frames);
                 await seek(i / CAROUSEL_FPS);
                 // Video frames are captured as high-quality JPEG: several times faster than PNG, invisible after H.264.
                 await writeFile(join(dir, `f${String(i).padStart(4, "0")}.jpg`), await page.screenshot({ type: "jpeg", quality: 92, clip: { x: 0, y: 0, ...size } }));

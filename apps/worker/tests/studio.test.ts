@@ -324,6 +324,20 @@ async function main() {
     assert.equal(row.cost_credits, r.costCredits);
   }
 
+  // ---- Stop pressed after the first of two pictures: it is kept and paid for, the second is never asked for -----
+  {
+    const store = new MemStore(studioRow({ status: "generating", image_prompt: `${SUBJECT} Photo.` }));
+    const im = imageDeps(["ok", "ok"]);
+    let asked = 0;
+    const ctx = { ...ctxFor({ kind: "studio.generate", input_ref: { studio_job_id: "studio-1" } }), stopIfAsked: async () => { if (asked++ > 0) throw new AppError("STOPPED", "You stopped this.", 409); } };
+    await studioGenerateHandler({ store, images: im.d, objects: memObjects(), log: quietLog })(ctx);
+    assert.equal(im.prompts().length, 1);
+    assert.equal(store.row().outputs.length, 1);
+    assert.equal(store.row().status, "done");
+    assert.match(store.row().error_message ?? "", /You stopped this/);
+    assert.deepEqual(im.log.map((x) => x.split(":")[0]), ["reserve", "settle"]);
+  }
+
   // ---- the other platforms' shapes are cut from the same picture: one purchase, more files ----------------------
   {
     const store = new MemStore(studioRow({

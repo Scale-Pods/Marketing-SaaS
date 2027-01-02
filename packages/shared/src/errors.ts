@@ -8,7 +8,9 @@ export type ErrorCode =
   | "INSUFFICIENT_CREDITS"
   | "RATE_LIMITED"
   | "INTERNAL_ERROR"
-  | "PROVIDER_ERROR";
+  | "PROVIDER_ERROR"
+  /** Someone pressed Stop. Never retried. */
+  | "STOPPED";
 
 export class AppError extends Error {
   constructor(

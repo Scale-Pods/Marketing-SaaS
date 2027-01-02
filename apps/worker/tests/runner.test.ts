@@ -201,6 +201,39 @@ async function main() {
     assert.equal(res, "skipped");
   }
 
+  // someone pressed Stop: the next check ends the job, with the reason, and what was reserved is returned
+  {
+    const { state, store } = makeStore([row("j9")]);
+    let asked = false;
+    store.stopRequested = async () => asked;
+    let parts = 0;
+    const res = await runJob({ store, requeue: async () => {}, log: quietLog }, { jobId: "j9", gated: false, attempt: { isLast: false } }, async (ctx) => {
+      for (let i = 0; i < 5; i++) {
+        await ctx.stopIfAsked!();
+        parts++;
+        asked = i === 1;
+      }
+      return {};
+    });
+    assert.equal(res, "failed");
+    assert.equal(parts, 2, "nothing is started after the press");
+    assert.equal(state.error.get("j9")!.code, "STOPPED");
+    assert.match(state.error.get("j9")!.message, /You stopped this/);
+    assert.deepEqual(state.released, ["j9"]);
+  }
+
+  // a stop that cannot be read does not throw work away
+  {
+    const { state, store } = makeStore([row("j10")]);
+    store.stopRequested = async () => Promise.reject(new Error("offline"));
+    const res = await runJob({ store, requeue: async () => {}, log: quietLog }, { jobId: "j10", gated: false, attempt: { isLast: false } }, async (ctx) => {
+      await ctx.stopIfAsked!();
+      return {};
+    });
+    assert.equal(res, "done");
+    assert.equal(state.rows.get("j10")!.status, "done");
+  }
+
   console.log("✓ worker runner tests PASSED");
 }
 

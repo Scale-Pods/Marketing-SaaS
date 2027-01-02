@@ -6,7 +6,7 @@ import { ChevronDown, Film, HelpCircle, Image as ImageIcon, Layers, Palette, Ref
 import { clsx } from "clsx";
 import {
   CREATE_FORMAT_LABEL, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, ESTIMATED_CREDITS, MAX_VARIANTS, PLATFORM_LIMITS, STUDIO_RATIOS,
-  answerNote, creditsText, estimateVideo, getVideoType, ideasCredits, isVideoFormat, shapeFor, versionShape,
+  answerNote, creditsText, estimateVideo, getVideoType, ideasCredits, isVideoFormat, makingSteps, shapeFor, versionShape,
   type CreateFormat, type StudioRatio,
 } from "@growth-os/shared";
 import type { ModelInfo } from "@growth-os/ai";
@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
+import { ConfirmMake } from "./ConfirmMake";
 
 export interface PictureOptions {
   models: ModelInfo[];
@@ -44,6 +45,8 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
   const [isPending, startTransition] = useTransition();
   /** Which button is working. */
   const [busy, setBusy] = useState<string | null>(null);
+  /** The idea someone is about to say yes to. */
+  const [asking, setAsking] = useState<number | null>(null);
   const [note, setNote] = useState("");
   const [answer, setAnswer] = useState("");
   const [more, setMore] = useState(false);
@@ -53,7 +56,9 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
   const [scenes, setScenes] = useState(draft.settings.scenes ?? CREATE_VIDEO.scenes);
   const [shot, setShot] = useState<"9:16" | "16:9">(draft.settings.aspect_ratio === "16:9" ? "16:9" : "9:16");
   // A voice reads the words over filmed scenes unless turned off; over moving slides only when asked for.
-  const [filmVoice, setFilmVoice] = useState(draft.settings.voiceover ?? true);
+  // A choice is only carried over from a filmed video: what moving slides were made with says nothing about it.
+  const filmedBefore = draft.picked !== null && draft.ideas[draft.picked]?.format === "video";
+  const [filmVoice, setFilmVoice] = useState((filmedBefore ? draft.settings.voiceover : undefined) ?? true);
   const [slideVoice, setSlideVoice] = useState(false);
   const [music, setMusic] = useState(draft.settings.music ?? false);
   const videoPrice = (secondsPerShot: number, shots: number, voiceover: boolean) =>
@@ -145,16 +150,7 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
               )}
               <div className="mt-auto space-y-1.5 pt-1">
                 <Button
-                  onClick={() =>
-                    run(`make-${i}`, () =>
-                      makeIdeaAction({
-                        draftId: draft.id,
-                        idea: i,
-                        ...(idea.format === "picture" && { model: chosen?.id, aspectRatio: shape, variantCount: options }),
-                        ...(isVideoFormat(idea.format) && { aspectRatio: shot, scenes, music, voiceover: idea.format === "video" ? filmVoice : slideVoice }),
-                      }),
-                    )
-                  }
+                  onClick={() => setAsking(i)}
                   loading={isPending && busy === `make-${i}`}
                   disabled={isPending || !may || credits === null}
                   className="min-h-[40px] w-full justify-center"
@@ -182,6 +178,36 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
           );
         })}
       </div>
+
+      {(() => {
+        const idea = asking === null ? undefined : draft.ideas[asking];
+        const credits = idea ? price[idea.format] : null;
+        if (!idea || asking === null || credits === null) return null;
+        const i = asking;
+        return (
+          <ConfirmMake
+            open
+            what={`${CREATE_FORMAT_LABEL[idea.format]}: ${idea.title}`}
+            steps={makingSteps(idea.format, { slides: idea.slides ?? undefined, pictureCredits: drawing ?? undefined, soundCredits: sound })}
+            credits={credits}
+            balance={balance}
+            note={idea.format === "video" && film !== null ? `Filming is asked separately, after you have read the scenes. It is about ${creditsText(film)}.` : undefined}
+            yes={idea.format === "video" ? "Yes, write the scenes" : "Yes, make it"}
+            busy={isPending && busy === `make-${i}`}
+            onClose={() => setAsking(null)}
+            onYes={() =>
+              run(`make-${i}`, () =>
+                makeIdeaAction({
+                  draftId: draft.id,
+                  idea: i,
+                  ...(idea.format === "picture" && { model: chosen?.id, aspectRatio: shape, variantCount: options }),
+                  ...(isVideoFormat(idea.format) && { aspectRatio: shot, scenes, music, voiceover: idea.format === "video" ? filmVoice : slideVoice }),
+                }),
+              )
+            }
+          />
+        );
+      })()}
 
       {!rest && (
         <form

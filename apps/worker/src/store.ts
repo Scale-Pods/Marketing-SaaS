@@ -36,6 +36,11 @@ export function supabaseJobStore(db: SupabaseClient): JobStore {
       must(error, "claim job");
       return (data?.length ?? 0) === 1;
     },
+    async stopRequested(jobId) {
+      const { data, error } = await db.from("jobs").select("stop_requested").eq("id", jobId).maybeSingle();
+      must(error, "read stop request");
+      return Boolean((data as { stop_requested?: boolean } | null)?.stop_requested);
+    },
     async heartbeat(jobId, progress) {
       const patch: Record<string, unknown> = { heartbeat_at: new Date().toISOString() };
       if (progress !== undefined) patch.progress = progress;

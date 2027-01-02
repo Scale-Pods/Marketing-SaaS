@@ -4,16 +4,19 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Film } from "lucide-react";
-import { CREATE_STEP_LABEL, DEFAULT_ENGINE, DEFAULT_RESOLUTION, creditsText, runNeeds, type StudioPlatformId, type VideoEstimate } from "@growth-os/shared";
+import { CREATE_STEP_LABEL, DEFAULT_ENGINE, DEFAULT_RESOLUTION, SECONDS_PER_FILMED_SCENE, creditsText, filmingSteps, runNeeds, type StudioPlatformId, type VideoEstimate } from "@growth-os/shared";
 import type { VideoJob } from "@growth-os/db";
-import { estimateVideoAction, generateVideoAction } from "@/app/(app)/video-studio/actions";
+import { estimateVideoAction, generateVideoAction, stopVideoAction } from "@/app/(app)/video-studio/actions";
 import { JobProgress } from "@/components/JobProgress";
 import { PlatformTabs, PostText } from "@/components/posts/PlatformWords";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
-import { ResultCard, ShotProgress } from "@/components/video/VideoWorkPanel";
+import { ResultCard } from "@/components/video/VideoWorkPanel";
 import { useJob } from "@/lib/use-job";
+import { CREDITS_CHANGED } from "@/components/CreditsPill";
+import { ConfirmMake } from "./ConfirmMake";
+import { MakingSteps } from "./MakingSteps";
 
 const LOOK_AGAIN_MS = 4_000;
 
@@ -39,10 +42,34 @@ export function CreateVideo({ video, signedUrls, balance }: { video: VideoJob; s
   }, [video.status, router]);
 
   const filming = video.status === "generating" || Boolean(started && !finished);
+  const { notify } = useToast();
+  const [stopping, startStop] = useTransition();
+  const madeShots = video.shots.filter((s) => s.status === "done").length;
+  useEffect(() => {
+    window.dispatchEvent(new Event(CREDITS_CHANGED));
+  }, [video.status, madeShots]);
+  const stop = () =>
+    startStop(async () => {
+      const res = await stopVideoAction({ videoJobId: video.id });
+      if (!res.ok) notify(res.error.message, "error");
+      else notify("Stopping…", "success");
+      router.refresh();
+    });
 
   if (video.status === "done") return <ResultCard video={video} signedUrls={signedUrls} access="full" onChanged={() => router.refresh()} />;
   if (filming && video.mode === "clips") {
-    return video.status === "generating" ? <ShotProgress video={video} /> : <JobProgress jobId={started!} label={CREATE_STEP_LABEL} />;
+    if (video.status !== "generating") return <JobProgress jobId={started!} label={CREATE_STEP_LABEL} />;
+    const now = video.shots.find((s) => s.status === "generating")?.started_at;
+    return (
+      <MakingSteps
+        title="Filming your video"
+        steps={filmingSteps({ scenes: video.shots.length, credits: 0, voiceover: video.voiceover, music: video.music })}
+        jobId={video.job_id}
+        onStop={stop}
+        stopping={stopping}
+        part={now ? { startedAt: now, seconds: SECONDS_PER_FILMED_SCENE } : undefined}
+      />
+    );
   }
   if (video.mode !== "clips") {
     return (
@@ -97,6 +124,7 @@ function Scenes({ video, balance, onStarted }: { video: VideoJob; balance: numbe
   }
 
   const short = estimate !== null && estimate.credits > balance;
+  const [asking, setAsking] = useState(false);
 
   return (
     <Card className="space-y-4 p-5">
@@ -143,7 +171,7 @@ function Scenes({ video, balance, onStarted }: { video: VideoJob; balance: numbe
         <p className="text-xs text-muted-foreground">
           {problem ?? (estimate ? `About ${estimate.minutes} min. You pay only for what is filmed.` : "Working out the price…")}
         </p>
-        <Button onClick={make} loading={isPending} disabled={!estimate || estimate.overCeiling || short} className="min-h-[44px]">
+        <Button onClick={() => setAsking(true)} loading={isPending} disabled={!estimate || estimate.overCeiling || short} className="min-h-[44px]">
           <Film className="mr-1.5 h-4 w-4" />
           {video.status === "failed" ? "Try again" : "Make the video"}
           {estimate ? ` · ${creditsText(estimate.credits)}` : ""}
@@ -153,6 +181,22 @@ function Scenes({ video, balance, onStarted }: { video: VideoJob; balance: numbe
         <p role="status" className="text-xs text-destructive">
           You have {creditsText(balance)} and this needs {creditsText(estimate!.credits)}. The scenes are kept: film them once there are enough credits.
         </p>
+      )}
+      {estimate && (
+        <ConfirmMake
+          open={asking}
+          what="Film this video"
+          steps={filmingSteps({ scenes: video.shots.filter((s) => s.status !== "done").length, credits: estimate.credits, voiceover: video.voiceover, music: video.music })}
+          credits={estimate.credits}
+          balance={balance}
+          yes="Yes, film it"
+          busy={isPending}
+          onClose={() => setAsking(false)}
+          onYes={() => {
+            setAsking(false);
+            make();
+          }}
+        />
       )}
       <p className="text-xs text-muted-foreground">
         Want different scenes?{" "}

@@ -175,3 +175,16 @@ export const forgetLessonAction = withOrgAction({ ...CREATE, input: z.object({ i
   revalidatePath("/create");
   return { id: i.id };
 });
+
+/** Stop what is being made from this request. What is already made is kept, and only that was paid for. */
+export const stopMakingAction = withOrgAction({ ...CREATE, input: z.object({ draftId: z.string().uuid() }).strict() }, async (ctx, i) => {
+  const d = await loadDraft(ctx, i.draftId);
+  const { data, error } = await createAdminClient().rpc("stop_work", { p_org: ctx.orgId, p_draft: d.id });
+  if (error) {
+    if (error.code === "P0001") throw new AppError("VALIDATION_ERROR", error.message, 400);
+    ctx.log.error("could not stop", { error: error.message });
+    throw new AppError("INTERNAL_ERROR", "Could not stop it. Please try again.", 500);
+  }
+  revalidatePath("/create");
+  return { result: data };
+});

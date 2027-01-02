@@ -4,9 +4,9 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, FileText, RefreshCw } from "lucide-react";
-import { CREATE_STEP_LABEL, isVideoFormat, type CreateFormat } from "@growth-os/shared";
+import { CREATE_FORMAT_LABEL, CREATE_STEP_LABEL, isVideoFormat, makingSteps, type CreateFormat } from "@growth-os/shared";
 import type { CarouselJob, CreateDraft, StudioJob, VideoJob } from "@growth-os/db";
-import { makeIdeaAction, newIdeasAction } from "@/app/(app)/create/actions";
+import { makeIdeaAction, newIdeasAction, stopMakingAction } from "@/app/(app)/create/actions";
 import { CarouselRenderPanel } from "@/components/carousel/CarouselRenderPanel";
 import { BackToPlan } from "@/components/journey/BackToPlan";
 import { JobProgress } from "@/components/JobProgress";
@@ -18,8 +18,10 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/supabase/client";
 import { useJob } from "@/lib/use-job";
+import { CREDITS_CHANGED } from "@/components/CreditsPill";
 import { CreateVideo } from "./CreateVideo";
 import { IdeaCards, type PictureOptions } from "./IdeaCards";
+import { MakingSteps } from "./MakingSteps";
 
 const LOOK_AGAIN_MS = 3_000;
 
@@ -69,10 +71,23 @@ export function DraftView({ draft, strategyId, studioJob, carousel, video, video
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const jobId = useRunningJob(draft);
+  // credits are spent as the steps go: the number in the top bar is read again each time something moves
+  useEffect(() => {
+    window.dispatchEvent(new Event(CREDITS_CHANGED));
+  }, [draft.status, jobId]);
   const picked = draft.picked === null ? null : draft.ideas[draft.picked];
   const isVideo = Boolean(picked && isVideoFormat(picked.format));
   // Moving slides are written as slides first; what is shown is the video.
   const slides = isVideo ? null : carousel;
+
+  function stop() {
+    startTransition(async () => {
+      const res = await stopMakingAction({ draftId: draft.id });
+      if (!res.ok) notify(res.error.message, "error");
+      else notify(res.data.result === "stopping" ? "Stopping…" : "Stopped", "success");
+      router.refresh();
+    });
+  }
 
   /** From the step that failed: what was made before it is kept. */
   function retry() {
@@ -125,11 +140,19 @@ export function DraftView({ draft, strategyId, studioJob, carousel, video, video
         </p>
       )}
 
-      {(draft.status === "thinking" || draft.status === "making") && (
+      {draft.status === "thinking" && (
         <div className="space-y-2">
           {jobId ? <JobProgress jobId={jobId} label={CREATE_STEP_LABEL} /> : <p className="card p-4 text-sm text-muted-foreground">Waiting for its turn…</p>}
-          {draft.status === "making" && <p className="text-xs text-muted-foreground">You can leave this page. Your post is kept under “Recent” on this screen.</p>}
         </div>
+      )}
+      {draft.status === "making" && picked && (
+        <MakingSteps
+          title={`Making: ${CREATE_FORMAT_LABEL[picked.format]}`}
+          steps={makingSteps(picked.format, { slides: picked.slides ?? undefined, soundCredits: draft.settings.voiceover || draft.settings.music ? 1 : 0 })}
+          jobId={jobId}
+          onStop={stop}
+          stopping={isPending}
+        />
       )}
 
       {draft.error_message && (draft.status === "failed" || draft.status === "ready") && (

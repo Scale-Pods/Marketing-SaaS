@@ -7730,6 +7730,67 @@ begin
 end;
 $$;
 
+-- Stopping what is being made ----------------------------------------------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_k text; res record; r record; v_d uuid; v_job uuid; v_v uuid; v_t text;
+  v_ask jsonb := '{"ask":"A video about bread","platforms":["instagram"],"formats":["video","motion"]}';
+  v_ideas jsonb := '[{"format":"motion","title":"Bread","slides":4},{"format":"video","title":"Oven"},{"format":"motion","title":"Rye","slides":3}]';
+begin
+  insert into isolation_test.ids values ('sp_owner', '71000000-0000-0000-0000-000000000082');
+  v_owner := isolation_test.id('sp_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'sp_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('sp_owner', $q$select public.create_organization('Org Stop','iso-org-stop')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-stop';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+  select row_id into v_d from public.start_create_ideas(v_g, v_brand, v_owner, v_ask);
+
+  foreach v_k in array array['sp_owner','b_owner','anon'] loop
+    select * into res from isolation_test.try(v_k, format('select public.stop_work(%L, %L)', v_g, v_d));
+    perform isolation_test.record('stop', 'server only', v_k, 'browsers cannot stop it directly', res.state = '42501', coalesce(res.msg, 'ACCEPTED'));
+  end loop;
+  select * into res from isolation_test.try('postgres', format('select public.stop_work(%L, %L)', isolation_test.id('org_b'), v_d));
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'another workspace cannot stop it', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+
+  -- not started yet: cancelled at once
+  select job_id into v_job from public.create_drafts where id = v_d;
+  select public.stop_work(v_g, v_d) into v_t;
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'a job that has not started is cancelled', v_t = 'stopped' and (select status from public.jobs where id = v_job) = 'canceled' and (select status from public.create_drafts where id = v_d) = 'failed', v_t);
+
+  -- running: asked to stop, and no next step is started
+  update public.create_drafts set status = 'ready', ideas = v_ideas, error_message = null where id = v_d;
+  select * into r from public.start_create_post(v_g, v_owner, v_d, 0, '{"slide_count":4}');
+  v_job := r.job_id;
+  update public.jobs set status = 'running' where id = v_job;
+  select public.stop_work(v_g, r.row_id) into v_t;
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'a running job is asked to stop', v_t = 'stopping' and (select stop_requested and status = 'running' from public.jobs where id = v_job), v_t);
+  update public.jobs set status = 'done' where id = v_job;
+  update public.carousel_jobs set status = 'draft_ready', outline = '[{"type":"cover"},{"type":"step"},{"type":"cta"}]' where job_id = v_job;
+  perform public.create_next();
+  perform isolation_test.record('stop', 'create_next', 'postgres', 'nothing is started after a stop', not exists (select 1 from public.jobs where org_id = v_g and kind = 'video.motion') and (select status from public.create_drafts where id = r.row_id) = 'failed');
+  select * into res from isolation_test.try('postgres', format('select public.stop_work(%L, %L)', v_g, r.row_id));
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'stopping twice is refused', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+
+  -- trying again carries on from the step that was done
+  select * into r from public.start_create_post(v_g, v_owner, r.row_id, 0, '{"slide_count":4}');
+  perform isolation_test.record('stop', 'start_create_post', 'postgres', 'try again goes on to the video, the slides are not paid for twice', r.kind = 'video.motion', coalesce(r.kind, '-'));
+  select video_job_id into v_v from public.create_drafts where id = r.row_id;
+  update public.jobs set status = 'running' where id = r.job_id;
+  select public.stop_work(v_g, null, v_v) into v_t;
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'a video is stopped by itself too', v_t = 'stopping' and (select stop_requested from public.jobs where id = r.job_id), v_t);
+  select * into res from isolation_test.try('postgres', format('select public.stop_work(%L, null, %L)', isolation_test.id('org_b'), v_v));
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'but not by another workspace', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
+
+  -- a job waiting for another try still holds credits: cancelling it gives them back
+  perform public.credits_grant(v_g, 100, 'stop-test');
+  insert into public.credit_ledger (org_id, user_id, job_id, kind, amount, ref) values (v_g, v_owner, r.job_id, 'reserve', -5, 'reserve');
+  update public.jobs set status = 'queued', stop_requested = false where id = r.job_id;
+  select public.stop_work(v_g, null, v_v) into v_t;
+  perform isolation_test.record('stop', 'stop_work', 'postgres', 'what was held for a waiting job is given back', v_t = 'stopped' and (select coalesce(sum(amount), 0) = 0 from public.credit_ledger where org_id = v_g and job_id = r.job_id), v_t);
+end;
+$$;
+
 -- ==============================================================================
 do $$
 declare

@@ -287,6 +287,18 @@ async function main() {
       assert.equal(store.row.cost_usd, 0.2, "only the finished shot is charged");
       assert.deepEqual(first.log, ["reserve:60", "settle:20"]);
 
+      // Stop pressed while the first scene was filming: that one is kept and charged, no other is started
+      {
+        const stopped = new MemStore(videoRow());
+        const vd = videoDeps();
+        let parts = 0;
+        const ctx = { ...ctxFor({}), stopIfAsked: async () => { if (parts++ > 0) throw new AppError("STOPPED", "You stopped this.", 409); } };
+        await assert.rejects(videoGenerateHandler({ store: stopped, objects: memObjects(), pool, tools, fontsDir, video: vd.d, log: quietLog })(ctx), /stopped/);
+        assert.equal(vd.provider.calls, 1, "no second scene is paid for");
+        assert.equal(stopped.row.status, "failed");
+        assert.deepEqual(stopped.row.shots.map((s) => s.status), ["done", "pending", "pending"]);
+      }
+
       // a second run (as the start function would set up): same row, new job
       store.row.status = "generating";
       store.row.job_id = "job-2";

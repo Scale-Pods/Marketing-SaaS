@@ -1,5 +1,8 @@
 import { AppError, CONCURRENCY_LIMITS } from "@growth-os/shared";
 
+/** What a job says when someone pressed Stop. */
+export const STOPPED_MESSAGE = "You stopped this. Press Try again to carry on.";
+
 export interface JobRow {
   id: string;
   org_id: string;
@@ -21,6 +24,8 @@ export interface JobStore {
   markFailed(jobId: string, code: string, message: string): Promise<void>;
   markQueued(jobId: string): Promise<void>;
   releaseCredits(orgId: string, jobId: string): Promise<void>;
+  /** Whether someone pressed Stop. */
+  stopRequested?(jobId: string): Promise<boolean>;
 }
 
 export interface Logger {
@@ -39,6 +44,8 @@ export interface RunnerDeps {
 export interface HandlerContext {
   job: JobRow;
   heartbeat(progress: unknown): Promise<void>;
+  /** Called between the parts of long work: throws when someone pressed Stop. */
+  stopIfAsked?(): Promise<void>;
 }
 
 export interface HandlerResult {
@@ -111,7 +118,12 @@ export async function runJob(d: RunnerDeps, args: RunArgs, handler: Handler): Pr
   }, HEARTBEAT_EVERY_MS);
 
   try {
-    const result = await handler({ job, heartbeat: (p) => store.heartbeat(job.id, p) });
+    const stopIfAsked = async () => {
+      // Not knowing is no reason to throw away work: a read that fails is tried again at the next part.
+      const asked = await store.stopRequested?.(job.id).catch((e: unknown) => (log.warn("could not check for a stop", { ...ctxLog, error: String(e) }), false));
+      if (asked) throw new AppError("STOPPED", STOPPED_MESSAGE, 409);
+    };
+    const result = await handler({ job, heartbeat: (p) => store.heartbeat(job.id, p), stopIfAsked });
     await store.markDone(job.id, result.output ?? null, result.costCredits ?? 0);
     log.info("job done", ctxLog);
     return "done";

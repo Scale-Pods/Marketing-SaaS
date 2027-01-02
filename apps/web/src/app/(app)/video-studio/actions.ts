@@ -295,3 +295,17 @@ export const deleteVideoAction = withOrgAction({ feature: FEATURE, level: "edit"
   revalidatePath("/video-studio");
   return done;
 });
+
+/** Stop a video that is being made. Scenes already filmed are kept; no further one is started. */
+export const stopVideoAction = withOrgAction({ feature: FEATURE, level: "full", input: z.object({ videoJobId: uuid }).strict() }, async (ctx, i) => {
+  const v = await loadVideo(ctx, i.videoJobId);
+  const { data, error } = await createAdminClient().rpc("stop_work", { p_org: ctx.orgId, p_video: v.id });
+  if (error) {
+    if (error.code === "P0001") throw new AppError("VALIDATION_ERROR", error.message, 400);
+    ctx.log.error("could not stop a video", { error: error.message });
+    throw new AppError("INTERNAL_ERROR", "Could not stop it. Please try again.", 500);
+  }
+  revalidatePath("/video-studio");
+  revalidatePath("/create");
+  return { result: data };
+});

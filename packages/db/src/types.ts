@@ -2347,6 +2347,7 @@ export type Database = {
       plan_repeat_next: { Args: { p_job?: string; p_repeat?: string }; Returns: { kind: string; job_id: string }[] };
       plan_repeat_spent: { Args: { p_repeat: string }; Returns: number | null };
       can_approve_strategy: { Args: { p_strategy: string }; Returns: boolean };
+      stop_work: { Args: { p_org: string; p_draft?: string; p_video?: string }; Returns: "stopped" | "stopping" };
       remember_lesson: { Args: { p_org: string; p_brand: string; p_lesson: string; p_source: "change" | "idea" | "review" | "added"; p_user?: string | null }; Returns: string | null };
       start_post_change: { Args: { p_kind: string; p_org: string; p_user: string; p_row: string; p_note: string; p_from?: number }; Returns: string };
       start_studio_job: {
