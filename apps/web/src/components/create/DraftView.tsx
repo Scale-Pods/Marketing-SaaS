@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, FileText, RefreshCw } from "lucide-react";
-import { CREATE_STEP_LABEL, type CreateFormat } from "@growth-os/shared";
-import type { CarouselJob, CreateDraft, StudioJob } from "@growth-os/db";
+import { CREATE_STEP_LABEL, isVideoFormat, type CreateFormat } from "@growth-os/shared";
+import type { CarouselJob, CreateDraft, StudioJob, VideoJob } from "@growth-os/db";
 import { makeIdeaAction, newIdeasAction } from "@/app/(app)/create/actions";
 import { CarouselRenderPanel } from "@/components/carousel/CarouselRenderPanel";
 import { BackToPlan } from "@/components/journey/BackToPlan";
@@ -18,6 +18,7 @@ import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/supabase/client";
 import { useJob } from "@/lib/use-job";
+import { CreateVideo } from "./CreateVideo";
 import { IdeaCards, type PictureOptions } from "./IdeaCards";
 
 const LOOK_AGAIN_MS = 3_000;
@@ -52,6 +53,9 @@ interface DraftViewProps {
   strategyId?: string;
   studioJob: StudioJob | null;
   carousel: CarouselJob | null;
+  video: VideoJob | null;
+  videoRate: number | null;
+  balance: number;
   signedUrls: Record<string, string>;
   formats: CreateFormat[];
   pictures: PictureOptions;
@@ -60,12 +64,15 @@ interface DraftViewProps {
 }
 
 /** One request, from three ideas to a finished post for every platform. */
-export function DraftView({ draft, strategyId, studioJob, carousel, signedUrls, formats, pictures, savedLooks, canSaveLook }: DraftViewProps) {
+export function DraftView({ draft, strategyId, studioJob, carousel, video, videoRate, balance, signedUrls, formats, pictures, savedLooks, canSaveLook }: DraftViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const jobId = useRunningJob(draft);
   const picked = draft.picked === null ? null : draft.ideas[draft.picked];
+  const isVideo = Boolean(picked && isVideoFormat(picked.format));
+  // Moving slides are written as slides first; what is shown is the video.
+  const slides = isVideo ? null : carousel;
 
   /** From the step that failed: what was made before it is kept. */
   function retry() {
@@ -74,7 +81,12 @@ export function DraftView({ draft, strategyId, studioJob, carousel, signedUrls, 
       const res =
         draft.picked === null
           ? await newIdeasAction({ draftId: draft.id })
-          : await makeIdeaAction({ draftId: draft.id, idea: draft.picked, ...(s.model && { model: s.model, aspectRatio: s.aspect_ratio, variantCount: s.variant_count }) });
+          : await makeIdeaAction({
+              draftId: draft.id,
+              idea: draft.picked,
+              ...(s.model && { model: s.model, aspectRatio: s.aspect_ratio, variantCount: s.variant_count }),
+              ...(isVideo && { ...(s.aspect_ratio && { aspectRatio: s.aspect_ratio }), ...(s.scenes && { scenes: s.scenes }), ...(s.voiceover !== undefined && { voiceover: s.voiceover }), music: s.music ?? false }),
+            });
       if (!res.ok) notify(res.error.message, "error");
       else router.refresh();
     });
@@ -137,28 +149,29 @@ export function DraftView({ draft, strategyId, studioJob, carousel, signedUrls, 
       {draft.status === "ready" && (
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-foreground">Pick one</h2>
-          <IdeaCards draft={draft} formats={formats} pictures={pictures} />
+          <IdeaCards draft={draft} formats={formats} pictures={pictures} videoRate={videoRate} balance={balance} />
         </section>
       )}
 
-      {draft.status === "done" && (studioJob || carousel) && (
+      {draft.status === "done" && (studioJob || slides) && (
         <section className="space-y-3">
           {studioJob && <PictureResult studioJob={studioJob} signedUrls={signedUrls} savedLooks={savedLooks} canSaveLook={canSaveLook} />}
-          {carousel && <SlidesResult carousel={carousel} signedUrls={signedUrls} />}
+          {slides && <SlidesResult carousel={slides} signedUrls={signedUrls} />}
           <p className="text-xs text-muted-foreground">
             Want to change details?{" "}
-            <Link href={studioJob ? `/studio?job=${studioJob.id}` : `/carousel-studio?job=${carousel!.id}`} className="font-semibold text-primary hover:underline">
+            <Link href={studioJob ? `/studio?job=${studioJob.id}` : `/carousel-studio?job=${slides!.id}`} className="font-semibold text-primary hover:underline">
               Open it in {studioJob ? "AI Studio" : "Carousel Studio"}
             </Link>
           </p>
         </section>
       )}
-      {draft.status === "done" && !studioJob && !carousel && <p className="card p-6 text-center text-sm text-muted-foreground">This post was deleted. The ideas are still here.</p>}
+      {draft.status === "done" && isVideo && video && <CreateVideo video={video} signedUrls={signedUrls} balance={balance} />}
+      {draft.status === "done" && !studioJob && !slides && !(isVideo && video) && <p className="card p-6 text-center text-sm text-muted-foreground">This post was deleted. The ideas are still here.</p>}
 
       {picked && (draft.status === "done" || draft.status === "failed") && draft.ideas.length > 1 && (
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-foreground">The other ideas</h2>
-          <IdeaCards draft={draft} formats={formats} pictures={pictures} rest />
+          <IdeaCards draft={draft} formats={formats} pictures={pictures} videoRate={videoRate} balance={balance} rest />
         </section>
       )}
     </div>

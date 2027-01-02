@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronDown, FileText, Paperclip, Sparkles, ThumbsUp, TrendingUp, X } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, FileText, Film, Paperclip, Sparkles, ThumbsUp, TrendingUp, X } from "lucide-react";
 import { clsx } from "clsx";
 import {
-  BRAND_LOOK_ID, CREATE_LIMITS, CREATE_PLATFORMS, OWN_LOOK_ID, STUDIO_STYLES, creditsText, ideasCredits, pdfPages,
+  BRAND_LOOK_ID, CREATE_LIMITS, CREATE_PLATFORMS, OWN_LOOK_ID, STUDIO_PLATFORMS, STUDIO_STYLES, creditsText, ideasCredits, pdfPages, wantsVideo,
   type CreateSource, type CreateStart, type StudioPlatformId,
 } from "@growth-os/shared";
 import { askIdeasAction } from "@/app/(app)/create/actions";
@@ -39,16 +39,25 @@ interface CreateBoxProps {
   canDeleteLooks: boolean;
   /** Uploading is part of AI Studio. */
   canAttach: boolean;
+  canVideo: boolean;
+  /** Pictures or slides. */
+  canPictures: boolean;
 }
 
 /** Step 1: one box for a sentence, a picture or a PDF, with something to start from under it. */
-export function CreateBox({ brandId, starts, chosen, platforms: last, savedLooks, canDeleteLooks, canAttach }: CreateBoxProps) {
+export function CreateBox({ brandId, starts, chosen, platforms: last, savedLooks, canDeleteLooks, canAttach, canVideo, canPictures }: CreateBoxProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
   const [ask, setAsk] = useState(chosen?.ask ?? "");
   const [start, setStart] = useState<CreateStart | null>(chosen);
   const [platforms, setPlatforms] = useState<StudioPlatformId[]>(chosen?.platform ? [chosen.platform] : last);
+  // Left alone, the tick follows what is typed: "a video about…" turns it on.
+  const [videoTick, setVideoTick] = useState<boolean | null>(null);
+  const video = canVideo && (!canPictures || (videoTick ?? (wantsVideo(ask) || chosen?.platform === "youtube")));
+  // YouTube takes videos only, so it is left out of a post that is not one.
+  const picked = video ? platforms : platforms.filter((p) => CREATE_PLATFORMS.includes(p));
+  const sent: StudioPlatformId[] = picked.length ? picked : ["instagram"];
   const [look, setLook] = useState<LookChoice>({ styleId: BRAND_LOOK_ID, text: "", reference: null });
   const [lookOpen, setLookOpen] = useState(false);
   const [file, setFile] = useState<Attached | null>(null);
@@ -100,11 +109,13 @@ export function CreateBox({ brandId, starts, chosen, platforms: last, savedLooks
       const res = await askIdeasAction({
         brandId,
         ask: ask.trim(),
-        platforms,
+        platforms: sent,
+        video,
         source,
-        styleId: look.styleId,
-        lookText: look.styleId === OWN_LOOK_ID ? look.text.trim() : "",
-        file: file ? { path: file.path, name: file.name.slice(0, 200), use: "show" } : example ? { path: example.key, name: "Example picture", use: "look" } : null,
+        // a look is for pictures: videos take the brand's colours as they are
+        styleId: video ? BRAND_LOOK_ID : look.styleId,
+        lookText: !video && look.styleId === OWN_LOOK_ID ? look.text.trim() : "",
+        file: file ? { path: file.path, name: file.name.slice(0, 200), use: "show" } : example && !video ? { path: example.key, name: "Example picture", use: "look" } : null,
       });
       if (!res.ok) notify(res.error.message, "error");
       else router.push(`/create?draft=${res.data.draftId}`);
@@ -154,23 +165,42 @@ export function CreateBox({ brandId, starts, chosen, platforms: last, savedLooks
               </label>
             )
           )}
-          <button type="button" onClick={() => setLookOpen(!lookOpen)} aria-expanded={lookOpen} className="btn-ghost inline-flex min-h-[36px] items-center gap-1.5 !px-3.5 !py-1.5 text-xs">
-            Look: {lookName} <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", lookOpen && "rotate-180")} />
-          </button>
+          {!video && (
+            <button type="button" onClick={() => setLookOpen(!lookOpen)} aria-expanded={lookOpen} className="btn-ghost inline-flex min-h-[36px] items-center gap-1.5 !px-3.5 !py-1.5 text-xs">
+              Look: {lookName} <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", lookOpen && "rotate-180")} />
+            </button>
+          )}
         </div>
-        {file && <p className="text-xs text-muted-foreground">{file.preview ? "What is in this picture is shown in your post." : "We take the facts for your post from this PDF."}</p>}
+        {file && (
+          <p className="text-xs text-muted-foreground">
+            {!file.preview ? "We take the facts for your post from this PDF." : video ? "We read what is in this picture. It is not shown in the video." : "What is in this picture is shown in your post."}
+          </p>
+        )}
 
-        <PlatformTicks value={platforms} onChange={setPlatforms} kind="picture" only={CREATE_PLATFORMS} />
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+          <PlatformTicks value={sent} onChange={setPlatforms} kind={video ? "video" : "picture"} only={video ? STUDIO_PLATFORMS : CREATE_PLATFORMS} />
+          {canVideo && canPictures && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={video}
+              onClick={() => setVideoTick(!video)}
+              className={clsx("ml-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-full border-2 px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", video ? "border-primary text-primary" : "border-border text-foreground")}
+            >
+              <Film className="h-3.5 w-3.5" /> Make it a video {video && <Check className="h-3.5 w-3.5" aria-hidden />}
+            </button>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3">
-          <span className="text-xs text-muted-foreground">About {creditsText(credits)}. No picture is made yet.</span>
+          <span className="text-xs text-muted-foreground">About {creditsText(credits)}. {video ? "Nothing is filmed yet." : "No picture is made yet."}</span>
           <Button onClick={ideas} loading={isPending} disabled={uploading || (!ask.trim() && !file)} className="min-h-[40px]">
             <Sparkles className="mr-1.5 h-4 w-4" /> Show me three ideas
           </Button>
         </div>
       </Card>
 
-      {lookOpen && (
+      {lookOpen && !video && (
         <LookCard
           value={look}
           onChange={setLook}

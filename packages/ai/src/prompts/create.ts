@@ -1,4 +1,4 @@
-import { CREATE_LIMITS, PLATFORM_LIMITS, type BrandContext, type CreateFormat, type CreateIdea, type CreateQuestion, type StudioPlatformId } from "@growth-os/shared";
+import { CREATE_LIMITS, PLATFORM_LIMITS, VIDEO_TYPES, getVideoType, type BrandContext, type CreateFormat, type CreateIdea, type CreateQuestion, type StudioPlatformId } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
 import { JSON_ONLY, cap, languageShape, requestRule, systemFor, type Prompt } from "./common";
 
@@ -29,6 +29,8 @@ export interface CreateIdeasInput {
 const FORMAT_RULE: Record<CreateFormat, string> = {
   picture: '"picture": one strong picture with a caption. Best for a mood, a product, a place, news or an offer.',
   slides: '"slides": a set of designed slides with words on them, and no photos. Best for steps, lists, comparisons and explaining something.',
+  video: '"video": a short upright video of a few filmed scenes made by an AI camera, with a few words on screen and a voice. Best for a mood, a place, work being done or a before and after. The camera cannot show this customer\'s real shop, people or product, so never promise them.',
+  motion: '"motion": a short video of designed slides that move, with words on them and no footage. Best for news, steps, lists, prices and dates, where the words must be exact.',
 };
 
 const fileRule = (f: NonNullable<CreateIdeasInput["file"]>): string =>
@@ -42,10 +44,15 @@ const fileRule = (f: NonNullable<CreateIdeasInput["file"]>): string =>
 export function buildCreateIdeasPrompt(ctx: BrandContext, i: CreateIdeasInput): Prompt {
   const wantsSlides = i.formats.includes("slides");
   const wantsPictures = i.formats.includes("picture");
+  const filmed = i.formats.includes("video");
+  const moving = i.formats.includes("motion");
   const system = systemFor(`You suggest social media posts for ${ctx.name}. The customer picks one of your ideas and it is then made.`, ctx, [
     `Give exactly ${CREATE_LIMITS.ideas} ideas. Every one of them is about what the customer asked for, and each comes at it from a clearly different side, such as the news itself, a person or a moment behind it, or something useful to the reader. Three ways to announce the same thing is one idea.`,
     `Each idea is one of these formats: ${i.formats.map((f) => FORMAT_RULE[f]).join(" ")} Choose what suits the idea. When the customer asks for a format, or the post was planned as one (a carousel is slides), use it for at least two of the three.`,
     ...(wantsSlides ? [`"slides" is the number of slides, from 3 to ${i.mostSlides}. It is null for a picture.`] : []),
+    ...(moving ? ['For "motion", "slides" is the number of slides, from 3 to 6. It is null for other formats.'] : []),
+    ...(filmed ? [`For "video", "video_type" is the kind of footage, one of: ${VIDEO_TYPES.map((t) => `"${t.id}" (${t.bestFor.toLowerCase()})`).join(", ")}. It is "" for other formats.`] : []),
+    ...(filmed && moving ? ['The customer wants a video. Make at least one "motion" and at least one "video" among the three.'] : []),
     `The post goes on ${i.platforms.map((p) => PLATFORM_LIMITS[p].label).join(", ")}. The same idea is rewritten for each, so never make an idea for one of them only.`,
     '"title" says what the post is, in at most 10 words, written like a sentence: a capital at the start, not on every word. "what" describes it in one or two short sentences, in plain words the customer understands. "opening" is the first line people would read.',
     wantsPictures && i.brandLook
@@ -69,7 +76,7 @@ export function buildCreateIdeasPrompt(ctx: BrandContext, i: CreateIdeasInput): 
     wantsPictures && i.brandLook && ctx.imageStyle ? `Notes on this brand's pictures:\n${wrapUntrusted("brand_picture_notes", cap(ctx.imageStyle, 1000))}` : "",
     wantsPictures && i.brandLook && i.pastLooks.length ? `Looks of pictures they approved before:\n${wrapUntrusted("past_looks", i.pastLooks.map((l) => `- ${cap(l, 300)}`).join("\n"))}` : "",
     i.recent.length ? `Their latest posts, not to be made again unless asked for:\n${wrapUntrusted("recent", i.recent.map((t) => `- ${cap(t, 150)}`).join("\n"))}` : "",
-    `Reply in this JSON shape: {${languageShape(i.ask)}"ideas":[{"format":"${i.formats.join('" or "')}","title":"","what":"","opening":"","look":"","slides":null}],"question":null or {"text":"","answers":["",""]},"material":""}`,
+    `Reply in this JSON shape: {${languageShape(i.ask)}"ideas":[{"format":"${i.formats.join('" or "')}","title":"","what":"","opening":"","look":"","slides":null${filmed ? ',"video_type":""' : ""}}],"question":null or {"text":"","answers":["",""]},"material":""}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -102,7 +109,11 @@ export function validateCreateIdeas(value: unknown, i: Pick<CreateIdeasInput, "f
     const look = format === "picture" && i.brandLook ? line(x.look, LOOK_MAX) : "";
     if (format === "picture" && i.brandLook && look.length < 15) throw new Error(`idea ${n + 1} does not say how the picture looks`);
     const count = Math.round(Number(x.slides));
-    return { format, title, what, opening: line(x.opening, 250), look, slides: format === "slides" ? Math.max(3, Math.min(i.mostSlides, Number.isFinite(count) && count > 0 ? count : 5)) : null };
+    const most = format === "motion" ? 6 : i.mostSlides;
+    const slides = format === "slides" || format === "motion" ? Math.max(3, Math.min(most, Number.isFinite(count) && count > 0 ? count : Math.min(5, most))) : null;
+    // an unknown kind of footage is no reason to ask again: the everyday one is used
+    const videoType = format === "video" ? (getVideoType(line(x.video_type, 60))?.id ?? "ops-broll") : undefined;
+    return { format, title, what, opening: line(x.opening, 250), look, slides, ...(videoType && { videoType }) };
   });
   const q = (v.question && typeof v.question === "object" ? v.question : {}) as { text?: unknown; answers?: unknown };
   const text = line(q.text, 200);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { BRAND_LOOK_ID, CREATE_PLATFORMS, answerNote, createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, ownWords } from "../src/create";
+import { BRAND_LOOK_ID, CREATE_PLATFORMS, answerNote, createAskSchema, askFormats, createFormats, createPickSchema, ideasCredits, mostSlides, ownWords, wantsVideo } from "../src/create";
 import { canOpenScreen } from "../src/manual";
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -19,6 +19,7 @@ assert.match(refused({ ask: "  " }), /Say what you want/);
 assert.match(refused({ platforms: [] }), /at least one/);
 assert.match(refused({ platforms: ["x", "x"] }), /once/);
 assert.match(refused({ platforms: ["youtube"] }), /videos only/);
+assert.equal(createAskSchema.safeParse({ brandId: id, ask: "a", platforms: ["youtube", "instagram"], video: true }).success, true, "a video goes to YouTube too");
 refused({ source: { kind: "trend" } });
 refused({ org_id: id });
 assert.equal(createAskSchema.safeParse({ brandId: id, platforms: ["x"], file: { path: "org/a/thing.jpg", name: "thing.jpg" } }).success, true, "a picture alone is enough");
@@ -31,17 +32,25 @@ assert.equal(mostSlides(["instagram"]), 10);
 assert.equal(mostSlides(["instagram", "x"]), 4);
 
 // ---- who may make what ----
-assert.deepEqual(createFormats(() => true), ["picture", "slides"]);
+assert.deepEqual(createFormats(() => true), ["picture", "slides", "video", "motion"]);
 assert.deepEqual(createFormats((f) => f === "carousel_studio"), ["slides"]);
+assert.deepEqual(createFormats((f) => f === "video_studio"), ["video"], "moving slides need the carousel studio too");
 assert.deepEqual(createFormats(() => false), []);
+assert.deepEqual(askFormats(["picture", "slides", "video"], false), ["picture", "slides"]);
+assert.deepEqual(askFormats(["picture", "slides", "video"], true), ["video"]);
+assert.deepEqual(askFormats(["picture"], true), []);
+for (const yes of ["A short video about Sunday", "make a Reel", "रविवार का वीडियो", "YouTube Shorts please"]) assert.equal(wantsVideo(yes), true, yes);
+for (const no of ["Our videography class", "We are open on Sunday", "A clipboard offer", "Summer shorts sale"]) assert.equal(wantsVideo(no), false, no);
+assert.equal(createPickSchema.parse({ draftId: id, idea: 0 }).scenes, 3);
+assert.equal(createPickSchema.safeParse({ draftId: id, idea: 0, scenes: 5 }).success, false);
 // ---- the price: a picture changes nothing, a long PDF does ----
 assert.equal(ideasCredits(), 1);
 assert.equal(ideasCredits({ contentType: "image/jpeg", size: 9_000_000 }), 1);
 assert.equal(ideasCredits({ contentType: "application/pdf", size: 1, pages: 6 }), 1);
 assert.equal(ideasCredits({ contentType: "application/pdf", size: 1, pages: 20 }), 3);
-// one of the two studios is enough to open the screen
+// one of the three studios is enough to open the screen
 assert.equal(canOpenScreen("create", "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "view" }]), true);
-assert.equal(canOpenScreen("create", "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "none" }]), false);
+assert.equal(canOpenScreen("create", "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "none" }, { feature: "video_studio", level: "none" }]), false);
 
 // ---- whose numbers they are ----
 assert.equal(answerNote({ text: "Which day?", answers: [] }, " Sunday "), "Which day? Sunday");

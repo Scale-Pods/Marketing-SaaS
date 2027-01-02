@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
-import { Image as ImageIcon, Layers, Lightbulb } from "lucide-react";
+import { Film, Image as ImageIcon, Layers, Lightbulb } from "lucide-react";
 import type { CreateDraft } from "@growth-os/db";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
@@ -24,7 +24,7 @@ export function CreateRecent({ drafts }: { drafts: RecentDraft[] }) {
       <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
         {drafts.map((d) => {
           const idea = d.picked === null ? null : d.ideas[d.picked];
-          const Icon = !idea ? Lightbulb : idea.format === "slides" ? Layers : ImageIcon;
+          const Icon = !idea ? Lightbulb : idea.format === "slides" ? Layers : idea.format === "video" || idea.format === "motion" ? Film : ImageIcon;
           return (
             <Link key={d.id} href={`/create?draft=${d.id}`} className="overflow-hidden rounded-xl border border-border bg-fill-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <div className="flex aspect-square w-full items-center justify-center">{d.thumb ? <img src={d.thumb} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon className="h-5 w-5 text-muted-foreground" />}</div>

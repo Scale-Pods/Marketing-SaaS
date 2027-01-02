@@ -5,8 +5,9 @@ FROM node:22-slim
 
 # tini reaps child processes and forwards SIGTERM so shutdown is graceful. It also reaps helper processes the
 # headless browser orphans (without it they pile up as zombies until the container cannot fork).
-# chromium + ffmpeg render carousels (PNG, PDF, MP4); fonts-liberation is only a fallback, slides embed their fonts.
-RUN apt-get update && apt-get install -y --no-install-recommends tini ca-certificates chromium ffmpeg fonts-liberation     && rm -rf /var/lib/apt/lists/*
+# chromium + ffmpeg render carousels (PNG, PDF, MP4); slides embed their own Latin font. fonts-noto-core draws Hindi,
+# Tamil, Bengali and the other scripts that font does not have (without it those words come out as empty boxes).
+RUN apt-get update && apt-get install -y --no-install-recommends tini ca-certificates chromium ffmpeg fonts-liberation fonts-noto-core     && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 
 WORKDIR /app

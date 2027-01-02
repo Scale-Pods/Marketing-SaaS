@@ -76,7 +76,7 @@ function useNow(): number {
 /** Longer than this with no worker picking the video up is worth saying out loud. */
 const QUIET_AFTER_SECONDS = 60;
 
-function ShotProgress({ video }: { video: VideoJob }) {
+export function ShotProgress({ video }: { video: VideoJob }) {
   const now = useNow();
   const stage = video.progress?.stage;
   const stageLabel: Record<string, string> = { queued: "Waiting for a free worker", voiceover: "Recording the voiceover", music: "Composing the music", clips: "Making the shots", joining: "Joining the shots, logo and words" };
@@ -129,7 +129,7 @@ function ShotProgress({ video }: { video: VideoJob }) {
   );
 }
 
-function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob; signedUrls: Record<string, string>; access: VideoAccess; onChanged: () => void }) {
+export function ResultCard({ video, signedUrls, access, onChanged }: { video: VideoJob; signedUrls: Record<string, string>; access: VideoAccess; onChanged: () => void }) {
   const { notify } = useToast();
   const [pending, startTransition] = useTransition();
   const src = video.outputs.video_path ? signedUrls[video.outputs.video_path] : undefined;

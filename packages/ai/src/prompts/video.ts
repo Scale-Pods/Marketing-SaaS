@@ -1,6 +1,6 @@
 import { SHOT_SECONDS, shotProblem, type BrandContext, type ShotSeconds, type StudioPlatformId, type VideoType } from "@growth-os/shared";
 import { wrapUntrusted } from "../gateway";
-import { JSON_ONLY, cap, systemFor, type Prompt } from "./common";
+import { JSON_ONLY, cap, languageShape, requestPart, requestRule, sameLanguageRule, systemFor, type Prompt } from "./common";
 import { findUnapprovedStatistics } from "./facts";
 import { readHashtags, readVersions, versionRules, versionShapeJson, type VersionWords } from "./versions";
 
@@ -15,6 +15,8 @@ export interface StoryboardInput {
   voiceover: boolean;
   /** Where the idea came from (trend, strategy item). Untrusted. */
   sourceText?: string | null;
+  /** What the customer asked for on the Create screen, and the idea they picked. Untrusted. */
+  request?: string | null;
 }
 
 /** Spoken words per second for a calm voiceover (used to size the script to the video). */
@@ -35,13 +37,17 @@ export function buildStoryboardPrompt(ctx: BrandContext, input: StoryboardInput)
       : '"voiceover_script" is an empty string.',
     `Also write "title" (at most 8 words), "caption" (2 to 3 short sentences for ${input.platform}) and up to 5 "hashtags" starting with #.`,
     "Never use a banned word.",
+    ...requestRule(input.request),
+    ...(input.request ? ['"scene" is read by the camera, not by the public: write every scene in English, whatever language the rest is in.'] : []),
     ...versionRules(input.also ?? [], "text"),
+    ...sameLanguageRule(input.request, input.also ?? []),
     JSON_ONLY,
   ]);
-  const shape = `{"title":"","caption":"","hashtags":["#"],"voiceover_script":"","shots":[{"seconds":${input.seconds},"scene":"","on_screen_text":""}]${versionShapeJson(input.also ?? [], "text")}}`;
+  const shape = `{${languageShape(input.request)}"title":"","caption":"","hashtags":["#"],"voiceover_script":"","shots":[{"seconds":${input.seconds},"scene":"","on_screen_text":""}]${versionShapeJson(input.also ?? [], "text")}}`;
   const user = [
     `Video type: ${input.type.label}.`,
     `Topic:\n${wrapUntrusted("topic", cap(input.topic, 1000))}`,
+    requestPart(input.request),
     input.sourceText ? `Where the idea came from:\n${wrapUntrusted("source", cap(input.sourceText, 3000))}` : "",
     `Reply in this JSON shape with exactly ${input.shotCount} shots: ${shape}`,
   ]

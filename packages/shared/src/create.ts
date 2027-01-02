@@ -8,14 +8,24 @@ import { PLATFORM_LIMITS } from "./publishing";
 import { platformBlock } from "./platform-versions";
 import { LOOK_TEXT_MAX, MAX_VARIANTS, STUDIO_PLATFORMS, STUDIO_RATIOS, type StudioPlatformId } from "./studio";
 
-export const CREATE_FORMATS = ["picture", "slides"] as const;
+/** "video": filmed scenes (AI footage, paid by the second). "motion": slides that move, drawn free. */
+export const CREATE_FORMATS = ["picture", "slides", "video", "motion"] as const;
 export type CreateFormat = (typeof CREATE_FORMATS)[number];
-export const CREATE_FORMAT_LABEL: Record<CreateFormat, string> = { picture: "Picture", slides: "Slides" };
+export const CREATE_FORMAT_LABEL: Record<CreateFormat, string> = { picture: "Picture", slides: "Slides", video: "Video · filmed scenes", motion: "Video · moving slides" };
 /** Why someone cannot make one of these. */
 export const CREATE_NEEDS: Record<CreateFormat, string> = {
   picture: "Pictures need Full access to AI Studio. An admin can grant it in Team & access.",
   slides: "Slides need Full access to Carousel Studio. An admin can grant it in Team & access.",
+  video: "Videos need Full access to Video Studio. An admin can grant it in Team & access.",
+  motion: "Moving slides need Full access to Video Studio and Carousel Studio. An admin can grant it in Team & access.",
 };
+export const isVideoFormat = (f: CreateFormat): boolean => f === "video" || f === "motion";
+
+/** A video is asked for in words: the "Make it a video" tick then turns on by itself, and can be turned off. */
+export const wantsVideo = (text: string): boolean => /\b(?:videos?|reels?|youtube shorts|film clip)\b|वीडियो|व्हिडिओ|रील/i.test(text);
+
+/** A filmed video as offered: short, upright, with a voice. Each is changed under "More settings". */
+export const CREATE_VIDEO = { scenes: 3, minScenes: 2, maxScenes: 4, seconds: 4, ratio: "9:16", ratios: ["9:16", "16:9"] } as const;
 
 /** The look of this brand, described fresh for every idea. Any other look id is one from the gallery, a saved one, or "own". */
 export const BRAND_LOOK_ID = "brand";
@@ -33,6 +43,8 @@ export const CREATE_LIMITS = {
 
 export interface CreateIdea {
   format: CreateFormat;
+  /** Filmed videos only: which of the video kinds it is. */
+  videoType?: string;
   title: string;
   /** What the post is, in a sentence or two. */
   what: string;
@@ -40,7 +52,7 @@ export interface CreateIdea {
   opening: string;
   /** Pictures in the brand's look only: how this one looks. */
   look: string;
-  /** Slides only. */
+  /** Slides and moving slides only. */
   slides: number | null;
 }
 
@@ -59,10 +71,14 @@ export function mostSlides(platforms: readonly StudioPlatformId[]): number {
   return Math.min(10, ...platforms.map((p) => PLATFORM_LIMITS[p].maxMedia));
 }
 
-export const CREATE_FEATURE: Record<CreateFormat, "studio" | "carousel_studio"> = { picture: "studio", slides: "carousel_studio" };
+export type CreateFeature = "studio" | "carousel_studio" | "video_studio";
+export const CREATE_FEATURES: Record<CreateFormat, readonly CreateFeature[]> = { picture: ["studio"], slides: ["carousel_studio"], video: ["video_studio"], motion: ["video_studio", "carousel_studio"] };
 
-/** What someone may make here: pictures with Full access to AI Studio, slides with Full access to Carousel Studio. */
-export const createFormats = (hasFull: (feature: "studio" | "carousel_studio") => boolean): CreateFormat[] => CREATE_FORMATS.filter((f) => hasFull(CREATE_FEATURE[f]));
+/** What someone may make here: Full access to each studio the format is made in. */
+export const createFormats = (hasFull: (feature: CreateFeature) => boolean): CreateFormat[] => CREATE_FORMATS.filter((f) => CREATE_FEATURES[f].every(hasFull));
+
+/** The formats to suggest for one request: videos when a video is asked for, otherwise pictures and slides. */
+export const askFormats = (mine: readonly CreateFormat[], video: boolean): CreateFormat[] => mine.filter((f) => isVideoFormat(f) === video);
 
 /** One credit buys about this much reading with the fast model. */
 const TOKENS_PER_CREDIT = 20_000;
@@ -76,6 +92,9 @@ export const CREATE_STEP_LABEL: Record<string, string> = {
   "studio.generate": "Making the picture",
   "carousel.outline": "Writing the slides",
   "carousel.render": "Drawing the slides",
+  "video.storyboard": "Writing the scenes",
+  "video.motion": "Making the video",
+  "video.generate": "Filming the scenes",
   "studio.revise": "Changing the words",
   "carousel.revise": "Changing the words",
 };
@@ -104,9 +123,10 @@ export const createAskSchema = z
     platforms: z
       .array(z.enum(STUDIO_PLATFORMS))
       .min(1, "Choose at least one platform.")
-      .max(CREATE_PLATFORMS.length)
-      .refine((p) => new Set(p).size === p.length, "Choose each platform once.")
-      .refine((p) => p.every((x) => CREATE_PLATFORMS.includes(x)), "YouTube takes videos only. Make those in Video Studio."),
+      .max(STUDIO_PLATFORMS.length)
+      .refine((p) => new Set(p).size === p.length, "Choose each platform once."),
+    /** Suggest videos instead of pictures and slides. */
+    video: z.boolean().default(false),
     source: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("topic") }).strict(),
       z.object({ kind: z.literal("trend"), id: uuid }).strict(),
@@ -118,7 +138,8 @@ export const createAskSchema = z
     file: z.object({ path: z.string().min(10).max(500), name: z.string().trim().min(1).max(200), use: z.enum(["look", "show"]).default("show") }).strict().nullable().default(null),
   })
   .strict()
-  .refine((v) => v.ask !== "" || v.file?.use === "show", { message: "Say what you want to post, or add a picture or a PDF.", path: ["ask"] });
+  .refine((v) => v.ask !== "" || v.file?.use === "show", { message: "Say what you want to post, or add a picture or a PDF.", path: ["ask"] })
+  .refine((v) => v.video || v.platforms.every((p) => CREATE_PLATFORMS.includes(p)), { message: "YouTube takes videos only. Tick “Make it a video” to include it.", path: ["platforms"] });
 export type CreateAsk = z.input<typeof createAskSchema>;
 
 export const createPickSchema = z
@@ -129,6 +150,11 @@ export const createPickSchema = z
     /** Empty: the shape that fits the picked platforms. */
     aspectRatio: z.enum(STUDIO_RATIOS).optional(),
     variantCount: z.number().int().min(1).max(MAX_VARIANTS).default(1),
+    /** Filmed videos only. */
+    scenes: z.number().int().min(CREATE_VIDEO.minScenes).max(CREATE_VIDEO.maxScenes).default(CREATE_VIDEO.scenes),
+    /** Videos: a voice reading the words. Left out: filmed videos have one, moving slides do not. */
+    voiceover: z.boolean().optional(),
+    music: z.boolean().default(false),
   })
   .strict();
 

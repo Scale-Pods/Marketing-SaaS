@@ -3,21 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
-  AppError, BRAND_LOOK_ID, CREATE_LIMITS, CREATE_NEEDS, ESTIMATED_CREDITS, FEATURE_LEVELS, OWN_LOOK_ID,
-  createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
+  AppError, BRAND_LOOK_ID, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, ESTIMATED_CREDITS, FEATURE_LEVELS, OWN_LOOK_ID,
+  askFormats, createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
 } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { CreateDraft, Json } from "@growth-os/db";
 import { refuseIfAiPaused } from "@/lib/api/jobs";
 import { askedVersions } from "@/lib/api/platform-versions";
 import { assertBalance, assertImageModel, assertLook, estimateStudioImages } from "@/lib/api/studio-jobs";
+import { estimateVideoRun } from "@/lib/api/video-jobs";
 import { withOrgAction, type OrgContext } from "@/lib/api/with-org";
 import { enqueueJob } from "@/lib/server-only/queue";
 import { createAdminClient } from "@/lib/server-only/supabase-admin";
 
-// Access: pictures need Full on AI Studio and slides Full on Carousel Studio, the same as in the studios themselves.
-// One of the two is enough to ask for ideas; what someone may not make is never offered, and refused when picked.
-const CREATE = { feature: ["studio", "carousel_studio"], level: "full" } as const;
+// Access: pictures need Full on AI Studio, slides on Carousel Studio and videos on Video Studio, the same as in the studios
+// themselves. One of them is enough to ask for ideas; what someone may not make is never offered, and refused when picked.
+const CREATE = { feature: ["studio", "carousel_studio", "video_studio"], level: "full" } as const;
 const mine = (ctx: OrgContext) => createFormats((f) => (ctx.levels[f] ?? 0) >= FEATURE_LEVELS.full);
 
 async function loadDraft(ctx: OrgContext, id: string): Promise<CreateDraft> {
@@ -49,6 +50,7 @@ async function queue(ctx: OrgContext, kind: string, jobId: string, draftId: stri
     await Promise.all([
       admin.from("studio_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
       admin.from("carousel_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "rendering"]),
+      admin.from("video_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
       admin.from("create_drafts").update({ ...failed, job_id: null }).eq("id", draftId).eq("status", "making"),
       // ideas that were there before stay
       admin.from("create_drafts").update({ status: "ready", error_message: message }).eq("id", draftId).eq("status", "thinking").neq("ideas", "[]" as never),
@@ -62,6 +64,8 @@ async function queue(ctx: OrgContext, kind: string, jobId: string, draftId: stri
 export const askIdeasAction = withOrgAction({ ...CREATE, input: createAskSchema }, async (ctx, i) => {
   if (i.styleId !== BRAND_LOOK_ID) await assertLook(ctx, i.styleId);
   if (i.file && !i.file.path.startsWith(`org/${ctx.orgId}/`)) throw new AppError("VALIDATION_ERROR", "That file was not found in this workspace.", 400);
+  const formats = askFormats(mine(ctx), i.video);
+  if (formats.length === 0) throw new AppError("FORBIDDEN", i.video ? CREATE_NEEDS.video : CREATE_NEEDS.picture, 403);
   await assertBalance(ctx, ideasCredits());
   await refuseIfAiPaused(ctx);
 
@@ -71,7 +75,7 @@ export const askIdeasAction = withOrgAction({ ...CREATE, input: createAskSchema 
   const input: Record<string, Json | undefined> = {
     ask: i.ask || (pdf ? "A post about the attached PDF" : "A post about what is in the attached picture"),
     platforms: i.platforms,
-    formats: mine(ctx),
+    formats,
     source_kind: i.source.kind,
     signal_id: i.source.kind === "trend" ? i.source.id : undefined,
     plan_post_id: i.source.kind === "strategy" ? i.source.id : undefined,
@@ -113,7 +117,21 @@ export const makeIdeaAction = withOrgAction({ ...CREATE, input: createPickSchema
 
   let credits: number;
   let settings: Record<string, Json | undefined>;
-  if (idea.format === "picture") {
+  const videoAlso = () => askedVersions(main, also, { kind: "video" }) ?? [];
+  if (idea.format === "video") {
+    // Only the scenes are written now (about 1 credit). Filming them is a separate yes, with the price on the button.
+    const ratio = CREATE_VIDEO.ratios.find((r) => r === i.aspectRatio) ?? CREATE_VIDEO.ratio;
+    const voiceover = i.voiceover ?? true;
+    const film = await estimateVideoRun({ engine: DEFAULT_ENGINE, resolution: DEFAULT_RESOLUTION, shots: Array.from({ length: i.scenes }, () => ({ seconds: CREATE_VIDEO.seconds })), voiceover, music: i.music });
+    if (film.overCeiling) throw new AppError("VALIDATION_ERROR", "That video would cost more than the limit for one video. Choose fewer scenes.", 400);
+    credits = ESTIMATED_CREDITS["video.storyboard"] ?? 1;
+    settings = { aspect_ratio: ratio, scenes: i.scenes, seconds: CREATE_VIDEO.seconds, voiceover, music: i.music, estimate_usd: film.totalUsd, also: videoAlso() };
+  } else if (idea.format === "motion") {
+    const voiceover = i.voiceover ?? false;
+    const sound = voiceover || i.music ? (await estimateVideoRun({ engine: DEFAULT_ENGINE, resolution: DEFAULT_RESOLUTION, shots: [], voiceover, music: i.music })).credits : 0;
+    credits = (ESTIMATED_CREDITS["carousel.outline"] ?? 1) + sound;
+    settings = { slide_count: idea.slides ?? 4, voiceover, music: i.music, also: videoAlso() };
+  } else if (idea.format === "picture") {
     const look = d.style_id === BRAND_LOOK_ID ? null : await assertLook(ctx, d.style_id);
     const model = i.model ?? DEFAULT_IMAGE_MODEL;
     const ratio = i.aspectRatio ?? shapeFor(d.platforms);

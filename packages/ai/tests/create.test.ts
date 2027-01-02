@@ -38,6 +38,17 @@ void (async () => {
   const good = { ideas: [idea, { ...idea, format: "slides", slides: 9, look: "ignored" }, idea], question: { text: "From what time?", answers: ["8 am", "", "10 am", "noon", "1 pm"] }, material: "x" };
   const r = validateCreateIdeas(good, base);
   assert.equal(r.ideas[1]!.slides, 4, "never more slides than every platform takes");
+
+  // ---- videos: what kind of footage, how many moving slides, and both kinds when a video is asked for ----
+  const videos: CreateIdeasInput = { ...base, formats: ["video", "motion"], platforms: ["youtube", "instagram"] };
+  const vp = buildCreateIdeasPrompt(ctx, videos);
+  assert.match(vp.system, /at least one "motion" and at least one "video"/);
+  assert.match(vp.system, /"ops-broll"/);
+  assert.match(vp.user, /"video_type"/);
+  assert.doesNotMatch(buildCreateIdeasPrompt(ctx, base).user, /video_type/);
+  const clip = { ...idea, format: "video", video_type: "macro-detail", look: "", slides: 7 };
+  const out = validateCreateIdeas({ ideas: [clip, { ...clip, video_type: "nonsense" }, { ...idea, format: "motion", slides: 12 }], question: null }, videos);
+  assert.deepEqual(out.ideas.map((x) => [x.format, x.videoType, x.slides]), [["video", "macro-detail", null], ["video", "ops-broll", null], ["motion", undefined, 6]]);
   assert.equal(r.ideas[1]!.look, "");
   const named = validateCreateIdeas({ ...good, ideas: [{ ...idea, title: "our new tin" }, { ...idea, title: "iPhone repairs" }, idea] }, base);
   assert.deepEqual(named.ideas.map((x) => x.title), ["Our new tin", "iPhone repairs", "Sunday bread"], "a title starts with a capital, a name keeps its own");

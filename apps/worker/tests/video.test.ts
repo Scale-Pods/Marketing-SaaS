@@ -63,6 +63,10 @@ class MemStore implements VideoStore {
   async getByJob(jobId: string, orgId: string) {
     return this.row.job_id === jobId && this.row.org_id === orgId ? structuredClone(this.row) : null;
   }
+  async request() {
+    return this.asked;
+  }
+  asked: { text: string; given: string } | null = null;
   async loadBrandContext() {
     return brand();
   }
@@ -176,6 +180,26 @@ async function main() {
     await assert.rejects(videoStoryboardHandler({ store, gateway: g, model: "gpt-6-luna", log: quietLog })(ctxFor({ kind: "video.storyboard", input_ref: { shot_count: 1, seconds: 4 } })));
     assert.equal(store.row.status, "failed");
     assert.ok(log.includes("release"));
+  }
+
+  {
+    // from the Create screen: what was asked goes along, their own figures stay, and scenes stay in English for the camera
+    const store = new MemStore(videoRow({ status: "drafting", shots: [] }));
+    store.asked = { text: "They asked for: a video, rye for 7 dollars, 40% off", given: "rye for 7 dollars, 40% off" };
+    const prompts: string[] = [];
+    const reply = { language: "English", title: "Rye", caption: "Rye is 40% off this week.", hashtags: [], voiceover_script: "", shots: [{ seconds: 4, scene, on_screen_text: "40% off" }] };
+    const g: GatewayDeps = {
+      ledger: { reserve: async () => {}, settle: async () => {}, release: async () => {} },
+      usage: { record: async () => {} },
+      costs: { get: async (model) => ({ model, unit: "per_1k_tokens", usdPerUnit: 0.0006 }) },
+      providerFor: () => ({ generate: async (r) => { prompts.push(r.system + r.user); return { text: JSON.stringify(reply), inputTokens: 100, outputTokens: 100 }; } }),
+      sleep: async () => {},
+    };
+    await videoStoryboardHandler({ store, gateway: g, model: "gpt-6-luna", log: quietLog })(ctxFor({ kind: "video.storyboard", input_ref: { shot_count: 1, seconds: 4 } }));
+    assert.match(prompts[0]!, /every scene in English/);
+    assert.match(prompts[0]!, /rye for 7 dollars/);
+    assert.equal(store.saved.shots![0]!.on_screen_text, "40% off", "their own number stays on screen");
+    assert.match(store.saved.copy!.body!, /40% off/);
   }
 
   if (!haveTool(tools.ffmpeg) || !haveTool(tools.ffprobe) || !existsSync(chromePath(process.env))) {

@@ -30,6 +30,7 @@ export function buildCarouselOutlinePrompt(ctx: BrandContext, input: CarouselOut
     "Never use a banned word. Never name a competitor.",
     'Also write "caption": the post text that goes with the carousel (2 to 4 short sentences that invite a swipe), and "hashtags": up to 5, each starting with #.',
     ...requestRule(input.request),
+    ...(input.request ? ['The small words on a slide are read too: write "eyebrow", "label" (such as "STEP 1") and "action" in that same language and letters, never left in English.'] : []),
     ...versionRules(input.also ?? [], "text"),
     ...sameLanguageRule(input.request, input.also ?? []),
     JSON_ONLY,

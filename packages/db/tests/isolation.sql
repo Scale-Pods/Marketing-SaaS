@@ -7042,7 +7042,7 @@ begin
       ('a platform that takes no pictures', v_ask || '{"platforms":["youtube"]}', v_brand),
       ('the same platform twice', v_ask || '{"platforms":["x","x"]}', v_brand),
       ('no platform', v_ask || '{"platforms":[]}', v_brand),
-      ('a format nobody offers', v_ask || '{"formats":["video"]}', v_brand),
+      ('a format nobody offers', v_ask || '{"formats":["audio"]}', v_brand),
       ('another workspace''s file', v_ask || jsonb_build_object('file_path', 'org/' || isolation_test.id('org_b') || '/iso-create.jpg'), v_brand),
       ('a file from a task', v_ask || jsonb_build_object('file_path', 'org/' || v_g || '/chat.pdf'), v_brand),
       ('another workspace''s trend', v_ask || jsonb_build_object('source_kind', 'trend', 'signal_id', (select id from public.trend_signals where org_id = isolation_test.id('org_b') limit 1)), v_brand),
@@ -7612,6 +7612,76 @@ begin
   select * into res from isolation_test.try('postgres', format(v_sql, 'studio.revise', v_g, v_owner, v_s, 'x', 'null'));
   perform isolation_test.record('change', 'start_post_change', 'postgres', 'a suspended workspace changes nothing', res.state = 'P0001', coalesce(res.msg, 'ACCEPTED'));
   update public.organizations set status = 'active' where id = v_g;
+end;
+$$;
+
+-- Videos from the Create screen: filmed scenes wait for a yes, moving slides are made straight away ---------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; v_q text; res record; r record; v_t text; v_job uuid; v_d uuid; v_d2 uuid; v_row uuid; v_n int;
+  v_ask jsonb := '{"ask":"A video about our Sunday","platforms":["youtube","instagram"],"formats":["video","motion"]}';
+  v_ideas jsonb := '[{"format":"video","videoType":"macro-detail","title":"Sunday crumbs"},{"format":"motion","title":"Three Sunday reasons","slides":4},{"format":"video","title":"The oven"}]';
+  v_set jsonb := '{"aspect_ratio":"9:16","scenes":3,"seconds":4,"voiceover":true,"music":false,"estimate_usd":0.86,"also":[{"platform":"instagram"}]}';
+  v_ideas_sql text := 'select * from public.start_create_ideas(%L, %L, %L, %L::jsonb)';
+begin
+  insert into isolation_test.ids values ('vd_owner', '71000000-0000-0000-0000-000000000080');
+  v_owner := isolation_test.id('vd_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'vd_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('vd_owner', $q$select public.create_organization('Org Video','iso-org-video')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-video';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+
+  -- ---- what is refused -------------------------------------------------------------------------------------------------------
+  foreach v_q in array array[
+    format(v_ideas_sql, v_g, v_brand, v_owner, v_ask || '{"formats":["picture","slides"]}'),
+    format(v_ideas_sql, v_g, v_brand, v_owner, v_ask || '{"formats":["video","picture"]}'),
+    format(v_ideas_sql, v_g, v_brand, v_owner, v_ask || '{"platforms":["tiktok"]}'),
+    format(v_ideas_sql, v_g, isolation_test.id('brand_b'), v_owner, v_ask)] loop
+    select * into res from isolation_test.try('postgres', v_q);
+    perform isolation_test.record('create_video', 'start_create_ideas', 'postgres', 'refused: ' || left(split_part(v_q, '"formats"', 2), 40), res.state = 'P0001', coalesce(res.state || ' ' || res.msg, 'ACCEPTED'));
+  end loop;
+
+  -- ---- filmed scenes: only the scenes are written, and nothing is filmed by itself ------------------------------------------
+  select row_id into v_d from public.start_create_ideas(v_g, v_brand, v_owner, v_ask);
+  update public.create_drafts set status = 'ready', ideas = v_ideas where id = v_d;
+  update public.jobs set status = 'done' where org_id = v_g;
+  perform public.start_create_post(v_g, v_owner, v_d, 0, v_set);
+  select * into r from public.video_jobs where org_id = v_g;
+  perform isolation_test.record('create_video', 'start_create_post', 'postgres', 'one scenes job, with the chosen kind, shape and voice',
+    r.status = 'drafting' and r.mode = 'clips' and r.video_type = 'macro-detail' and r.aspect_ratio = '9:16' and r.voiceover and r.platform = 'youtube'
+    and (select input_ref->>'shot_count' || (input_ref->>'seconds') from public.jobs where id = r.job_id) = '34'
+    and (select video_job_id from public.create_drafts where id = v_d) = r.id, r.status || ' ' || r.video_type);
+  update public.video_jobs set status = 'draft_ready', shots = '[{"idx":0,"seconds":4,"status":"pending"}]' where id = r.id;
+  update public.jobs set status = 'done' where id = r.job_id;
+  select count(*) into v_n from public.create_next(r.job_id);
+  perform isolation_test.record('create_video', 'create_next', 'postgres', 'with the scenes written it stops: nothing is filmed', v_n = 0
+    and (select status from public.create_drafts where id = v_d) = 'done' and not exists (select 1 from public.jobs where org_id = v_g and kind = 'video.generate'), (select status from public.create_drafts where id = v_d));
+  perform isolation_test.record('create_video', 'video_jobs', 'b_owner', 'a stranger sees neither the video nor the draft', isolation_test.count_as('b_owner', format('select count(*)::int from public.video_jobs where org_id = %L', v_g)) in (0, -1));
+
+  -- ---- moving slides: slides, then the video, with the words --------------------------------------------------------------------
+  select * into r from public.start_create_post(v_g, v_owner, v_d, 1, '{"slide_count":4,"voiceover":false,"music":false}');
+  v_d2 := r.row_id;
+  select carousel_job_id into v_row from public.create_drafts where id = v_d2;
+  perform isolation_test.record('create_video', 'start_create_post', 'postgres', 'moving slides begin as slides, in a post of their own', v_d2 <> v_d and r.kind = 'carousel.outline' and v_row is not null, coalesce(r.kind, '-'));
+  update public.carousel_jobs set status = 'draft_ready', outline = '[{"type":"cover"},{"type":"step"},{"type":"cta"}]', copy = '{"body":"Come on Sunday","hashtags":["#a"]}' where id = v_row;
+  update public.jobs set status = 'done' where id = r.job_id;
+  select string_agg(kind, '|') into v_t from public.create_next(r.job_id);
+  perform isolation_test.record('create_video', 'create_next', 'postgres', 'then the video is made from them', v_t = 'video.motion'
+    and (select status || (copy->>'body') || voiceover::text from public.video_jobs where carousel_job_id = v_row) = 'generatingCome on Sundayfalse', coalesce(v_t, '-'));
+  select job_id into v_job from public.create_drafts where id = v_d2;
+  update public.video_jobs set status = 'done', outputs = '{"video_path":"x"}' where carousel_job_id = v_row;
+  update public.jobs set status = 'done' where id = v_job;
+  perform public.create_next(v_job);
+  perform isolation_test.record('create_video', 'create_next', 'postgres', 'and the draft is finished', (select status from public.create_drafts where id = v_d2) = 'done');
+
+  -- ---- a failure says why ------------------------------------------------------------------------------------------------------------
+  update public.jobs set status = 'done' where org_id = v_g;
+  select * into r from public.start_create_post(v_g, v_owner, v_d, 2, v_set);
+  update public.video_jobs set status = 'failed', error_message = 'The scenes could not be written.' where job_id = r.job_id;
+  update public.jobs set status = 'failed', error_code = 'VALIDATION_ERROR' where id = r.job_id;
+  perform public.create_next(r.job_id);
+  perform isolation_test.record('create_video', 'create_next', 'postgres', 'scenes that fail are told with their reason', (select status || error_message from public.create_drafts where id = r.row_id) = 'failedThe scenes could not be written.', (select status from public.create_drafts where id = r.row_id));
 end;
 $$;
 

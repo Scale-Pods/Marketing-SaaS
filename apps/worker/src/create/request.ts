@@ -15,8 +15,8 @@ export async function trendTopic(db: SupabaseClient, orgId: string, signalId: st
   return (data?.topic as string | undefined) ?? null;
 }
 
-/** The request behind a studio job or a carousel, or null when it was started in the studio itself. */
-export async function createRequest(db: SupabaseClient, orgId: string, column: "studio_job_id" | "carousel_job_id", id: string): Promise<CreateRequest | null> {
+/** The request behind a studio job, a carousel or a video, or null when it was started in the studio itself. */
+export async function createRequest(db: SupabaseClient, orgId: string, column: "studio_job_id" | "carousel_job_id" | "video_job_id", id: string): Promise<CreateRequest | null> {
   const { data, error } = await db.from("create_drafts").select("ask, notes, material, ideas, picked, signal_id").eq("org_id", orgId).eq(column, id).limit(1).maybeSingle();
   if (error) throw new Error(`load request: ${error.message}`);
   if (!data) return null;

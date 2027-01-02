@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BrandContext, PlatformVersion, StudioPlatformId } from "@growth-os/shared";
+import { createRequest, type CreateRequest } from "../create/request";
 import { supabaseStudioStore } from "../studio/store";
 
 export interface VideoShotRow {
@@ -71,6 +72,8 @@ export interface CarouselForVideo {
 export interface VideoStore {
   getByJob(jobId: string, orgId: string): Promise<VideoRow | null>;
   loadBrandContext(orgId: string, brandId: string): Promise<BrandContext>;
+  /** What was asked for on the Create screen, when the video came from there. */
+  request(v: VideoRow): Promise<CreateRequest | null>;
   logoKey(orgId: string, brandId: string): Promise<string | null>;
   carousel(id: string, orgId: string): Promise<CarouselForVideo | null>;
   saveStoryboard(id: string, orgId: string, s: { shots: VideoShotRow[]; copy: { title: string; body?: string; hashtags?: string[] }; versions: PlatformVersion[]; voiceScript: string; musicPrompt: string }): Promise<void>;
@@ -93,6 +96,7 @@ function must(error: { message: string } | null, what: string) {
 export function supabaseVideoStore(db: SupabaseClient): VideoStore {
   const studio = supabaseStudioStore(db);
   return {
+    request: (v) => createRequest(db, v.org_id, "video_job_id", v.id),
     async getByJob(jobId, orgId) {
       const { data, error } = await db.from("video_jobs").select(COLS).eq("job_id", jobId).eq("org_id", orgId).maybeSingle();
       must(error, "load video");

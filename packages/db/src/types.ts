@@ -649,7 +649,7 @@ export type CreateDraft = {
   plan_post_id: string | null;
   source_post_id: string | null;
   platforms: StudioPlatform[];
-  formats: ("picture" | "slides")[];
+  formats: ("picture" | "slides" | "video" | "motion")[];
   /** "brand", "own", or a look from the gallery or a saved one. */
   style_id: string;
   look_text: string | null;
@@ -657,13 +657,14 @@ export type CreateDraft = {
   file_name: string | null;
   file_kind: "picture" | "pdf" | null;
   file_use: "look" | "show";
-  ideas: { format: "picture" | "slides"; title: string; what: string; opening: string; look: string; slides: number | null }[];
+  ideas: { format: "picture" | "slides" | "video" | "motion"; videoType?: string; title: string; what: string; opening: string; look: string; slides: number | null }[];
   question: { text: string; answers: string[] } | null;
   material: string | null;
   picked: number | null;
-  settings: { model?: string; aspect_ratio?: StudioAspectRatio; variant_count?: number; slide_count?: number; also?: Json };
+  settings: { model?: string; aspect_ratio?: StudioAspectRatio; variant_count?: number; slide_count?: number; also?: Json; scenes?: number; seconds?: number; voiceover?: boolean; music?: boolean; estimate_usd?: number };
   studio_job_id: string | null;
   carousel_job_id: string | null;
+  video_job_id: string | null;
   job_id: string | null;
   sent_at: string | null;
   tries: number;

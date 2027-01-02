@@ -12,7 +12,7 @@ const JOURNEY: readonly { id: JourneyStepId; label: string; /** The first one th
   { id: "intelligence", label: "Intelligence", screens: [{ screen: "intelligence", href: "/intelligence" }] },
   { id: "trends", label: "Trends", screens: [{ screen: "trends", href: "/trends" }] },
   { id: "strategy", label: "Strategy", screens: [{ screen: "strategy", href: "/strategy" }] },
-  { id: "create", label: "Create", screens: [{ screen: "create", href: "/create" }, { screen: "video_studio", href: "/video-studio" }] },
+  { id: "create", label: "Create", screens: [{ screen: "create", href: "/create" }] },
   { id: "review", label: "Review", screens: [{ screen: "review", href: "/review" }] },
   { id: "publish", label: "Publish", screens: [{ screen: "publishing", href: "/publishing" }, { screen: "calendar", href: "/calendar" }] },
   { id: "results", label: "Results", screens: [{ screen: "analytics", href: "/analytics" }] },

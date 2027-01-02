@@ -97,9 +97,10 @@ export function videoStoryboardHandler(d: Common & { gateway: GatewayDeps; model
       const input = (job.input_ref ?? {}) as { shot_count?: unknown; seconds?: unknown };
       const shotCount = clamp(Math.round(Number(input.shot_count) || type.defaultShots), 1, 6);
       const seconds = ([4, 6, 8].includes(Number(input.seconds)) ? Number(input.seconds) : type.defaultSeconds) as ShotSeconds;
-      const ctx = await d.store.loadBrandContext(job.org_id, job.brand_id);
+      const request = await d.store.request(v);
+      const ctx = { ...(await d.store.loadBrandContext(job.org_id, job.brand_id)), given: request?.given };
       const also = alsoFor(v.versions ?? []);
-      const prompt = buildStoryboardPrompt(ctx, { topic: v.topic, platform: v.platform, also, type, shotCount, seconds, voiceover: v.voiceover });
+      const prompt = buildStoryboardPrompt(ctx, { topic: v.topic, platform: v.platform, also, type, shotCount, seconds, voiceover: v.voiceover, request: request?.text });
       const res = await generateJson(d.gateway, {
         orgId: job.org_id,
         userId: job.created_by,

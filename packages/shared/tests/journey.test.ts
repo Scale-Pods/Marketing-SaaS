@@ -78,6 +78,7 @@ assert.ok(journeySteps(null, "owner", []).every((s) => !s.done && hasScreen(s.hr
 assert.deepEqual(journeySteps(planned, "owner", []).filter((s) => s.done).map((s) => s.id), ["business", "intelligence", "trends", "strategy"]);
 assert.ok(!journeySteps(null, "editor", [{ feature: "review", level: "none" }]).some((s) => s.id === "review"));
 assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }]).find((s) => s.id === "create")?.href, "/create");
-assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "none" }]).find((s) => s.id === "create")?.href, "/video-studio");
+assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "none" }]).find((s) => s.id === "create")?.href, "/create", "videos are made from Create too");
+assert.equal(journeySteps(null, "editor", [{ feature: "studio", level: "none" }, { feature: "carousel_studio", level: "none" }, { feature: "video_studio", level: "none" }]).find((s) => s.id === "create"), undefined);
 
 console.log("journey rules OK");

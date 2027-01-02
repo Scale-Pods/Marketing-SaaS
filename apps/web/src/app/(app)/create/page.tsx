@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { PenLine, Plus } from "lucide-react";
 import { DEFAULT_IMAGE_MODEL, imageModels } from "@growth-os/ai";
-import { MAX_VARIANTS, canOpenScreen, createFormats } from "@growth-os/shared";
-import type { CarouselJob, CreateDraft, StudioJob } from "@growth-os/db";
+import { DEFAULT_ENGINE, DEFAULT_RESOLUTION, MAX_VARIANTS, canOpenScreen, createFormats, isVideoFormat, videoCostModel } from "@growth-os/shared";
+import type { CarouselJob, CreateDraft, StudioJob, VideoJob } from "@growth-os/db";
 import { CreateBox } from "@/components/create/CreateBox";
 import { CreateRecent, type RecentDraft } from "@/components/create/CreateRecent";
 import { DraftView } from "@/components/create/DraftView";
@@ -11,7 +11,7 @@ import { JourneyBar } from "@/components/journey/JourneyBar";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { studioPriceList } from "@/lib/api/studio-jobs";
+import { prices, studioPriceList } from "@/lib/api/studio-jobs";
 import { getAppContext } from "@/lib/app-context";
 import { loadCreateStarts, loadWantedStart } from "@/lib/create-starts";
 import { loadJourney } from "@/lib/journey";
@@ -82,16 +82,21 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
         </>
       );
     }
-    const [studioRes, carouselRes, planRes] = await Promise.all([
+    const [videoRes, studioRes, carouselRes, planRes] = await Promise.all([
+      draft.video_job_id ? supabase.from("video_jobs").select("*").eq("id", draft.video_job_id).eq("org_id", org.id).maybeSingle() : null,
       draft.studio_job_id ? supabase.from("studio_jobs").select("*").eq("id", draft.studio_job_id).eq("org_id", org.id).maybeSingle() : null,
       draft.carousel_job_id ? supabase.from("carousel_jobs").select("*").eq("id", draft.carousel_job_id).eq("org_id", org.id).maybeSingle() : null,
       draft.plan_post_id ? supabase.from("plan_posts").select("strategy_id").eq("id", draft.plan_post_id).eq("org_id", org.id).maybeSingle() : null,
     ]);
+    const video = videoRes?.data ? ({ ...videoRes.data, estimated_usd: Number(videoRes.data.estimated_usd), cost_usd: Number(videoRes.data.cost_usd) } as VideoJob) : null;
+    // The price of a second of film, so the price of a video is shown before anything is spent.
+    const videoRate = draft.ideas.some((i) => i.format === "video") ? await prices().get(videoCostModel(DEFAULT_ENGINE, DEFAULT_RESOLUTION)).then((r) => r.usdPerUnit, () => null) : null;
+    const balance = (await supabase.from("credit_balance").select("balance").eq("org_id", org.id).maybeSingle()).data?.balance ?? 0;
     const studioJob = (studioRes?.data ?? null) as StudioJob | null;
     const carousel = (carouselRes?.data ?? null) as CarouselJob | null;
     // What a picture costs with each model in each shape, shown before anything is spent.
     const priced = draft.ideas.some((i) => i.format === "picture") ? await Promise.all(imageModels().map(async (m) => [m.id, await studioPriceList(m.id, MAX_VARIANTS)] as const)) : [];
-    const signedUrls = await signMediaPaths(org.id, [draft.file_path, ...(studioJob ? picturePaths(studioJob) : []), ...(carousel ? slidePaths(carousel) : [])]);
+    const signedUrls = await signMediaPaths(org.id, [draft.file_path, video?.outputs?.video_path, video?.outputs?.thumb_path, ...(studioJob ? picturePaths(studioJob) : []), ...(carousel ? slidePaths(carousel) : [])]);
     return (
       <>
         {header}
@@ -102,6 +107,9 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
           strategyId={planRes?.data?.strategy_id}
           studioJob={studioJob}
           carousel={carousel}
+          video={video}
+          videoRate={videoRate}
+          balance={balance}
           signedUrls={signedUrls}
           formats={formats}
           pictures={{ models: imageModels(), defaultModel: DEFAULT_IMAGE_MODEL, credits: Object.fromEntries(priced) }}
@@ -114,21 +122,23 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
 
   const [starts, recentRes] = await Promise.all([
     loadCreateStarts(brandId, canOpen),
-    supabase.from("create_drafts").select("id, status, ask, ideas, picked, created_at, platforms, studio_job_id, carousel_job_id").eq("org_id", org.id).eq("brand_id", brandId).order("created_at", { ascending: false }).limit(RECENT),
+    supabase.from("create_drafts").select("id, status, ask, ideas, picked, created_at, platforms, formats, studio_job_id, carousel_job_id, video_job_id").eq("org_id", org.id).eq("brand_id", brandId).order("created_at", { ascending: false }).limit(RECENT),
   ]);
   const recent = recentRes.data ?? [];
-  const ids = (key: "studio_job_id" | "carousel_job_id") => recent.flatMap((d) => d[key] ?? []);
-  const [studioRes, carouselRes] = await Promise.all([
+  const ids = (key: "studio_job_id" | "carousel_job_id" | "video_job_id") => recent.flatMap((d) => d[key] ?? []);
+  const [videoRes, studioRes, carouselRes] = await Promise.all([
+    ids("video_job_id").length ? supabase.from("video_jobs").select("id, outputs").eq("org_id", org.id).in("id", ids("video_job_id")) : null,
     ids("studio_job_id").length ? supabase.from("studio_jobs").select("id, outputs, slides").eq("org_id", org.id).in("id", ids("studio_job_id")) : null,
     ids("carousel_job_id").length ? supabase.from("carousel_jobs").select("id, outputs").eq("org_id", org.id).in("id", ids("carousel_job_id")) : null,
   ]);
   const thumbs = new Map<string, string | undefined>([
     ...(studioRes?.data ?? []).map((j) => [j.id, thumbPath(j as StudioJob)] as const),
     ...(carouselRes?.data ?? []).map((c) => [c.id, (c as CarouselJob).outputs?.slides?.[0]?.thumb_path] as const),
+    ...(videoRes?.data ?? []).map((v) => [v.id, (v as VideoJob).outputs?.thumb_path] as const),
   ]);
   const signedUrls = await signMediaPaths(org.id, [...thumbs.values(), ...looks.map((l) => l.example_path)]);
   const recentDrafts: RecentDraft[] = recent.map((d) => {
-    const path = thumbs.get(d.studio_job_id ?? d.carousel_job_id ?? "");
+    const path = thumbs.get(d.video_job_id ?? d.studio_job_id ?? d.carousel_job_id ?? "");
     return { ...d, thumb: path ? (signedUrls[path] ?? null) : null };
   });
   const studios = [
@@ -142,7 +152,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
       {header}
       <BackToPlan strategyId={wanted?.strategyId} />
       {formats.length === 0 ? (
-        <EmptyState icon={<PenLine className="h-5 w-5" />} title="You can look, but not make posts" hint="Pictures need Full access to AI Studio, and slides need Full access to Carousel Studio. An admin can grant it in Team & access." />
+        <EmptyState icon={<PenLine className="h-5 w-5" />} title="You can look, but not make posts" hint="Pictures need Full access to AI Studio, slides to Carousel Studio and videos to Video Studio. An admin can grant it in Team & access." />
       ) : (
         <CreateBox
           // another planned post or trend, opened from this same screen, starts the box again
@@ -151,6 +161,8 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
           starts={starts}
           chosen={wanted}
           platforms={recent[0]?.platforms ?? ["instagram"]}
+          canVideo={formats.some(isVideoFormat)}
+          canPictures={formats.some((f) => !isVideoFormat(f))}
           savedLooks={looks.map((l) => ({ key: l.style_key, label: l.label, ratio: l.default_ratio, madeOfWords: l.renders_text, example: l.example_path ? (signedUrls[l.example_path] ?? null) : null }))}
           canDeleteLooks={canManageLooks}
           canAttach={["edit", "full"].includes(levelOf("studio"))}
@@ -159,7 +171,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
       <CreateRecent drafts={recentDrafts} />
       {studios.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Want a video, or to set everything yourself? Open{" "}
+          Want to set everything yourself? Open{" "}
           {studios.map((s, i) => (
             <span key={s.href}>
               {i > 0 && (i === studios.length - 1 ? " or " : ", ")}

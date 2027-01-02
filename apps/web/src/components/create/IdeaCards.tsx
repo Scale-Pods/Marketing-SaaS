@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, HelpCircle, Image as ImageIcon, Layers, Palette, RefreshCw } from "lucide-react";
+import { ChevronDown, Film, HelpCircle, Image as ImageIcon, Layers, Palette, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import {
-  CREATE_FORMAT_LABEL, CREATE_LIMITS, CREATE_NEEDS, ESTIMATED_CREDITS, MAX_VARIANTS, PLATFORM_LIMITS, STUDIO_RATIOS, answerNote, creditsText, ideasCredits, shapeFor, versionShape,
+  CREATE_FORMAT_LABEL, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, ESTIMATED_CREDITS, MAX_VARIANTS, PLATFORM_LIMITS, STUDIO_RATIOS,
+  answerNote, creditsText, estimateVideo, getVideoType, ideasCredits, isVideoFormat, shapeFor, versionShape,
   type CreateFormat, type StudioRatio,
 } from "@growth-os/shared";
 import type { ModelInfo } from "@growth-os/ai";
@@ -29,12 +30,15 @@ interface IdeaCardsProps {
   /** What this person may make. */
   formats: CreateFormat[];
   pictures: PictureOptions;
+  /** The price of one second of filmed video, and the credits left. */
+  videoRate: number | null;
+  balance: number;
   /** Only the ideas that were not picked, under a finished post. */
   rest?: boolean;
 }
 
 /** Step 2: three ideas with their price, one question at most, and room to say what should change. */
-export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
+export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }: IdeaCardsProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -46,6 +50,16 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
   const [model, setModel] = useState(draft.settings.model ?? pictures.defaultModel);
   const [ratio, setRatio] = useState<StudioRatio>(draft.settings.aspect_ratio ?? shapeFor(draft.platforms));
   const [count, setCount] = useState(draft.settings.variant_count ?? 1);
+  const [scenes, setScenes] = useState(draft.settings.scenes ?? CREATE_VIDEO.scenes);
+  const [shot, setShot] = useState<"9:16" | "16:9">(draft.settings.aspect_ratio === "16:9" ? "16:9" : "9:16");
+  // A voice reads the words over filmed scenes unless turned off; over moving slides only when asked for.
+  const [filmVoice, setFilmVoice] = useState(draft.settings.voiceover ?? true);
+  const [slideVoice, setSlideVoice] = useState(false);
+  const [music, setMusic] = useState(draft.settings.music ?? false);
+  const videoPrice = (secondsPerShot: number, shots: number, voiceover: boolean) =>
+    estimateVideo({ engine: DEFAULT_ENGINE, resolution: DEFAULT_RESOLUTION, shots: Array.from({ length: shots }, () => ({ seconds: secondsPerShot })), voiceover, music, ...(videoRate !== null && { rateOverride: videoRate }) }).credits;
+  const film = videoRate === null ? null : videoPrice(CREATE_VIDEO.seconds, scenes, filmVoice);
+  const sound = videoPrice(CREATE_VIDEO.seconds, 0, slideVoice);
 
   // An attached picture needs a model that can look at it.
   const models = pictures.models.filter((m) => pictures.credits[m.id] && (draft.file_kind !== "picture" || m.acceptsReferenceImage));
@@ -55,7 +69,13 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
   const most = Math.min(MAX_VARIANTS, chosen?.maxVariants ?? MAX_VARIANTS);
   const options = Math.min(count, most);
   const drawing = chosen ? (pictures.credits[chosen.id]?.[shape]?.[options - 1] ?? null) : null;
-  const price: Record<CreateFormat, number | null> = { picture: drawing === null ? null : drawing + (ESTIMATED_CREDITS["studio.brief"] ?? 1), slides: ESTIMATED_CREDITS["carousel.outline"] ?? 1 };
+  const price: Record<CreateFormat, number | null> = {
+    picture: drawing === null ? null : drawing + (ESTIMATED_CREDITS["studio.brief"] ?? 1),
+    slides: ESTIMATED_CREDITS["carousel.outline"] ?? 1,
+    // now: the scenes only
+    video: film === null ? null : (ESTIMATED_CREDITS["video.storyboard"] ?? 1),
+    motion: (ESTIMATED_CREDITS["carousel.outline"] ?? 1) + sound,
+  };
 
   function run(name: string, action: () => Promise<{ ok: true; data: { draftId: string } } | { ok: false; error: { message: string } }>) {
     setBusy(name);
@@ -71,6 +91,7 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
 
   const ideas = draft.ideas.map((idea, i) => ({ idea, i })).filter(({ i }) => !rest || i !== draft.picked);
   const hasPictures = ideas.some(({ idea }) => idea.format === "picture");
+  const hasVideos = ideas.some(({ idea }) => isVideoFormat(idea.format));
   const cuts = draft.platforms.slice(1).map((p) => `${PLATFORM_LIMITS[p].label} ${versionShape(p, shape, false)}`);
 
   return (
@@ -103,7 +124,8 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
 
       <div className={clsx("grid gap-4", rest ? "md:grid-cols-2" : "lg:grid-cols-3")}>
         {ideas.map(({ idea, i }) => {
-          const Icon = idea.format === "slides" ? Layers : ImageIcon;
+          const Icon = idea.format === "slides" ? Layers : isVideoFormat(idea.format) ? Film : ImageIcon;
+          const footage = getVideoType(idea.videoType)?.label;
           const may = formats.includes(idea.format);
           const credits = price[idea.format];
           return (
@@ -111,6 +133,7 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
               <Badge tone={idea.format === "slides" ? "blue" : "green"} className="self-start">
                 <Icon className="mr-1 h-3 w-3" /> {CREATE_FORMAT_LABEL[idea.format]}
                 {idea.slides ? ` · ${idea.slides}` : ""}
+                {footage ? ` · ${footage}` : ""}
               </Badge>
               <h3 className="text-[15px] font-semibold leading-snug text-foreground">{idea.title}</h3>
               <p className="text-xs leading-relaxed text-muted-foreground">{idea.what}</p>
@@ -122,16 +145,38 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
               )}
               <div className="mt-auto space-y-1.5 pt-1">
                 <Button
-                  onClick={() => run(`make-${i}`, () => makeIdeaAction({ draftId: draft.id, idea: i, ...(idea.format === "picture" && { model: chosen?.id, aspectRatio: shape, variantCount: options }) }))}
+                  onClick={() =>
+                    run(`make-${i}`, () =>
+                      makeIdeaAction({
+                        draftId: draft.id,
+                        idea: i,
+                        ...(idea.format === "picture" && { model: chosen?.id, aspectRatio: shape, variantCount: options }),
+                        ...(isVideoFormat(idea.format) && { aspectRatio: shot, scenes, music, voiceover: idea.format === "video" ? filmVoice : slideVoice }),
+                      }),
+                    )
+                  }
                   loading={isPending && busy === `make-${i}`}
                   disabled={isPending || !may || credits === null}
                   className="min-h-[40px] w-full justify-center"
                 >
-                  Make this one
+                  {idea.format === "video" ? "Write the scenes" : "Make this one"}
                 </Button>
                 <p className="text-center text-[11px] text-muted-foreground">
-                  {!may ? CREATE_NEEDS[idea.format] : credits === null ? "No picture model is available right now." : `About ${creditsText(credits)}${idea.format === "slides" ? ", drawing the slides is free" : ""}`}
+                  {!may
+                    ? CREATE_NEEDS[idea.format]
+                    : credits === null
+                      ? idea.format === "video"
+                        ? "Filming is not available right now."
+                        : "No picture model is available right now."
+                      : idea.format === "video"
+                        ? `About ${creditsText(credits)} now. Filming is about ${creditsText(film!)}, and you say yes after seeing the scenes.`
+                        : `About ${creditsText(credits)}${idea.format === "slides" ? ", drawing the slides is free" : idea.format === "motion" ? (sound ? ", with the sound" : ", the video is free") : ""}`}
                 </p>
+                {may && idea.format === "video" && film !== null && film > balance && (
+                  <p role="status" className="text-center text-[11px] text-destructive">
+                    You have {creditsText(balance)}: not enough to film it yet.
+                </p>
+              )}
               </div>
             </Card>
           );
@@ -154,13 +199,52 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
         </form>
       )}
 
-      {hasPictures && models.length > 0 && (
+      {(hasVideos || (hasPictures && models.length > 0)) && (
         <div>
           <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground">
             More settings <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", more && "rotate-180")} />
           </button>
           {more && (
             <Card className="mt-2 space-y-4 p-4">
+              {hasVideos && (
+                <>
+                  {ideas.some(({ idea }) => idea.format === "video") && (
+                    <>
+                      <Setting label="Filmed scenes" hint={`${scenes} scenes of ${CREATE_VIDEO.seconds} seconds make a ${scenes * CREATE_VIDEO.seconds} second video.`}>
+                        {Array.from({ length: CREATE_VIDEO.maxScenes - CREATE_VIDEO.minScenes + 1 }, (_, n) => n + CREATE_VIDEO.minScenes).map((n) => (
+                          <Chip key={n} active={scenes === n} onClick={() => setScenes(n)}>
+                            {n}
+                          </Chip>
+                        ))}
+                      </Setting>
+                      <Setting label="Shape of filmed videos">
+                        {CREATE_VIDEO.ratios.map((r) => (
+                          <Chip key={r} active={shot === r} onClick={() => setShot(r)}>
+                            {r}
+                          </Chip>
+                        ))}
+                      </Setting>
+                    </>
+                  )}
+                  <Setting label="Sound" hint="A voice reads the words aloud. Music plays quietly under it.">
+                    {ideas.some(({ idea }) => idea.format === "video") && (
+                      <Chip active={filmVoice} onClick={() => setFilmVoice(!filmVoice)}>
+                        Voice on filmed scenes
+                      </Chip>
+                    )}
+                    {ideas.some(({ idea }) => idea.format === "motion") && (
+                      <Chip active={slideVoice} onClick={() => setSlideVoice(!slideVoice)}>
+                        Voice on moving slides
+                      </Chip>
+                    )}
+                    <Chip active={music} onClick={() => setMusic(!music)}>
+                      Music
+                    </Chip>
+                  </Setting>
+                </>
+              )}
+              {hasPictures && (
+              <>
               <Setting label="Pictures to choose from">
                 {Array.from({ length: most }, (_, n) => n + 1).map((n) => (
                   <Chip key={n} active={options === n} onClick={() => setCount(n)}>
@@ -182,6 +266,8 @@ export function IdeaCards({ draft, formats, pictures, rest }: IdeaCardsProps) {
                   </Chip>
                 ))}
               </Setting>
+              </>
+              )}
             </Card>
           )}
         </div>
