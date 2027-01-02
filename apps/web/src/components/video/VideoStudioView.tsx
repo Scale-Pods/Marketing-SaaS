@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatDistanceToNow } from "date-fns";
-import { Film, Lock, Play, Plus } from "lucide-react";
-import { ENGINE_LABEL, getVideoType } from "@growth-os/shared";
+import { Film, Lock, Plus } from "lucide-react";
+import { ENGINE_LABEL, creditsText, getVideoType } from "@growth-os/shared";
 import type { Brand, Strategy, TrendSignal, VideoJob } from "@growth-os/db";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { BackToPlan } from "@/components/journey/BackToPlan";
+import { HistoryDrawer } from "@/components/history/HistoryDrawer";
 import { pickPlanned, type PlannedPick } from "@/lib/planned-post";
 import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
@@ -45,41 +45,6 @@ const STATUS: Record<VideoJob["status"], { label: string; tone: BadgeTone }> = {
 };
 
 const isWorking = (v: VideoJob) => v.status === "drafting" || v.status === "generating";
-
-/** One video in the grid: its picture, where it goes, how it stands, what it cost and when. */
-function Tile({ video, signedUrls, onOpen }: { video: VideoJob; signedUrls: Record<string, string>; onOpen: () => void }) {
-  const thumb = video.outputs.thumb_path ? signedUrls[video.outputs.thumb_path] : undefined;
-  return (
-    <button type="button" onClick={onOpen} className="relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-xl border border-border bg-fill-tertiary p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-      {thumb && <img src={thumb} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
-      {thumb && <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/40" />}
-      <span className="relative flex items-start justify-between gap-1">
-        <span className="flex flex-wrap gap-1">
-          {[video.platform, ...video.versions.map((v) => v.platform)].map((p) => (
-            <PlatformBadge key={p} platform={p} />
-          ))}
-        </span>
-        <Badge tone={STATUS[video.status].tone}>{STATUS[video.status].label}</Badge>
-      </span>
-      <span className="relative flex flex-col items-center gap-2 px-1 text-center">
-        {isWorking(video) ? (
-          <span className="text-[11px] text-muted-foreground">
-            {video.progress?.total ? `${video.progress.done ?? 0} of ${video.progress.total} shots` : "Working…"}
-          </span>
-        ) : thumb ? (
-          <Play className="h-6 w-6 text-white" />
-        ) : (
-          <span className="line-clamp-4 text-xs text-muted-foreground">{video.topic}</span>
-        )}
-      </span>
-      <span className={`relative flex items-end justify-between gap-1 text-[10px] ${thumb ? "text-white" : "text-muted-foreground"}`}>
-        <span className="font-semibold tabular-nums">{video.cost_usd > 0 ? `$${video.cost_usd.toFixed(2)}` : video.mode === "motion" ? "Motion" : "AI"}</span>
-        <span className="truncate">{formatDistanceToNow(new Date(video.created_at), { addSuffix: true })}</span>
-      </span>
-      <span className="sr-only">{video.topic}</span>
-    </button>
-  );
-}
 
 export function VideoStudioView({ brands, defaultBrandId, videos, carousels, signals, strategies, signedUrls, access, initialJobId, initialPlanned, canDelete }: VideoStudioViewProps) {
   const router = useRouter();
@@ -130,8 +95,6 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-semibold text-foreground">Recent videos</h2>
-          {brandVideos.length > 0 && <span className="text-xs text-muted-foreground">{brandVideos.length} total</span>}
           {brands.length > 1 && (
             <select aria-label="Brand" value={brandId} onChange={(e) => setBrandId(e.target.value)} className="input !min-h-[36px] !w-auto !py-1 text-xs">
               {brands.map((b) => (
@@ -142,17 +105,28 @@ export function VideoStudioView({ brands, defaultBrandId, videos, carousels, sig
             </select>
           )}
         </div>
-        {brandVideos.length > 0 && newButton}
+        <div className="ml-auto flex flex-wrap gap-2">
+          <HistoryDrawer
+            what="videos"
+            current={openId}
+            rows={brandVideos.map((v) => ({
+              id: v.id,
+              title: v.topic,
+              at: v.created_at,
+              status: STATUS[v.status],
+              note: [v.mode === "motion" ? "Moving slides" : "AI footage", v.cost_usd > 0 ? creditsText(v.cost_credits) : null].filter(Boolean).join(" · "),
+              thumb: v.outputs.thumb_path ? (signedUrls[v.outputs.thumb_path] ?? null) : null,
+            }))}
+            onOpen={setOpenId}
+          />
+          {brandVideos.length > 0 && newButton}
+        </div>
       </div>
 
       {brandVideos.length === 0 ? (
         <EmptyState icon={<Film className="h-6 w-6" />} title="No videos yet" hint="Choose New video to draft your first storyboard. Every shot and its price is shown before anything paid is made." action={newButton} />
       ) : (
-        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}>
-          {brandVideos.map((v) => (
-            <Tile key={v.id} video={v} signedUrls={signedUrls} onOpen={() => setOpenId(v.id)} />
-          ))}
-        </div>
+        <EmptyState icon={<Film className="h-6 w-6" />} title="Make a video, or open an earlier one" hint="Choose “New video” to start one, or press “History” above for those you made before." />
       )}
 
       {creating && (

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight, FileText, RefreshCw } from "lucide-react";
+import { AlertCircle, FileText, RefreshCw } from "lucide-react";
 import { CREATE_FORMAT_LABEL, CREATE_STEP_LABEL, isVideoFormat, makingSteps, type CreateFormat } from "@growth-os/shared";
 import type { CarouselJob, CreateDraft, StudioJob, VideoJob } from "@growth-os/db";
 import { makeIdeaAction, newIdeasAction, stopMakingAction } from "@/app/(app)/create/actions";
@@ -13,9 +13,9 @@ import { JobProgress } from "@/components/JobProgress";
 import type { SavedLook } from "@/components/studio/LookCard";
 import { StudioJobPanel } from "@/components/studio/StudioJobPanel";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { useToast } from "@/components/ui/Toast";
+import { AgentTurn, UserBubble, type Turn } from "./Bubbles";
 import { createClient } from "@/lib/supabase/client";
 import { useJob } from "@/lib/use-job";
 import { CREDITS_CHANGED } from "@/components/CreditsPill";
@@ -63,10 +63,12 @@ interface DraftViewProps {
   pictures: PictureOptions;
   savedLooks: SavedLook[];
   canSaveLook: boolean;
+  /** Its place in the conversation. */
+  turn: Turn;
 }
 
 /** One request, from three ideas to a finished post for every platform. */
-export function DraftView({ draft, strategyId, studioJob, carousel, video, videoRate, balance, signedUrls, formats, pictures, savedLooks, canSaveLook }: DraftViewProps) {
+export function DraftView({ draft, strategyId, studioJob, carousel, video, videoRate, balance, signedUrls, formats, pictures, savedLooks, canSaveLook, turn }: DraftViewProps) {
   const router = useRouter();
   const { notify } = useToast();
   const [isPending, startTransition] = useTransition();
@@ -108,32 +110,38 @@ export function DraftView({ draft, strategyId, studioJob, carousel, video, video
   }
 
   return (
-    <div className="space-y-5">
-      <Card className="space-y-2.5 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {draft.platforms.map((p) => (
-            <PlatformBadge key={p} platform={p} />
-          ))}
-          {draft.file_path &&
-            (signedUrls[draft.file_path] && draft.file_kind === "picture" ? (
-              <img src={signedUrls[draft.file_path]} alt={draft.file_name ?? "The attached picture"} className="h-7 w-7 rounded-lg object-cover" />
-            ) : (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <FileText className="h-3.5 w-3.5" /> {draft.file_name}
-              </span>
+    <div className="space-y-3">
+      {turn.showAsk && (
+        <UserBubble>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {draft.platforms.map((p) => (
+              <PlatformBadge key={p} platform={p} />
             ))}
-          <span className="ml-auto">
-            <BackToPlan strategyId={strategyId} />
-          </span>
-        </div>
-        <p className="whitespace-pre-line text-sm text-foreground">{draft.ask}</p>
-        {draft.notes.map((n, i) => (
-          <p key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground">
-            <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {n}
-          </p>
-        ))}
-      </Card>
+            {draft.file_path &&
+              (signedUrls[draft.file_path] && draft.file_kind === "picture" ? (
+                <img src={signedUrls[draft.file_path]} alt={draft.file_name ?? "The attached picture"} className="h-10 w-10 rounded-lg object-cover" />
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <FileText className="h-3.5 w-3.5" /> {draft.file_name}
+                </span>
+              ))}
+          </div>
+          <p className="whitespace-pre-line">{draft.ask}</p>
+          {turn.skill && <p className="text-[11px] text-muted-foreground">Skill: {turn.skill}</p>}
+        </UserBubble>
+      )}
+      {turn.notes.map((n, i) => (
+        <UserBubble key={i}>{n}</UserBubble>
+      ))}
+      {picked && <UserBubble>Make “{picked.title}”</UserBubble>}
+      {turn.changes.map((c) => (
+        <UserBubble key={c.id}>
+          <p>{c.note}</p>
+          {c.failed && <p className="text-[11px] text-destructive">{c.failed}</p>}
+        </UserBubble>
+      ))}
 
+      <AgentTurn name={turn.agent} action={strategyId ? <BackToPlan strategyId={strategyId} /> : undefined}>
       {picked && draft.status !== "done" && (
         <p className="text-sm text-foreground">
           <span className="font-semibold">{picked.title}</span> <span className="text-muted-foreground">{picked.what}</span>
@@ -191,12 +199,15 @@ export function DraftView({ draft, strategyId, studioJob, carousel, video, video
       {draft.status === "done" && isVideo && video && <CreateVideo video={video} signedUrls={signedUrls} balance={balance} />}
       {draft.status === "done" && !studioJob && !slides && !(isVideo && video) && <p className="card p-6 text-center text-sm text-muted-foreground">This post was deleted. The ideas are still here.</p>}
 
-      {picked && (draft.status === "done" || draft.status === "failed") && draft.ideas.length > 1 && (
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-foreground">The other ideas</h2>
-          <IdeaCards draft={draft} formats={formats} pictures={pictures} videoRate={videoRate} balance={balance} rest />
-        </section>
+      {turn.last && picked && (draft.status === "done" || draft.status === "failed") && draft.ideas.length > 1 && (
+        <details className="panel !p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">The other ideas</summary>
+          <div className="mt-3">
+            <IdeaCards draft={draft} formats={formats} pictures={pictures} videoRate={videoRate} balance={balance} rest />
+          </div>
+        </details>
       )}
+      </AgentTurn>
     </div>
   );
 }

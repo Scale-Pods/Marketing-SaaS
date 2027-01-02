@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { AppError, BRAND_LOOK_ID, CREATE_LIMITS, mostSlides, ownWords, pdfPages } from "@growth-os/shared";
+import { AppError, BRAND_LOOK_ID, CREATE_LIMITS, aiChoice, createSkill, mostSlides, ownWords, pdfPages } from "@growth-os/shared";
 import { CREATE_MAX_OUTPUT_TOKENS, buildCreateIdeasPrompt, findUnapprovedStatistics, generateJson, validateCreateIdeas, type GatewayDeps, type TextArgs } from "@growth-os/ai";
 import type { CreateDraft } from "@growth-os/db";
 import type { ObjectStore } from "../r2";
@@ -76,6 +76,7 @@ export function createIdeasHandler(d: Deps): Handler {
         known,
         file: draft.file_kind && !known ? { kind: draft.file_kind, use: draft.file_use } : null,
         sourceText,
+        skill: createSkill(draft.skill)?.instruction ?? null,
       };
       const prompt = buildCreateIdeasPrompt(ctx, input);
       await heartbeat({ percent: 45, label: "Thinking of three ideas" });
@@ -83,7 +84,7 @@ export function createIdeasHandler(d: Deps): Handler {
         orgId: job.org_id,
         userId: job.created_by,
         jobId: job.id,
-        model: d.model,
+        model: aiChoice(draft.ai).model ?? d.model,
         system: prompt.system,
         user: prompt.user,
         files,

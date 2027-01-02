@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useContext, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Film, HelpCircle, Image as ImageIcon, Layers, Palette, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/ui/Toast";
 import { ConfirmMake } from "./ConfirmMake";
+import { InChat } from "./chat-context";
 import { PictureChoices } from "./PictureChoices";
 
 export interface PictureOptions {
@@ -43,6 +44,7 @@ interface IdeaCardsProps {
 export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }: IdeaCardsProps) {
   const router = useRouter();
   const { notify } = useToast();
+  const inChat = useContext(InChat);
   const [isPending, startTransition] = useTransition();
   /** Which button is working. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -229,7 +231,7 @@ export function IdeaCards({ draft, formats, pictures, videoRate, balance, rest }
         );
       })()}
 
-      {!rest && (
+      {!rest && !inChat && (
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {

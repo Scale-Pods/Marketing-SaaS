@@ -7839,6 +7839,38 @@ begin
 end;
 $$;
 
+-- The Create chat ------------------------------------------------------------------------------------------------------
+do $$
+declare
+  v_g uuid; v_brand uuid; v_owner uuid; res record; r record; v_first uuid;
+  v_ask jsonb := '{"ask":"A post about bread","platforms":["instagram"],"formats":["picture"]}';
+  v_ideas jsonb := '[{"format":"picture","title":"Bread","look":"A calm still life."},{"format":"picture","title":"Rye","look":"A calm still life."},{"format":"picture","title":"Oven","look":"A calm still life."}]';
+begin
+  insert into isolation_test.ids values ('cc_owner', '71000000-0000-0000-0000-000000000084');
+  v_owner := isolation_test.id('cc_owner');
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_owner, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'cc_owner@isolation.test', '', now(), '{}', '{}', now(), now());
+  select * into res from isolation_test.try('cc_owner', $q$select public.create_organization('Org Chat','iso-org-chat')$q$);
+  select id into v_g from public.organizations where slug = 'iso-org-chat';
+  select id into v_brand from public.brands where org_id = v_g limit 1;
+
+  select row_id into v_first from public.start_create_ideas(v_g, v_brand, v_owner, v_ask);
+  update public.create_drafts set status = 'ready', ideas = v_ideas, job_id = null, agent = 'picture', skill = 'offer', ai = 'claude', title = 'My chat', pinned = true where id = v_first;
+  select * into r from public.start_create_post(v_g, v_owner, v_first, 0, '{"model":"gpt-image-2.6-sunburst","aspect_ratio":"4:5","variant_count":1}');
+  select * into r from public.start_create_post(v_g, v_owner, v_first, 1, '{"model":"gpt-image-2.6-sunburst","aspect_ratio":"4:5","variant_count":1}');
+  perform isolation_test.record('chat', 'copy_create_draft', 'postgres', 'another idea stays in the same conversation, with the same agent, skill and AI',
+    (select thread_id = v_first and agent = 'picture' and skill = 'offer' and ai = 'claude' and title is null and not pinned from public.create_drafts where id = r.row_id) and r.row_id <> v_first);
+
+  perform isolation_test.record('chat', 'create_drafts', 'b_owner', 'a stranger sees none of it', isolation_test.count_as('b_owner', format('select count(*)::int from public.create_drafts where org_id = %L', v_g)) in (0, -1));
+  select * into res from isolation_test.try('cc_owner', format('update public.create_drafts set title = %L, pinned = false where id = %L', 'forged', v_first));
+  perform isolation_test.record('chat', 'create_drafts', 'cc_owner', 'a chat cannot be renamed from the browser', res.state = '42501' or res.rows_affected = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('cc_owner', format('delete from public.create_drafts where id = %L', v_first));
+  perform isolation_test.record('chat', 'create_drafts', 'cc_owner', 'or deleted from the browser', res.state = '42501' or res.rows_affected = 0, coalesce(res.msg, 'rows=' || res.rows_affected));
+  select * into res from isolation_test.try('postgres', format('update public.create_drafts set ai = %L where id = %L', 'other', v_first));
+  perform isolation_test.record('chat', 'create_drafts', 'postgres', 'only known AIs are kept', res.state is not null, coalesce(res.msg, 'ACCEPTED'));
+end;
+$$;
+
 -- ==============================================================================
 do $$
 declare

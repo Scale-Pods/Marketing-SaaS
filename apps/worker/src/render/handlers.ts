@@ -43,7 +43,7 @@ export function carouselOutlineHandler(d: OutlineDeps): Handler {
         orgId: job.org_id,
         userId: job.created_by,
         jobId: job.id,
-        model: d.model,
+        model: request?.model ?? d.model,
         system: prompt.system,
         user: prompt.user,
         maxOutputTokens: 3000 + also.length * VERSION_TOKENS,

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Image as ImageIcon, RefreshCw, Type } from "lucide-react";
 import { CHANGE_LIMITS, creditsText, fullCaption, type PostWords } from "@growth-os/shared";
+import { InChat } from "@/components/create/chat-context";
 import { Button } from "@/components/ui/Button";
 
 interface Tap {
@@ -29,22 +30,27 @@ const price = (credits: number | null) => (credits === null ? "" : ` · ${credit
 export function ChangeBox({ wordTaps, wordCredits, onWords, picture, another, disabled }: ChangeBoxProps) {
   const [note, setNote] = useState("");
   const typed = note.trim();
+  const inChat = useContext(InChat);
   const clear = () => setNote("");
 
   return (
     <section aria-label="Change it" className="panel space-y-3 !p-4">
-      <label className="block space-y-1.5">
-        <span className="text-sm font-semibold text-foreground">Change it</span>
-        <textarea
-          rows={2}
-          value={note}
-          maxLength={CHANGE_LIMITS.noteChars}
-          disabled={disabled}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={picture ? "Say what to change, such as “shorter and warmer” or “a darker table”" : "Say what to change, such as “shorter and warmer”"}
-          className="input w-full text-sm font-normal"
-        />
-      </label>
+      {inChat ? (
+        <p className="text-xs text-muted-foreground">Tap a ready change, or type your own in the box below.</p>
+      ) : (
+        <label className="block space-y-1.5">
+          <span className="text-sm font-semibold text-foreground">Change it</span>
+          <textarea
+            rows={2}
+            value={note}
+            maxLength={CHANGE_LIMITS.noteChars}
+            disabled={disabled}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={picture ? "Say what to change, such as “shorter and warmer” or “a darker table”" : "Say what to change, such as “shorter and warmer”"}
+            className="input w-full text-sm font-normal"
+          />
+        </label>
+      )}
       {typed && (
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => onWords(typed, clear)} disabled={disabled} className="min-h-[40px]">

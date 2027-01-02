@@ -88,6 +88,17 @@ export interface AiOption extends AiPrice {
 }
 
 /** What can be picked now: the fast one always, the others when their maker is switched on and has a price. */
+/** What three ideas usually cost with each AI that can be picked on the Create screen. The fast one first. */
+export function createAiOptions(makers: readonly string[], rates: ReadonlyMap<string, AskRates>): { id: AiChoiceId; label: string; name: string | null; credits: number }[] {
+  return AI_CHOICES.flatMap((c) => {
+    const rate = c.model ? (rates.get(c.model) ?? null) : null;
+    if (c.model && (!makers.includes(c.provider) || !rate)) return [];
+    const size = c.size ?? { input: 1, output: 1 };
+    const usd = c.model && rate ? askCostUsd(rate, { input: 3_500 * size.input, output: 1_200 * size.output, cached: 0, write: 0 }) : 0;
+    return [{ id: c.id, label: c.label, name: aiModelName(c.model), credits: Math.max(1, Math.ceil(Math.round(usd * CREDIT_DEFAULTS.CREDITS_PER_USD * 1e4) / 1e4)) }];
+  });
+}
+
 export function aiOptions(job: AiJob, makers: readonly string[], rates: ReadonlyMap<string, AskRates>, extras?: AiExtras): AiOption[] {
   return AI_CHOICES.flatMap((c) => {
     const rate = c.model ? (rates.get(c.model) ?? null) : null;

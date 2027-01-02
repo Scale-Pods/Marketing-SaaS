@@ -6,6 +6,8 @@ export const CREATE_MAX_OUTPUT_TOKENS = 1_600;
 const LOOK_MAX = 400;
 
 export interface CreateIdeasInput {
+  /** The kind of post they chose, in our words. */
+  skill?: string | null;
   ask: string;
   /** What they said after seeing earlier ideas, oldest first. */
   notes: readonly string[];
@@ -74,6 +76,7 @@ export function buildCreateIdeasPrompt(ctx: BrandContext, i: CreateIdeasInput): 
       ? '"look" says how the picture looks, in one or two sentences: the kind of picture (photo, drawing, paper cut-out, 3D and so on), the light, the framing. It builds on the notes about this brand\'s pictures and the looks they approved before, and the three need not be the same. Never name an artist, a film, a character or another brand. It is an empty string for slides.'
       : 'The customer chose the look, so "look" is an empty string.',
     "Never use a banned word. Never name a competitor.",
+    ...(i.skill ? [`The customer chose the kind of post. All three ideas are of that kind: ${i.skill}`] : []),
     i.notes.length
       ? 'The customer has answered or asked for a change: follow it, the last one first. "question" is null.'
       : '"question" is null, unless one thing is missing without which the post would be wrong or empty, such as the date of an event or which product is meant. Then ask that one thing in one short sentence, and give 2 or 3 likely answers of at most 6 words. Each is a full answer that can be picked as it is, such as "This Sunday", never the kind of answer, such as "The date". When you cannot guess real answers, as with a name or what an event is about, leave "answers" empty: the customer types it. Never ask about the look, the format, the platform or the tone. Give the three ideas all the same, as posts that can be made today, without guessing at the missing thing. Never write in an idea that something is missing, unknown or still needed: only the question says so.',

@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   AppError, BRAND_LOOK_ID, CREATE_LIMITS, CREATE_NEEDS, CREATE_VIDEO, DEFAULT_ENGINE, DEFAULT_RESOLUTION, ESTIMATED_CREDITS, FEATURE_LEVELS, OWN_LOOK_ID,
-  DESIGN_DEFAULT_MODEL, askFormats, createAskSchema, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
+  DESIGN_DEFAULT_MODEL, agentFormats, askFormats, createAskSchema, createSkill, createFormats, createPickSchema, ideasCredits, mostSlides, shapeFor,
 } from "@growth-os/shared";
 import { DEFAULT_IMAGE_MODEL } from "@growth-os/ai";
 import type { CreateDraft, Json } from "@growth-os/db";
+import { loadCreateAis } from "@/lib/api/ai-options";
 import { refuseIfAiPaused } from "@/lib/api/jobs";
 import { askedVersions } from "@/lib/api/platform-versions";
 import { assertBalance, assertImageModel, assertLook, estimateStudioImages } from "@/lib/api/studio-jobs";
@@ -37,34 +38,49 @@ function started<T>(ctx: OrgContext, res: { data: T[] | null; error: { code?: st
   throw new AppError("INTERNAL_ERROR", "Could not start this. Please try again.", 500);
 }
 
+/** Everything that was just started is failed with a reason, and the person is told. */
+async function giveUp(jobId: string, draftId: string, code: string, message: string): Promise<never> {
+  const failed = { status: "failed", error_message: message } as const;
+  const admin = createAdminClient();
+  await admin.from("jobs").update({ ...failed, error_code: code, finished_at: new Date().toISOString() }).eq("id", jobId);
+  await Promise.all([
+    admin.from("studio_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
+    admin.from("carousel_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "rendering"]),
+    admin.from("video_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
+    admin.from("create_drafts").update({ ...failed, job_id: null }).eq("id", draftId).eq("status", "making"),
+    // ideas that were there before stay
+    admin.from("create_drafts").update({ status: "ready", error_message: message }).eq("id", draftId).eq("status", "thinking").neq("ideas", "[]" as never),
+  ]);
+  await admin.from("create_drafts").update(failed).eq("id", draftId).eq("status", "thinking");
+  throw new AppError("INTERNAL_ERROR", message, 503);
+}
+
 /** Queue the job. If the queue is unreachable, everything that was started is failed with a reason straight away. */
 async function queue(ctx: OrgContext, kind: string, jobId: string, draftId: string) {
   try {
     await enqueueJob(kind, jobId);
   } catch (e) {
     ctx.log.error("could not enqueue a create job", { job_id: jobId, kind, error: e instanceof Error ? e.message : String(e) });
-    const message = "The job queue is not reachable right now. Nothing was charged. Please try again in a minute.";
-    const failed = { status: "failed", error_message: message } as const;
-    const admin = createAdminClient();
-    await admin.from("jobs").update({ ...failed, error_code: "QUEUE_UNAVAILABLE", finished_at: new Date().toISOString() }).eq("id", jobId);
-    await Promise.all([
-      admin.from("studio_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
-      admin.from("carousel_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "rendering"]),
-      admin.from("video_jobs").update(failed).eq("job_id", jobId).in("status", ["drafting", "generating"]),
-      admin.from("create_drafts").update({ ...failed, job_id: null }).eq("id", draftId).eq("status", "making"),
-      // ideas that were there before stay
-      admin.from("create_drafts").update({ status: "ready", error_message: message }).eq("id", draftId).eq("status", "thinking").neq("ideas", "[]" as never),
-    ]);
-    await admin.from("create_drafts").update(failed).eq("id", draftId).eq("status", "thinking");
-    throw new AppError("INTERNAL_ERROR", message, 503);
+    await giveUp(jobId, draftId, "QUEUE_UNAVAILABLE", "The job queue is not reachable right now. Nothing was charged. Please try again in a minute.");
   }
+}
+
+/** What an uploaded file is, as the server noted it when it was checked. Only this workspace's own are found. */
+async function uploadedKind(ctx: OrgContext, path: string): Promise<"picture" | "pdf"> {
+  const { data } = await ctx.supabase.from("media_assets").select("kind").eq("org_id", ctx.orgId).eq("path", path).limit(1).maybeSingle();
+  if (data?.kind === "reference-image") return "picture";
+  if (data?.kind === "pdf") return "pdf";
+  throw new AppError("VALIDATION_ERROR", "That file was not found in this workspace. Attach it again.", 400);
 }
 
 /** Three ideas for one sentence, a picture or a PDF (about 1 credit). Nothing is drawn yet. */
 export const askIdeasAction = withOrgAction({ ...CREATE, input: createAskSchema }, async (ctx, i) => {
   if (i.styleId !== BRAND_LOOK_ID) await assertLook(ctx, i.styleId);
   if (i.file && !i.file.path.startsWith(`org/${ctx.orgId}/`)) throw new AppError("VALIDATION_ERROR", "That file was not found in this workspace.", 400);
-  const formats = askFormats(mine(ctx), i.video);
+  const formats = i.agent ? agentFormats(i.agent, mine(ctx)) : askFormats(mine(ctx), i.video);
+  if (i.ai !== "fast" && !(await loadCreateAis(ctx.supabase)).some((o) => o.id === i.ai)) throw new AppError("VALIDATION_ERROR", "That AI is not switched on right now. Choose another.", 400);
+  // a further post inside a conversation: it must be one of this workspace's own
+  const thread = i.thread ? await loadDraft(ctx, i.thread) : null;
   if (formats.length === 0) throw new AppError("FORBIDDEN", i.video ? CREATE_NEEDS.video : CREATE_NEEDS.picture, 403);
   await assertBalance(ctx, ideasCredits());
   await refuseIfAiPaused(ctx);
@@ -86,20 +102,50 @@ export const askIdeasAction = withOrgAction({ ...CREATE, input: createAskSchema 
     file_name: i.file?.name,
     file_use: i.file?.use,
   };
-  const r = started(ctx, await createAdminClient().rpc("start_create_ideas", { p_org: ctx.orgId, p_brand: i.brandId, p_user: ctx.user.id, p_input: input as Json }));
+  const admin = createAdminClient();
+  const r = started(ctx, await admin.rpc("start_create_ideas", { p_org: ctx.orgId, p_brand: i.brandId, p_user: ctx.user.id, p_input: input as Json }));
+  // noted before the job is queued, so the writer sees it
+  const noted = await admin
+    .from("create_drafts")
+    .update({ agent: i.agent ?? (i.video ? "video" : "post"), skill: createSkill(i.skill)?.id ?? null, ai: i.ai, ...(thread && { thread_id: thread.thread_id ?? thread.id }) })
+    .eq("id", r.row_id)
+    .eq("org_id", ctx.orgId);
+  if (noted.error) ctx.log.error("could not note how it was asked", { error: noted.error.message });
   await queue(ctx, "create.ideas", r.job_id, r.row_id);
   revalidatePath("/create");
   return { draftId: r.row_id };
 });
 
-/** New ideas for the same request (about 1 credit): after a change or an answer, or simply once more. */
+/** New ideas for the same request (about 1 credit): after a change, an answer or an added file, or simply once more. */
 export const newIdeasAction = withOrgAction(
-  { ...CREATE, input: z.object({ draftId: z.string().uuid(), note: z.string().trim().max(CREATE_LIMITS.noteChars).default("") }).strict() },
+  {
+    ...CREATE,
+    input: z
+      .object({
+        draftId: z.string().uuid(),
+        note: z.string().trim().max(CREATE_LIMITS.noteChars).default(""),
+        file: z.object({ path: z.string().min(10).max(500), name: z.string().trim().min(1).max(200) }).strict().optional(),
+      })
+      .strict(),
+  },
   async (ctx, i) => {
     const d = await loadDraft(ctx, i.draftId);
+    const kind = i.file ? await uploadedKind(ctx, i.file.path) : null;
     await assertBalance(ctx, ideasCredits());
     await refuseIfAiPaused(ctx);
     const r = started(ctx, await createAdminClient().rpc("start_create_ideas", { p_org: ctx.orgId, p_brand: d.brand_id, p_user: ctx.user.id, p_input: { draft_id: d.id, note: i.note } }));
+    if (i.file && kind) {
+      // before the job is queued, so the writer sees it. What was read from an earlier file no longer counts.
+      const added = await createAdminClient()
+        .from("create_drafts")
+        .update({ file_path: i.file.path, file_name: i.file.name, file_kind: kind, file_use: "show", material: null })
+        .eq("id", r.row_id)
+        .eq("org_id", ctx.orgId);
+      if (added.error) {
+        ctx.log.error("could not add the file", { error: added.error.message });
+        await giveUp(r.job_id, r.row_id, "INTERNAL_ERROR", "Your file could not be added. Nothing was charged. Please try again.");
+      }
+    }
     await queue(ctx, "create.ideas", r.job_id, r.row_id);
     revalidatePath("/create");
     return { draftId: r.row_id };
@@ -176,6 +222,46 @@ export const forgetLessonAction = withOrgAction({ ...CREATE, input: z.object({ i
   if (error) throw new AppError("INTERNAL_ERROR", "Could not forget it. Please try again.", 500);
   revalidatePath("/create");
   return { id: i.id };
+});
+
+/** A conversation may be renamed, pinned or removed by whoever started it, and by an owner or admin. */
+async function ownThread(ctx: OrgContext, draftId: string) {
+  const d = await loadDraft(ctx, draftId);
+  const thread = d.thread_id ?? d.id;
+  const root = d.id === thread ? d : await loadDraft(ctx, thread).catch(() => d);
+  if (root.created_by !== ctx.user.id && ctx.role !== "owner" && ctx.role !== "admin") throw new AppError("FORBIDDEN", "Only the person who started this chat, or an admin, can change it.", 403);
+  return { thread, root };
+}
+
+export const updateCreateChatAction = withOrgAction(
+  { ...CREATE, input: z.object({ draftId: z.string().uuid(), title: z.string().trim().min(1).max(120).optional(), pinned: z.boolean().optional() }).strict() },
+  async (ctx, i) => {
+    const { root } = await ownThread(ctx, i.draftId);
+    const { error } = await createAdminClient()
+      .from("create_drafts")
+      .update({ ...(i.title !== undefined && { title: i.title }), ...(i.pinned !== undefined && { pinned: i.pinned }) })
+      .eq("id", root.id)
+      .eq("org_id", ctx.orgId);
+    if (error) throw new AppError("INTERNAL_ERROR", "Could not save that. Please try again.", 500);
+    revalidatePath("/create");
+    return { id: root.id };
+  },
+);
+
+/** Removes a conversation from the list. Posts that were saved, and the pictures and videos in the studios, are kept. */
+export const deleteCreateChatAction = withOrgAction({ ...CREATE, input: z.object({ draftId: z.string().uuid() }).strict() }, async (ctx, i) => {
+  const { thread } = await ownThread(ctx, i.draftId);
+  const admin = createAdminClient();
+  const mineToo = `id.eq.${thread},thread_id.eq.${thread}`;
+  const busy = await admin.from("create_drafts").select("id", { count: "exact", head: true }).eq("org_id", ctx.orgId).or(mineToo).in("status", ["thinking", "making"]);
+  if (busy.count) throw new AppError("VALIDATION_ERROR", "Something is still being made here. Wait for it, or press Stop first.", 400);
+  const { error } = await admin.from("create_drafts").delete().eq("org_id", ctx.orgId).or(mineToo);
+  if (error) {
+    ctx.log.error("could not delete a chat", { error: error.message });
+    throw new AppError("INTERNAL_ERROR", "Could not delete it. Please try again.", 500);
+  }
+  revalidatePath("/create");
+  return { id: thread };
 });
 
 /** Stop what is being made from this request. What is already made is kept, and only that was paid for. */

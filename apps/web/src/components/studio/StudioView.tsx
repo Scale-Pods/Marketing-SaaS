@@ -12,7 +12,8 @@ import { Modal } from "@/components/ui/Modal";
 import { BackToPlan } from "@/components/journey/BackToPlan";
 import type { PlannedPick } from "@/lib/planned-post";
 import type { SavedLook } from "./LookCard";
-import { StudioHistory } from "./StudioHistory";
+import { HistoryDrawer } from "@/components/history/HistoryDrawer";
+import { studioRows } from "./StudioHistory";
 import { StudioJobPanel } from "./StudioJobPanel";
 import { StudioSetupForm } from "./StudioSetupForm";
 
@@ -90,13 +91,14 @@ export function StudioView({
 
   return (
     <div className="space-y-5">
-      {activeId && (
-        <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <HistoryDrawer what="posts" current={viewingId ?? activeId} rows={studioRows(brandJobs, signedUrls, models)} onOpen={setViewingId} />
+        {activeId && (
           <Button variant="ghost" onClick={() => setActiveId(null)} className="min-h-[40px]">
             <Sparkles className="mr-1.5 h-4 w-4" /> New post
           </Button>
-        </div>
-      )}
+        )}
+      </div>
 
       {active ? (
         panel(active, setActiveId)
@@ -126,7 +128,6 @@ export function StudioView({
               router.refresh();
             }}
           />
-          <StudioHistory jobs={brandJobs} signedUrls={signedUrls} models={models} onSelect={(j) => setViewingId(j.id)} />
         </>
       )}
 

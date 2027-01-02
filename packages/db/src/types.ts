@@ -660,6 +660,13 @@ export type CreateDraft = {
   ideas: { format: "picture" | "slides" | "video" | "motion"; videoType?: string; title: string; what: string; opening: string; look: string; slides: number | null }[];
   question: { text: string; answers: string[] } | null;
   material: string | null;
+  /** The conversation it belongs to (the first draft's id), who was talked to, and how it was asked for. */
+  thread_id: string | null;
+  agent: "post" | "picture" | "carousel" | "video";
+  skill: string | null;
+  ai: "fast" | "claude" | "gemini" | "openai";
+  title: string | null;
+  pinned: boolean;
   picked: number | null;
   settings: { model?: string; aspect_ratio?: StudioAspectRatio; variant_count?: number; slide_count?: number; also?: Json; scenes?: number; seconds?: number; voiceover?: boolean; music?: boolean; estimate_usd?: number; design?: "headline" | "picture" | "list" };
   studio_job_id: string | null;

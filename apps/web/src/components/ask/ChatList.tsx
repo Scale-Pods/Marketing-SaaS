@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { MessageSquarePlus, MoreHorizontal, Pin, Search } from "lucide-react";
 import { clsx } from "clsx";
+import { HISTORY_RANGES, HISTORY_RANGE_LABEL, NO_FILTER, filterHistory, type HistoryRange } from "@growth-os/shared";
 import type { ChatSummary } from "./types";
 
 interface Props {
@@ -20,11 +21,13 @@ interface Props {
 /** New chat, search, then pinned, each project's chats, and the rest, newest first. */
 export function ChatList({ chats, projects, current, onOpen, onNew, onPin, onRename, onMove, onDelete }: Props) {
   const [search, setSearch] = useState("");
+  const [range, setRange] = useState<HistoryRange>("any");
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
 
   const words = search.trim().toLowerCase();
-  const found = chats.filter((c) => !words || c.title.toLowerCase().includes(words));
+  // by name and by when it was last used; the order stays newest first, pinned on top
+  const found = filterHistory(chats.map((c) => ({ ...c, at: c.lastMessageAt })), { ...NO_FILTER, words: search, range });
   const groups = [
     { name: "Pinned", chats: found.filter((c) => c.pinned) },
     ...projects.map((p) => ({ name: p.name, chats: found.filter((c) => !c.pinned && c.projectId === p.id) })),
@@ -40,8 +43,15 @@ export function ChatList({ chats, projects, current, onOpen, onNew, onPin, onRen
         <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="input !py-1.5 !pl-8 !text-xs" />
       </label>
+      <select aria-label="When" value={range} onChange={(e) => setRange(e.target.value as HistoryRange)} className="input !min-h-[32px] !py-1 !text-xs">
+        {HISTORY_RANGES.filter((r) => r !== "custom").map((r) => (
+          <option key={r} value={r}>
+            {HISTORY_RANGE_LABEL[r]}
+          </option>
+        ))}
+      </select>
       <nav aria-label="Your chats" className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-        {!groups.length && <p className="px-1 py-2 text-xs text-muted-foreground">{words ? "No chat has that in its name." : "Your chats will be listed here. Only you can see them."}</p>}
+        {!groups.length && <p className="px-1 py-2 text-xs text-muted-foreground">{words || range !== "any" ? "No chat matches that name and time." : "Your chats will be listed here. Only you can see them."}</p>}
         {groups.map((g) => (
           <section key={g.name}>
             <h2 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{g.name}</h2>

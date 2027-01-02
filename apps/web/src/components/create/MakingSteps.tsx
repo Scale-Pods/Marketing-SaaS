@@ -116,7 +116,7 @@ export function MakingSteps({ title, steps, jobId, onStop, stopping, part }: Mak
         })}
       </ol>
 
-      <p className="text-[11px] text-muted-foreground">You can leave this page: it carries on, and is kept under “Recent”.</p>
+      <p className="text-[11px] text-muted-foreground">You can leave this page: it carries on, and this chat is kept under “History”.</p>
     </Card>
   );
 }

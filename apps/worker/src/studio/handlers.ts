@@ -134,7 +134,7 @@ export function studioBriefHandler(d: BriefDeps): Handler {
         orgId: job.org_id,
         userId: job.created_by,
         jobId: job.id,
-        model: d.model,
+        model: request?.model ?? d.model,
         system: prompt.system,
         user: prompt.user,
         maxOutputTokens: (slides ? 2500 : 1200) + also.length * VERSION_TOKENS + (askLook ? 300 : 0) + (layout ? 300 : 0),

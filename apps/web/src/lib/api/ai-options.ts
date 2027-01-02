@@ -1,5 +1,5 @@
 import "server-only";
-import { AppError, aiChoiceOf, aiOptions, createLogger, type AiChoiceId, type AiExtras, type AiJob, type AiOption } from "@growth-os/shared";
+import { AppError, aiChoiceOf, aiOptions, createAiOptions, createLogger, type AiChoiceId, type AiExtras, type AiJob, type AiOption } from "@growth-os/shared";
 import type { OrgContext } from "@/lib/api/with-org";
 import { askRates } from "@/lib/server-only/ask";
 
@@ -17,6 +17,15 @@ export async function loadAiOptions(supabase: OrgContext["supabase"], job: AiJob
     return { makers: [], rates: new Map() };
   });
   return extras.map((x) => aiOptions(job, makers, rates, x));
+}
+
+/** The AIs that can write a Create post, with what three ideas cost. */
+export async function loadCreateAis(supabase: OrgContext["supabase"]) {
+  const { makers, rates } = await reach(supabase).catch((e: unknown) => {
+    createLogger({}).warn("could not read the AI choices", { error: e instanceof Error ? e.message : String(e) });
+    return { makers: [], rates: new Map() };
+  });
+  return createAiOptions(makers, rates);
 }
 
 /** The picked AI, checked again on the server. */

@@ -42,7 +42,8 @@ export function StudioJobPanel({ studioJob, signedUrls, savedLooks, canSaveLook,
   const [isPending, startTransition] = useTransition();
 
   const working = studioJob.status === "drafting" || studioJob.status === "generating";
-  const liveJobId = startedJobId ?? (working ? studioJob.job_id : null);
+  // what the row says is running wins over what was started on this screen earlier
+  const liveJobId = working ? (studioJob.job_id ?? startedJobId) : startedJobId;
   const { finished } = useJob(liveJobId);
   const refreshedFor = useRef<string | null>(null);
   useEffect(() => {

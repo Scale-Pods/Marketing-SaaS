@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { fileTokens, type AskFileWeight } from "./ask-ai";
 import { DESIGN_CHOICES } from "./design";
+import { CREATE_AGENT_IDS } from "./create-chat";
 import { PLATFORM_LIMITS } from "./publishing";
 import { platformBlock } from "./platform-versions";
 import { LOOK_TEXT_MAX, MAX_VARIANTS, STUDIO_PLATFORMS, STUDIO_RATIOS, type StudioPlatformId } from "./studio";
@@ -128,6 +129,12 @@ export const createAskSchema = z
       .refine((p) => new Set(p).size === p.length, "Choose each platform once."),
     /** Suggest videos instead of pictures and slides. */
     video: z.boolean().default(false),
+    /** Who is being talked to, what they should be good at, and which AI writes. */
+    agent: z.enum(CREATE_AGENT_IDS).optional(),
+    skill: z.string().regex(/^[a-z]{1,30}$/).nullable().default(null),
+    ai: z.enum(["fast", "claude", "gemini", "openai"]).default("fast"),
+    /** A post of this conversation, when this request continues it. */
+    thread: z.string().uuid().optional(),
     source: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("topic") }).strict(),
       z.object({ kind: z.literal("trend"), id: uuid }).strict(),

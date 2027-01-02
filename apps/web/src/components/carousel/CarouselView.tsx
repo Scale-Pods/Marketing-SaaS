@@ -16,7 +16,8 @@ import { JobProgress } from "@/components/JobProgress";
 import { useJob } from "@/lib/use-job";
 import { deleteCarouselAction, renderCarouselAction, startCarouselOutlineAction } from "@/app/(app)/carousel-studio/actions";
 import { DeleteStudioItem } from "@/components/studio/DeleteStudioItem";
-import { CarouselHistory, CAROUSEL_STATUS } from "./CarouselHistory";
+import { HistoryDrawer } from "@/components/history/HistoryDrawer";
+import { carouselRows, CAROUSEL_STATUS } from "./CarouselHistory";
 import { CarouselRenderPanel } from "./CarouselRenderPanel";
 import { CarouselSetupForm } from "./CarouselSetupForm";
 import { CarouselSlideEditor } from "./CarouselSlideEditor";
@@ -46,7 +47,7 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
   const [started, setStarted] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState(false);
 
-  const list = carousels.filter((c) => c.brand_id === brandId).slice(0, 30);
+  const list = carousels.filter((c) => c.brand_id === brandId);
   const current = selectedId ? (list.find((c) => c.id === selectedId) ?? null) : null;
   const working = current?.status === "drafting" || current?.status === "rendering";
   const liveJobId = current ? (started[current.id] ?? (working ? current.job_id : null)) : null;
@@ -105,7 +106,12 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
 
   return (
     <div className="space-y-5">
-      <BackToPlan strategyId={current?.source_ref.strategy_id ?? initialPlanned?.strategyId} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BackToPlan strategyId={current?.source_ref.strategy_id ?? initialPlanned?.strategyId} />
+        <div className="ml-auto">
+          <HistoryDrawer what="carousels" current={current?.id ?? null} rows={carouselRows(list, signedUrls)} onOpen={(id) => select(id)} />
+        </div>
+      </div>
       <CarouselSetupForm
         key={brandId}
         brands={brands}
@@ -126,14 +132,13 @@ export function CarouselView({ brands, defaultBrandId, carousels, signalsByBrand
       {list.length === 0 ? (
         <EmptyState icon={<Clapperboard className="h-6 w-6" />} title="No carousels yet" hint="Give it a topic above to draft your first outline." />
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-          <CarouselHistory carousels={list} selectedId={current?.id ?? null} onSelect={(c) => select(c.id)} />
+        <div>
 
           {!current ? (
             <EmptyState
               icon={<RefreshCw className="h-5 w-5" />}
-              title={selectedId ? "Setting up your carousel…" : "Pick a carousel"}
-              hint={selectedId ? "Your slides appear here as soon as they are drafted." : "Choose one from the list to review it or see its slides."}
+              title={selectedId ? "Setting up your carousel…" : "Open an earlier carousel"}
+              hint={selectedId ? "Your slides appear here as soon as they are drafted." : "Press “History” above to review one or see its slides."}
             />
           ) : (
             <div className="min-w-0 space-y-4">
